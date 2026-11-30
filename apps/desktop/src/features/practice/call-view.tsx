@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
+import { correctionCount } from './corrections'
 import { Orb } from './orb'
 import { useCall, type CallPhase } from './use-call'
 import type { Conversation } from './use-conversation'
@@ -109,8 +110,7 @@ export function CallView({
         )}
         {corrections > 0 && (
           <p className="text-muted-foreground text-xs">
-            {corrections} {corrections === 1 ? 'correction' : 'corrections'} to review after the
-            call
+            {correctionCount(corrections)} to review after the call
           </p>
         )}
       </div>
