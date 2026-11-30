@@ -5,18 +5,29 @@ import { m } from 'motion/react'
 import { Badge } from '@/components/ui/badge'
 
 import { CorrectionView } from './correction-view'
+import { TimingBar } from './timing-bar'
 import type { Turn } from './use-conversation'
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
 const appear = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 } }
 
-/** One exchange: the learner's message with its correction, then the tutor's reply. */
+/**
+ * One exchange: the learner's message with its correction, then the tutor's reply.
+ *
+ * When the conversation is at least 46rem wide (`@container/conversation`, set by the list), the
+ * two sit on either side of a dashed centre fold, like the facing pages of a passport: the tutor
+ * on the left page, the learner on the right, read across one row. Narrower, they stack as in any
+ * chat. The DOM keeps the learner first, so screen readers hear the exchange in order.
+ */
 export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: boolean }) {
   return (
-    <li className="flex flex-col gap-3">
-      <m.div {...appear} className="flex flex-col items-end gap-2 self-end sm:max-w-[80%]">
-        <div className="bg-primary text-primary-foreground rounded-2xl rounded-br-md px-4 py-2.5 shadow-sm">
+    <li className="@[46rem]/conversation:before:border-fold relative flex flex-col gap-3 @[46rem]/conversation:grid @[46rem]/conversation:grid-cols-2 @[46rem]/conversation:items-start @[46rem]/conversation:gap-x-14 @[46rem]/conversation:before:absolute @[46rem]/conversation:before:-inset-y-3 @[46rem]/conversation:before:left-1/2 @[46rem]/conversation:before:border-l @[46rem]/conversation:before:border-dashed">
+      <m.div
+        {...appear}
+        className="flex min-w-0 flex-col items-end gap-2 self-end sm:max-w-[80%] @[46rem]/conversation:col-start-2 @[46rem]/conversation:row-start-1 @[46rem]/conversation:max-w-none @[46rem]/conversation:self-start"
+      >
+        <div className="bg-bubble text-bubble-foreground max-w-full rounded-2xl rounded-br-md px-4 py-2.5 wrap-anywhere shadow-sm">
           {turn.source === 'voice' && (
             <Mic className="mr-1.5 inline size-3.5 opacity-80" aria-label="Spoken" />
           )}
@@ -33,8 +44,11 @@ export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: bo
         <CorrectionView text={turn.text} correction={turn.correction} />
       </m.div>
 
-      <m.div {...appear} className="flex flex-col items-start gap-1 self-start sm:max-w-[80%]">
-        <div className="bg-card rounded-2xl rounded-bl-md border px-4 py-2.5 shadow-sm">
+      <m.div
+        {...appear}
+        className="flex min-w-0 flex-col items-start gap-1.5 self-start sm:max-w-[80%] @[46rem]/conversation:col-start-1 @[46rem]/conversation:row-start-1 @[46rem]/conversation:max-w-none @[46rem]/conversation:pt-8"
+      >
+        <div className="bg-card max-w-full rounded-2xl rounded-bl-md border px-4 py-2.5 wrap-anywhere shadow-sm">
           {turn.error ? (
             <span className="text-destructive">{turn.error}</span>
           ) : (
@@ -49,7 +63,7 @@ export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: bo
             </>
           )}
         </div>
-        <div className="text-muted-foreground flex items-center gap-2 px-1 font-mono text-[11px]">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 px-1 font-mono text-[11px] tracking-[0.08em] uppercase">
           {speaking && (
             <Volume2
               role="img"
@@ -69,6 +83,11 @@ export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: bo
             </span>
           )}
         </div>
+        {turn.metrics && !turn.error && (
+          <div className="px-1">
+            <TimingBar sttMs={turn.sttMs} metrics={turn.metrics} />
+          </div>
+        )}
       </m.div>
     </li>
   )

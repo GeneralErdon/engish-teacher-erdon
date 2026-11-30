@@ -216,7 +216,11 @@ export function PracticePage() {
           </div>
         </div>
       ) : (
-        <ol aria-label="Conversation" aria-live="polite" className="flex flex-1 flex-col gap-6">
+        <ol
+          aria-label="Conversation"
+          aria-live="polite"
+          className="@container/conversation flex flex-1 flex-col gap-6"
+        >
           {turns.map((turn) => (
             <TurnView
               key={turn.id}
