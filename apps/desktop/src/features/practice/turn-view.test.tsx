@@ -63,7 +63,7 @@ describe('TurnView', () => {
     expect(container.querySelector('[data-slot="timing-bar"]')).not.toBeNull()
   })
 
-  it('draws each timing as a segment that never breaks inside, and reads the line whole', () => {
+  it('draws each timing as a segment that never breaks inside, its dot at its end, and reads the line whole', () => {
     const { container } = renderTurn(
       turn({
         source: 'voice',
@@ -81,9 +81,9 @@ describe('TurnView', () => {
       (segment) => segment.textContent,
     )
     expect(segments).toEqual([
-      'heard 0.6 s',
-      'first word 0.9 s',
-      'first sound 1.3 s',
+      'heard 0.6 s ·',
+      'first word 0.9 s ·',
+      'first sound 1.3 s ·',
       'reply 3.8 s',
     ])
   })

@@ -1,7 +1,6 @@
 import { Mic, Volume2 } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { m } from 'motion/react'
-import { Fragment } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 
@@ -95,10 +94,11 @@ export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: bo
                 className="inline-flex flex-wrap gap-x-1.5"
               >
                 {timings.map((timing, index) => (
-                  <Fragment key={timing}>
-                    {index > 0 && <span>·</span>}
-                    <span className="whitespace-nowrap">{timing}</span>
-                  </Fragment>
+                  // The dot travels with the timing before it, so no line starts with one.
+                  <span key={timing} className="whitespace-nowrap">
+                    {timing}
+                    {index < timings.length - 1 && ' ·'}
+                  </span>
                 ))}
               </span>
             </span>

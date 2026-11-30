@@ -47,8 +47,9 @@ export function HomePage() {
     <m.div variants={list} initial="hidden" animate="show" className="flex flex-col gap-8">
       <m.section variants={item} aria-labelledby="welcome">
         <div className="relative isolate py-2 sm:py-6">
-          {/* The rosette fades out on its own (a radial mask), so it never ends at an edge. */}
-          <Guilloche className="absolute -top-24 -right-32 -z-10 size-[26rem] opacity-60 [mask-image:radial-gradient(closest-side,#000_40%,transparent)] sm:-right-24 lg:top-1/2 lg:-right-16 lg:size-[38rem] lg:-translate-y-1/2 lg:opacity-100" />
+          {/* The rosette fades out on its own (a radial mask), so it never ends at an edge. Only
+              from xl is there room for it beside the text; narrower, it would cross the headline. */}
+          <Guilloche className="absolute top-1/2 -right-32 -z-10 hidden size-[38rem] -translate-y-1/2 [mask-image:radial-gradient(closest-side,#000_40%,transparent)] xl:block" />
           <div className="relative flex max-w-2xl flex-col items-start gap-5">
             <h1
               id="welcome"
