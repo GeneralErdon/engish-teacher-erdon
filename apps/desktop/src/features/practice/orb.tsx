@@ -1,5 +1,7 @@
+import { Mic } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
+import { Guilloche } from '@/components/guilloche'
 import { cn } from '@/lib/utils'
 
 import type { CallPhase } from './use-call'
@@ -10,7 +12,8 @@ const EASING = 0.25
 const GAIN = 4
 
 /**
- * Call mode's orb: a living gradient that grows with whoever is talking. `level` is read on
+ * Call mode's orb: a guilloché rosette around a solid centre, like the seal on a passport's
+ * cover. It turns while the call is live and grows with whoever is talking. `level` is read on
  * every animation frame and written to a CSS variable, so the animation never re-renders React.
  */
 export function Orb({
@@ -43,5 +46,12 @@ export function Orb({
     }
   }, [])
 
-  return <div ref={orb} data-phase={phase} aria-hidden="true" className={cn('orb', className)} />
+  return (
+    <div ref={orb} data-phase={phase} aria-hidden="true" className={cn('orb', className)}>
+      <Guilloche className="orb-rosette" />
+      <span className="orb-core">
+        <Mic />
+      </span>
+    </div>
+  )
 }

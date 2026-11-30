@@ -2,12 +2,14 @@ import { cn } from '@/lib/utils'
 
 import { rosettePath } from './rosette'
 
-/** Each layer: its lathe settings and the radius it is scaled to inside the -100..100 box. */
+/**
+ * Three concentric layers of one 25-petal lathe setting (R 100, r 36: nine turns), the pen moved
+ * in for each, scaled to nest inside the -100..100 box with an open centre.
+ */
 const LAYERS = [
-  { R: 90, r: 30, d: 60, radius: 96 },
-  { R: 90, r: 18, d: 45, radius: 88 },
-  { R: 84, r: 21, d: 70, radius: 78 },
-  { R: 60, r: 12, d: 36, radius: 56 },
+  { R: 100, r: 36, d: 48, radius: 96 },
+  { R: 100, r: 36, d: 40, radius: 86 },
+  { R: 100, r: 36, d: 32, radius: 76 },
 ].map(({ R, r, d, radius }) => ({
   path: rosettePath(R, r, d),
   scale: (radius / (R - r + d)).toFixed(4),

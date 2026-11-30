@@ -207,23 +207,21 @@
   }
 }
 
-/* Call mode's orb (features/practice/orb.tsx). `--orb-level` (0..1) is the voice of whoever is
-   talking, set every frame; the colours come from the theme. */
+/* Call mode's orb (features/practice/orb.tsx): a guilloché rosette around a solid centre.
+   `--orb-level` (0..1) is the voice of whoever is talking, set every frame; it scales the orb.
+   The rosette turns, faster while the tutor thinks; the colours come from the theme. */
 .orb {
   --orb-level: 0;
   position: relative;
+  display: grid;
+  place-items: center;
   aspect-ratio: 1;
-  overflow: hidden;
   isolation: isolate;
   border-radius: 9999px;
-  background: radial-gradient(
-    circle at 50% 55%,
-    color-mix(in oklch, var(--primary) 55%, white) 0%,
-    var(--primary) 48%,
-    color-mix(in oklch, var(--primary), var(--highlight)) 100%
-  );
-  box-shadow: 0 0 calc(2.5rem + var(--orb-level) * 5rem)
-    color-mix(in oklch, var(--primary) 45%, transparent);
+  background: radial-gradient(circle, var(--card) 0%, transparent 72%);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in oklch, var(--primary) 50%, transparent),
+    0 0 0 calc(6px + var(--orb-level) * 18px) color-mix(in oklch, var(--primary) 8%, transparent);
   transform: scale(calc(0.9 + var(--orb-level) * 0.22));
   transition:
     transform 90ms linear,
@@ -232,43 +230,46 @@
   animation: orb-breathe 5s ease-in-out infinite;
 }
 
-/* Swirling colour inside, blurred into clouds. */
-.orb::before {
-  content: '';
+.orb-rosette {
   position: absolute;
-  inset: -25%;
-  background: conic-gradient(
-    from 0deg,
-    var(--highlight),
-    transparent 25%,
-    color-mix(in oklch, var(--primary) 70%, white) 50%,
-    transparent 75%,
-    var(--highlight)
-  );
-  filter: blur(24px);
-  opacity: 0.8;
+  inset: 3%;
+  width: 94%;
+  height: 94%;
+  color: color-mix(in oklch, var(--primary) 55%, transparent);
   animation: orb-swirl 14s linear infinite;
 }
 
-/* A soft highlight, as on a glass sphere. */
-.orb::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.5), transparent 42%);
+.orb-rosette path {
+  stroke-width: 1.1px;
+}
+
+/* The seal at the centre, with the microphone. */
+.orb-core {
+  display: grid;
+  place-items: center;
+  width: 34%;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 10px 28px -10px color-mix(in oklch, var(--primary) 70%, transparent);
+}
+
+.orb-core svg {
+  width: 38%;
+  height: 38%;
 }
 
 .orb[data-phase='starting'] {
   filter: grayscale(0.7) opacity(0.6);
 }
 
-.orb[data-phase='thinking']::before {
+.orb[data-phase='thinking'] .orb-rosette {
   animation-duration: 2.5s;
 }
 
-.orb[data-phase='speaking']::before {
-  opacity: 1;
+.orb[data-phase='speaking'] .orb-rosette {
+  color: color-mix(in oklch, var(--primary) 80%, transparent);
   animation-duration: 6s;
 }
 
@@ -286,7 +287,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .orb,
-  .orb::before {
+  .orb-rosette {
     animation: none;
   }
 
