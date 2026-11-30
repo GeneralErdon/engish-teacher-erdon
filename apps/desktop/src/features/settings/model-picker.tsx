@@ -65,6 +65,7 @@ export function ModelPicker({
             autoComplete="off"
             spellCheck={false}
             placeholder="e.g. gpt-oss:120b"
+            className="font-mono"
             {...control}
             {...register}
           />
