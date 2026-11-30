@@ -63,7 +63,7 @@ export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: bo
             </>
           )}
         </div>
-        <div className="text-muted-foreground flex flex-wrap items-center gap-2 px-1 font-mono text-[11px] tracking-[0.08em] uppercase">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 px-1 font-mono text-[11px] tracking-[0.03em] uppercase">
           {speaking && (
             <Volume2
               role="img"

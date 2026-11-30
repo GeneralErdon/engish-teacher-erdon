@@ -43,8 +43,8 @@ export function SectionIndex({ sections }: { sections: readonly SettingsSectionR
   }
 
   return (
-    <nav aria-label="Settings sections" className="lg:sticky lg:top-10">
-      <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0">
+    <nav aria-label="Settings sections" className="xl:sticky xl:top-10">
+      <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 xl:mx-0 xl:flex-col xl:gap-0.5 xl:overflow-visible xl:px-0">
         {sections.map(({ id, title, ink }) => (
           <li key={id} className="shrink-0">
             <button
@@ -54,7 +54,7 @@ export function SectionIndex({ sections }: { sections: readonly SettingsSectionR
                 go(id)
               }}
               className={cn(
-                'text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-full items-center gap-2.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] lg:border-transparent lg:py-2',
+                'text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-full items-center gap-2.5 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] xl:border-transparent xl:py-2',
                 'aria-[current=true]:bg-card aria-[current=true]:text-foreground aria-[current=true]:border-border aria-[current=true]:shadow-xs',
               )}
             >

@@ -52,7 +52,10 @@ export function HomePage() {
             <Badge variant="secondary" className="gap-1.5">
               <ShieldCheck aria-hidden="true" /> Private · runs on your own machine
             </Badge>
-            <h1 id="welcome" className="text-5xl leading-[0.98] font-extrabold sm:text-7xl">
+            <h1
+              id="welcome"
+              className="text-5xl leading-[0.98] font-extrabold lg:text-6xl xl:text-7xl"
+            >
               Speak English with confidence.
             </h1>
             <p className="text-muted-foreground max-w-prose text-base sm:text-lg">

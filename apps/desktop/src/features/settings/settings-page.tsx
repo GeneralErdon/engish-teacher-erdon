@@ -28,7 +28,7 @@ export function SettingsPage() {
         </p>
       </header>
 
-      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-10">
+      <div className="flex flex-col gap-6 xl:grid xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start xl:gap-10">
         <SectionIndex sections={SETTINGS_SECTIONS} />
         <div className="flex min-w-0 flex-col gap-8">
           <Section
@@ -130,7 +130,7 @@ function Section({
   if (!section) throw new Error(`Unknown settings section: ${id}`)
 
   return (
-    <section id={id} className="scroll-mt-20 lg:scroll-mt-6">
+    <section id={id} className="scroll-mt-20 md:scroll-mt-6">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-3 text-xl">
