@@ -56,7 +56,7 @@ export function Composer({
         send()
       }}
       className={cn(
-        'bg-card focus-within:ring-ring/50 flex items-end gap-2 rounded-2xl border p-2 shadow-sm transition-colors focus-within:ring-[3px]',
+        'bg-card focus-within:ring-ring/40 flex items-end gap-2 rounded-2xl border p-2 shadow-[0_1px_2px_rgb(0_0_0/0.05),0_12px_28px_-14px_rgb(0_0_0/0.25)] transition-colors focus-within:ring-[3px]',
         recording && 'border-destructive/60',
       )}
     >

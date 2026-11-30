@@ -13,12 +13,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Guilloche } from '@/components/guilloche'
 import { Button } from '@/components/ui/button'
 import { useSpeechStatus } from '@/features/settings/use-speech'
 import { inApp } from '@/lib/platform'
 
 import { CallView } from './call-view'
 import { Composer } from './composer'
+import { LevelStamp } from './level-stamp'
 import { TurnView } from './turn-view'
 import { SESSION_START_TIMEOUT_MS, useConversation } from './use-conversation'
 import { useRecorder } from './use-recorder'
@@ -80,12 +82,12 @@ export function PracticePage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-12rem)] flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-3xl font-semibold">Practice</h1>
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <h1 className="text-4xl font-extrabold sm:text-6xl">Practice</h1>
         {session && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">Level {session.level}</Badge>
-            <Badge variant="outline">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <LevelStamp level={session.level} />
+            <Badge variant="outline" className="max-w-full font-mono break-all whitespace-normal">
               {session.provider} · {session.model}
             </Badge>
           </div>
@@ -179,9 +181,13 @@ export function PracticePage() {
       )}
 
       {turns.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-5 py-10 text-center">
-          <span className="from-primary to-highlight text-primary-foreground grid size-14 place-items-center rounded-2xl bg-linear-to-br shadow-lg shadow-primary/25">
-            <MessagesSquare className="size-7" aria-hidden="true" />
+        <div className="relative isolate flex flex-1 flex-col items-center justify-center gap-5 overflow-hidden py-10 text-center">
+          <span className="relative grid size-14 place-items-center">
+            {/* The security-print rosette, centred on the icon, as on a passport's first page. */}
+            <Guilloche className="absolute top-1/2 left-1/2 -z-10 size-72 -translate-1/2" />
+            <span className="bg-primary text-primary-foreground grid size-14 place-items-center rounded-2xl shadow-md">
+              <MessagesSquare className="size-7" aria-hidden="true" />
+            </span>
           </span>
           <div className="flex max-w-md flex-col gap-1.5">
             <h2 className="text-xl font-semibold">Say anything, in English</h2>
