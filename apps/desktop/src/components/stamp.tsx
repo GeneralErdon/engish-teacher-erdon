@@ -3,18 +3,9 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
-/** The stamp inks, by meaning: green good, blue the level, violet corrections, red errors. */
-export type Ink = 'green' | 'blue' | 'violet' | 'red' | 'ochre' | 'black'
+import { INK_TEXT, type Ink } from './ink'
 
-// Whole class names, so Tailwind finds them.
-const INK: Record<Ink, string> = {
-  green: 'text-ink-green',
-  blue: 'text-ink-blue',
-  violet: 'text-ink-violet',
-  red: 'text-ink-red',
-  ochre: 'text-ink-ochre',
-  black: 'text-ink-black',
-}
+export type { Ink } from './ink'
 
 /**
  * An inked rubber stamp, like an entry stamp in a passport: a double rule around tracked
@@ -53,7 +44,7 @@ export function Stamp({
           ? 'aspect-square -rotate-6 flex-col rounded-full p-2 text-center'
           : '-rotate-2 rounded-md px-2 py-1',
         pending ? 'border-dashed outline-dashed' : 'outline-solid',
-        INK[ink],
+        INK_TEXT[ink],
         className,
       )}
     >
