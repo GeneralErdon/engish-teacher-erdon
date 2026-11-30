@@ -16,7 +16,7 @@ import { Guilloche } from '@/components/guilloche'
 import { Stamp } from '@/components/stamp'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLlmSettings, useProviders } from '@/features/settings/use-llm'
 import { useSpeechStatus } from '@/features/settings/use-speech'
@@ -46,12 +46,10 @@ export function HomePage() {
   return (
     <m.div variants={list} initial="hidden" animate="show" className="flex flex-col gap-8">
       <m.section variants={item} aria-labelledby="welcome">
-        <Card className="relative isolate gap-0 overflow-hidden p-6 sm:p-10">
-          <Guilloche className="absolute top-1/2 -right-40 -z-10 size-[30rem] -translate-y-1/2 opacity-70 sm:-right-24 sm:size-[36rem] sm:opacity-100" />
+        <div className="relative isolate py-2 sm:py-6">
+          {/* The rosette fades out on its own (a radial mask), so it never ends at an edge. */}
+          <Guilloche className="absolute -top-24 -right-32 -z-10 size-[26rem] opacity-60 [mask-image:radial-gradient(closest-side,#000_40%,transparent)] sm:-right-24 lg:top-1/2 lg:-right-16 lg:size-[38rem] lg:-translate-y-1/2 lg:opacity-100" />
           <div className="relative flex max-w-2xl flex-col items-start gap-5">
-            <Badge variant="secondary" className="gap-1.5">
-              <ShieldCheck aria-hidden="true" /> Private · runs on your own machine
-            </Badge>
             <h1
               id="welcome"
               className="text-5xl leading-[0.98] font-extrabold lg:text-6xl xl:text-7xl"
@@ -74,8 +72,12 @@ export function HomePage() {
                 </Link>
               </Button>
             </div>
+            <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+              <ShieldCheck className="text-success size-4" aria-hidden="true" /> Private · runs on
+              your own machine
+            </p>
           </div>
-        </Card>
+        </div>
       </m.section>
 
       <m.section variants={item} aria-label="Status">
@@ -188,7 +190,7 @@ export function HomePage() {
         <h2 id="getting-started" className="text-xl font-semibold">
           Getting started
         </h2>
-        <ol aria-labelledby="getting-started" className="grid gap-3 xl:grid-cols-3">
+        <ol aria-labelledby="getting-started" className="grid gap-x-8 gap-y-5 xl:grid-cols-3">
           <Step n={1} done={online} title="Start the backend">
             It runs the tutor on your machine.
           </Step>
@@ -245,23 +247,21 @@ function Step({
   children: ReactNode
 }) {
   return (
-    <li>
-      <Card className="h-full gap-2 py-5">
-        <CardHeader className="flex items-center gap-3 px-5">
-          {/* A seal per step, as on a visa page: solid when done, dashed while it waits. */}
-          {done ? (
-            <Stamp ink="green" shape="round" className="size-9 p-0">
-              <Check aria-label="Done" />
-            </Stamp>
-          ) : (
-            <Stamp ink="ochre" shape="round" pending className="size-9 p-0 text-xs tracking-normal">
-              {n}
-            </Stamp>
-          )}
-          <CardTitle className="text-sm">{title}</CardTitle>
-        </CardHeader>
-        <CardDescription className="px-5">{children}</CardDescription>
-      </Card>
+    <li className="flex flex-col gap-2 border-t pt-4">
+      <div className="flex items-center gap-3">
+        {/* A seal per step, as on a visa page: solid when done, dashed while it waits. */}
+        {done ? (
+          <Stamp ink="green" shape="round" className="size-9 p-0">
+            <Check aria-label="Done" />
+          </Stamp>
+        ) : (
+          <Stamp ink="ochre" shape="round" pending className="size-9 p-0 text-xs tracking-normal">
+            {n}
+          </Stamp>
+        )}
+        <span className="text-sm font-semibold">{title}</span>
+      </div>
+      <p className="text-muted-foreground text-sm">{children}</p>
     </li>
   )
 }

@@ -65,7 +65,7 @@ export function CallView({
       aria-label="Call with your tutor"
       className="bg-background fixed inset-0 z-50 isolate flex flex-col items-center gap-6 overflow-hidden px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
     >
-      <Guilloche className="absolute top-[42%] left-1/2 -z-10 size-[min(150vw,60rem)] -translate-1/2" />
+      <Guilloche className="absolute top-[38%] left-1/2 -z-10 size-[min(130vw,46rem)] -translate-1/2 [mask-image:radial-gradient(closest-side,#000_45%,transparent_80%)]" />
       <header className="text-muted-foreground flex w-full max-w-md items-center justify-between font-mono text-sm">
         <span className="flex items-center gap-2">
           <span
@@ -100,7 +100,7 @@ export function CallView({
         </div>
       </div>
 
-      <div className="flex max-h-[30dvh] min-h-20 w-full max-w-md flex-col justify-end gap-2 overflow-y-auto text-center">
+      <div className="flex max-h-[30dvh] min-h-20 w-full max-w-md flex-col justify-end gap-2 overflow-y-auto text-center [mask-image:linear-gradient(to_bottom,transparent,#000_1.75rem)]">
         {captions && last && (
           <div aria-label="Live captions" className="flex flex-col gap-2">
             <p className="text-muted-foreground text-sm">

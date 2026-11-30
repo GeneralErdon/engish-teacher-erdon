@@ -238,7 +238,7 @@ export function PracticePage() {
       )}
       <div ref={end} />
 
-      <div className="sticky bottom-24 flex flex-col gap-2 md:bottom-6">
+      <div className="to-background sticky bottom-[calc(3.95rem+max(0.5rem,env(safe-area-inset-bottom)))] -mx-4 flex flex-col gap-2 bg-linear-to-b from-transparent to-35% px-4 pt-6 pb-3 sm:-mx-6 sm:px-6 md:bottom-6 md:mx-0 md:bg-none md:px-0 md:pt-0 md:pb-0">
         {recorder.error && (
           <Alert variant="destructive">
             <MicOff />

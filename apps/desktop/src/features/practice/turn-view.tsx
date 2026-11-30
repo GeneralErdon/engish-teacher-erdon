@@ -1,6 +1,7 @@
 import { Mic, Volume2 } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { m } from 'motion/react'
+import { Fragment } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 
@@ -21,6 +22,17 @@ const appear = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 } }
  * chat. The DOM keeps the learner first, so screen readers hear the exchange in order.
  */
 export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: boolean }) {
+  const timings = turn.metrics
+    ? [
+        turn.sttMs !== null && `heard ${seconds(turn.sttMs)}`,
+        turn.metrics.first_token_ms !== null &&
+          `first word ${seconds(turn.metrics.first_token_ms)}`,
+        turn.metrics.first_audio_ms !== null &&
+          `first sound ${seconds(turn.metrics.first_audio_ms)}`,
+        `reply ${seconds(turn.metrics.reply_ms)}`,
+      ].filter((timing): timing is string => Boolean(timing))
+    : []
+
   return (
     <li className="@[46rem]/conversation:before:border-fold relative flex flex-col gap-3 @[46rem]/conversation:grid @[46rem]/conversation:grid-cols-2 @[46rem]/conversation:items-start @[46rem]/conversation:gap-x-14 @[46rem]/conversation:before:absolute @[46rem]/conversation:before:-inset-y-3 @[46rem]/conversation:before:left-1/2 @[46rem]/conversation:before:border-l @[46rem]/conversation:before:border-dashed">
       <m.div
@@ -72,14 +84,23 @@ export function TurnView({ turn, speaking = false }: { turn: Turn; speaking?: bo
             />
           )}
           {turn.interrupted && <Badge variant="outline">Interrupted</Badge>}
-          {turn.metrics && (
+          {timings.length > 0 && (
             <span title="Latency: speech recognition, then until the tutor's first word, first sound and whole reply. Voice to voice = heard + first sound">
-              {turn.sttMs !== null && `heard ${seconds(turn.sttMs)} · `}
-              {turn.metrics.first_token_ms !== null &&
-                `first word ${seconds(turn.metrics.first_token_ms)} · `}
-              {turn.metrics.first_audio_ms !== null &&
-                `first sound ${seconds(turn.metrics.first_audio_ms)} · `}
-              reply {seconds(turn.metrics.reply_ms)}
+              <span className="sr-only">{timings.join(' · ')}</span>
+              {/* The same line for the eye, set like a passport's machine line: it wraps only
+                  between timings, never inside one. */}
+              <span
+                data-slot="timing-line"
+                aria-hidden="true"
+                className="inline-flex flex-wrap gap-x-1.5"
+              >
+                {timings.map((timing, index) => (
+                  <Fragment key={timing}>
+                    {index > 0 && <span>·</span>}
+                    <span className="whitespace-nowrap">{timing}</span>
+                  </Fragment>
+                ))}
+              </span>
             </span>
           )}
         </div>

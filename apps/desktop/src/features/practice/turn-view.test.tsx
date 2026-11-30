@@ -63,6 +63,31 @@ describe('TurnView', () => {
     expect(container.querySelector('[data-slot="timing-bar"]')).not.toBeNull()
   })
 
+  it('draws each timing as a segment that never breaks inside, and reads the line whole', () => {
+    const { container } = renderTurn(
+      turn({
+        source: 'voice',
+        sttMs: 600,
+        metrics: metrics({ first_token_ms: 900, first_audio_ms: 1300, reply_ms: 3800 }),
+      }),
+    )
+
+    expect(
+      screen.getByText('heard 0.6 s · first word 0.9 s · first sound 1.3 s · reply 3.8 s'),
+    ).toHaveClass('sr-only')
+    const line = container.querySelector('[data-slot="timing-line"]')
+    expect(line).toHaveAttribute('aria-hidden', 'true')
+    const segments = [...(line?.querySelectorAll('.whitespace-nowrap') ?? [])].map(
+      (segment) => segment.textContent,
+    )
+    expect(segments).toEqual([
+      'heard 0.6 s',
+      'first word 0.9 s',
+      'first sound 1.3 s',
+      'reply 3.8 s',
+    ])
+  })
+
   it('wraps an unbroken word instead of overflowing', () => {
     const long = 'x'.repeat(300)
     renderTurn(turn({ text: long }))

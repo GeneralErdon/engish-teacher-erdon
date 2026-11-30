@@ -30,7 +30,7 @@ export function SettingsPage() {
 
       <div className="flex flex-col gap-6 xl:grid xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start xl:gap-10">
         <SectionIndex sections={SETTINGS_SECTIONS} />
-        <div className="flex min-w-0 flex-col gap-8">
+        <div className="flex min-w-0 flex-col gap-10">
           <Section
             id="language-model"
             icon={<Bot />}
@@ -131,8 +131,10 @@ function Section({
 
   return (
     <section id={id} className="scroll-mt-20 md:scroll-mt-6">
-      <Card>
-        <CardHeader>
+      {/* Still the section's card for its forms, but open on the page: a rule above, no box, so
+          the provider tiles are the only cards. */}
+      <Card className="gap-5 rounded-none border-0 border-t bg-transparent pt-8 pb-0 shadow-none">
+        <CardHeader className="px-0">
           <CardTitle className="flex items-center gap-3 text-xl">
             <span
               aria-hidden="true"
@@ -149,7 +151,7 @@ function Section({
           </CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
-        <CardContent>{children}</CardContent>
+        <CardContent className="px-0">{children}</CardContent>
       </Card>
     </section>
   )
