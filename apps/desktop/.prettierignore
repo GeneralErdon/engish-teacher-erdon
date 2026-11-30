@@ -4,3 +4,5 @@ src-tauri/target
 src-tauri/gen
 src/generated
 openapi.json
+# Impeccable design-tool state: written by the tool, not hand-formatted
+.impeccable
