@@ -52,7 +52,7 @@ export function HomePage() {
               <ShieldCheck aria-hidden="true" /> Private · runs on your own machine
             </Badge>
             <h1 id="welcome" className="text-4xl leading-[1.05] font-semibold sm:text-5xl">
-              <span className="text-gradient">Speak English</span> with confidence.
+              Speak English with confidence.
             </h1>
             <p className="text-muted-foreground max-w-prose text-base sm:text-lg">
               Your personal speaking coach: real conversations, gentle corrections and honest

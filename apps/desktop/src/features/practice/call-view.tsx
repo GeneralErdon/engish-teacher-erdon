@@ -61,7 +61,7 @@ export function CallView({
       role="dialog"
       aria-modal="true"
       aria-label="Call with your tutor"
-      className="bg-background fixed inset-0 z-50 flex flex-col items-center gap-6 bg-[radial-gradient(38rem_30rem_at_50%_35%,var(--glow-1),transparent_70%)] px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
+      className="bg-background fixed inset-0 z-50 flex flex-col items-center gap-6 px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
     >
       <header className="text-muted-foreground flex w-full max-w-md items-center justify-between font-mono text-sm">
         <span className="flex items-center gap-2">
