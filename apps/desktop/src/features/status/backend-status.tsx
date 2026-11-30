@@ -13,7 +13,7 @@ export function BackendStatus({ className }: { className?: string }) {
       aria-live="polite"
       data-state={state}
       className={cn(
-        'text-muted-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs',
+        'text-muted-foreground inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] tracking-tight',
         className,
       )}
     >
