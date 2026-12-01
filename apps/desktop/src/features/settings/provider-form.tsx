@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Eye, EyeOff, Loader2, PlugZap, Save, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch, type Resolver } from 'react-hook-form'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -25,6 +25,12 @@ import {
 const resolver: Resolver<ProviderValues, KeyRules> = (values, rules, options) =>
   zodResolver(providerSchema(rules as KeyRules))(values, rules, options)
 
+export interface ProviderFormResult {
+  action: 'added' | 'saved'
+  /** The provider's name as the api stored it. */
+  name: string
+}
+
 /** `null` keeps (or reuses) the saved key: it is only ever sent to the URL it was saved for. */
 function keyToSend(apiKey: string) {
   return apiKey.trim() === '' ? null : apiKey.trim()
@@ -41,12 +47,16 @@ function emptyValues(): ProviderValues {
 export function ProviderForm({
   presets,
   provider,
+  existing,
   onDone,
 }: {
   presets: readonly Preset[]
+  /** Ids of the providers registered when the form opened. */
+  existing: readonly string[]
   /** The provider being edited; none to add one. */
   provider?: RegisteredProvider | undefined
-  onDone: () => void
+  /** Closes the form: with what was saved, or nothing when cancelled. */
+  onDone: (result?: ProviderFormResult) => void
 }) {
   const setSettings = useSetLlmSettings()
   const queryClient = useQueryClient()
@@ -64,6 +74,18 @@ export function ProviderForm({
       : emptyValues(),
     mode: 'onTouched',
   })
+  const formElement = useRef<HTMLFormElement>(null)
+  // Providers registered before this form opened: the one a save adds is the new one.
+  const [knownIds] = useState(() => new Set(existing))
+
+  // Opening the form takes focus there: the preset choice to add, the name to edit.
+  useEffect(() => {
+    if (provider) form.setFocus('name')
+    else formElement.current?.querySelector<HTMLElement>('[role="radio"]')?.focus()
+    // Only when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const models = api.useMutation('post', '/v1/llm/models')
   const add = api.useMutation('post', '/v1/llm/providers')
   const update = api.useMutation('put', '/v1/llm/providers/{provider_id}')
@@ -114,7 +136,11 @@ export function ProviderForm({
     const done = {
       onSuccess: (saved: Parameters<typeof setSettings>[0]) => {
         setSettings(saved)
-        onDone()
+        // The name as the api stored it: the new provider, or this one renamed.
+        const stored = provider
+          ? saved.providers.find((p) => p.id === provider.id)
+          : saved.providers.find((p) => !knownIds.has(p.id))
+        onDone({ action: provider ? 'saved' : 'added', name: stored?.name ?? body.name })
       },
     }
     if (provider) {
@@ -137,12 +163,17 @@ export function ProviderForm({
 
   return (
     <form
+      ref={formElement}
       onSubmit={(event) => void onSubmit(event)}
       noValidate
       aria-label={provider ? `Edit ${provider.name}` : 'Add a provider'}
       className="flex flex-col gap-5 border-t pt-5"
     >
-      {!provider && <ProviderPicker presets={presets} value={kind} onChange={choose} />}
+      {provider ? (
+        <p className="text-muted-foreground text-sm">Preset: {preset?.label ?? provider.kind}</p>
+      ) : (
+        <ProviderPicker presets={presets} value={kind} onChange={choose} />
+      )}
 
       {kind && (
         <>
@@ -237,7 +268,13 @@ export function ProviderForm({
       )}
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <Button type="button" variant="ghost" onClick={onDone}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            onDone()
+          }}
+        >
           Cancel
         </Button>
         {kind && (

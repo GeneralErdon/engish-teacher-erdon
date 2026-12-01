@@ -31,10 +31,13 @@ export function TaskRow({
   task,
   providers,
   onSaved,
+  selectRef,
 }: {
   task: TaskView
   providers: readonly RegisteredProvider[]
   onSaved: () => void
+  /** The provider select, so the Tasks block can return focus to it after a save. */
+  selectRef?: (element: HTMLSelectElement | null) => void
 }) {
   const setSettings = useSetLlmSettings()
   const label = taskLabel(task.task)
@@ -109,6 +112,7 @@ export function TaskRow({
         <legend className="float-left w-full font-medium">{label}</legend>
 
         <NativeSelect
+          ref={selectRef}
           aria-label={`${label} provider`}
           value={providerId}
           disabled={busy}

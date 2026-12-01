@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { TaskRow } from './task-row'
 import type { LlmSettings, LlmTask } from './use-llm'
@@ -10,6 +10,17 @@ import type { LlmSettings, LlmTask } from './use-llm'
  */
 export function TasksBlock({ settings }: { settings: LlmSettings }) {
   const [saved, setSaved] = useState<LlmTask>()
+  const selects = useRef(new Map<LlmTask, HTMLSelectElement>())
+  const pendingFocus = useRef<LlmTask>(undefined)
+
+  // After a save the row starts again from the saved settings (it may remount): focus goes back
+  // to its provider select once those settings are on screen.
+  useEffect(() => {
+    const task = pendingFocus.current
+    if (!task) return
+    pendingFocus.current = undefined
+    selects.current.get(task)?.focus()
+  }, [settings])
 
   return (
     <section aria-labelledby="tasks-title" className="flex flex-col">
@@ -25,6 +36,11 @@ export function TasksBlock({ settings }: { settings: LlmSettings }) {
               providers={settings.providers}
               onSaved={() => {
                 setSaved(task.task)
+                pendingFocus.current = task.task
+              }}
+              selectRef={(element) => {
+                if (element) selects.current.set(task.task, element)
+                else selects.current.delete(task.task)
               }}
             />
             {saved === task.task && (

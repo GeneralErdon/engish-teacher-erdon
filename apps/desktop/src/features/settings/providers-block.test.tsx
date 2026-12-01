@@ -15,6 +15,7 @@ import {
 import {
   TEST_KEY,
   field,
+  fullText,
   modelField,
   openLanguageModel,
   precedes,
@@ -625,5 +626,251 @@ describe('Providers: keyboard', () => {
     expectAllNamed()
     await user.selectOptions(providerSelect('Corrections'), 'llama.cpp at home')
     expectAllNamed()
+  })
+})
+
+/** The Providers row of the provider called `name`: an `li` of the Providers region. */
+function providerRow(name: string) {
+  const row = providersBlock()
+    .getAllByRole('listitem')
+    .find((item) => within(item).queryByText(name) !== null)
+  if (!row) throw new Error(`No provider row for ${name}`)
+  return within(row)
+}
+
+/** What the `role="status"` lines inside `region` say, empty ones left out. */
+const announced = (region: HTMLElement | null) => {
+  if (!region) throw new Error('No region to look in')
+  return within(region)
+    .queryAllByRole('status')
+    .map((line) => line.textContent.trim())
+    .filter((text) => text !== '')
+}
+const providersRegion = () => screen.getByRole('region', { name: 'Providers' })
+const languageModelSection = () => document.getElementById('language-model')
+
+/** The innermost element holding both `first` and `second`. */
+function commonLine(first: Element, second: Element) {
+  let line = first.parentElement
+  while (line && !line.contains(second)) line = line.parentElement
+  if (!line) throw new Error('The two elements share no ancestor')
+  return line
+}
+
+describe('Providers: focus and announcements', () => {
+  it('Add provider moves focus to the first preset; Cancel brings it back and says nothing', async () => {
+    const { user } = await openLanguageModel(withProviders())
+
+    await user.click(addProvider())
+    const form = providerForm('Add a provider')
+    const [first] = form.getAllByRole('radio')
+    expect(first).toHaveAccessibleName(/^Ollama(?! Cloud)/)
+    expect(first).toHaveFocus()
+
+    await user.click(form.getByRole('radio', { name: /^OpenAI-compatible/ }))
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+
+    expect(addProvider()).toHaveFocus()
+    expect(announced(languageModelSection())).toEqual([])
+  })
+
+  it('Edit moves focus to the Name field; Cancel brings it back to Edit and says nothing', async () => {
+    const { user } = await openLanguageModel(withProviders())
+
+    await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
+    const form = providerForm('Edit llama.cpp at home')
+    expect(form.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+
+    expect(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' })).toHaveFocus()
+    expect(announced(languageModelSection())).toEqual([])
+  })
+
+  it('saving a new provider returns focus to Add provider and says it was added', async () => {
+    const { user } = await openLanguageModel()
+
+    await user.click(addProvider())
+    await user.click(screen.getByRole('radio', { name: /^OpenAI-compatible/ }))
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'llama.cpp at home')
+    await user.type(field('Base URL'), 'http://localhost:8080/v1')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(announced(providersRegion())).toContain('Added llama.cpp at home.')
+    })
+    await waitFor(() => {
+      expect(addProvider()).toHaveFocus()
+    })
+  })
+
+  it('saving an edit returns focus to its Edit button, under the new name, and says it was saved', async () => {
+    const { user } = await openLanguageModel(withProviders())
+
+    await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'llama.cpp in the attic')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(announced(providersRegion())).toContain('Saved llama.cpp in the attic.')
+    })
+    await waitFor(() => {
+      expect(
+        providersBlock().getByRole('button', { name: 'Edit llama.cpp in the attic' }),
+      ).toHaveFocus()
+    })
+  })
+
+  it('names the provider as the api saved it, not as it was typed', async () => {
+    // This api saves names its own way (runs of spaces made one); the UI only trims the ends.
+    let api: FakeApi | undefined = undefined
+    const savedAs = (name: string) => () => {
+      if (!api) return undefined
+      api.settings = savedSettings([{ ...LLAMA_AT_HOME, name }], {
+        conversation: ['environment', 'gemma-3-4b-it-q4'],
+      })
+      return Response.json(api.settings)
+    }
+    api = fakeApi({
+      addProvider: savedAs('llama.cpp at home'),
+      updateProvider: savedAs('llama.cpp in the attic'),
+    })
+    const { user } = await openLanguageModel(api)
+
+    await user.click(addProvider())
+    await user.click(screen.getByRole('radio', { name: /^OpenAI-compatible/ }))
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'llama.cpp   at home')
+    await user.type(field('Base URL'), 'http://localhost:8080/v1')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(announced(providersRegion())).toContain('Added llama.cpp at home.')
+    })
+    expect(announced(providersRegion())).not.toContain('Added llama.cpp   at home.')
+    await waitFor(() => {
+      expect(addProvider()).toHaveFocus()
+    })
+
+    await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'llama.cpp   in the attic')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(announced(providersRegion())).toContain('Saved llama.cpp in the attic.')
+    })
+    await waitFor(() => {
+      expect(
+        providersBlock().getByRole('button', { name: 'Edit llama.cpp in the attic' }),
+      ).toHaveFocus()
+    })
+  })
+
+  it("Delete moves focus to the confirmation's Cancel, and Cancel back to Delete", async () => {
+    const api = withProviders()
+    const { user } = await openLanguageModel(api)
+
+    await user.click(providersBlock().getByRole('button', { name: 'Delete llama.cpp at home' }))
+    expect(screen.getByText('Delete llama.cpp at home?')).toBeInTheDocument()
+    expect(providerRow('llama.cpp at home').getByRole('button', { name: 'Cancel' })).toHaveFocus()
+
+    await user.click(providerRow('llama.cpp at home').getByRole('button', { name: 'Cancel' }))
+
+    expect(providersBlock().getByRole('button', { name: 'Delete llama.cpp at home' })).toHaveFocus()
+    expect(api.calls('DELETE /v1/llm/providers/llama-home')).toBe(0)
+    expect(announced(languageModelSection())).toEqual([])
+  })
+
+  it('a delete moves focus to Add provider and says what was deleted', async () => {
+    const api = withProviders()
+    const { user } = await openLanguageModel(api)
+
+    await user.click(providersBlock().getByRole('button', { name: 'Delete llama.cpp at home' }))
+    await user.click(providerRow('llama.cpp at home').getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => {
+      expect(providersBlock().queryByText('llama.cpp at home')).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(announced(providersRegion())).toContain('Deleted llama.cpp at home.')
+    })
+    await waitFor(() => {
+      expect(addProvider()).toHaveFocus()
+    })
+  })
+
+  it('a refused delete returns focus to Delete and shows why', async () => {
+    const api = withProviders()
+    const { user } = await openLanguageModel(api)
+
+    await user.click(providersBlock().getByRole('button', { name: 'Delete Anthropic at work' }))
+    await user.click(providerRow('Anthropic at work').getByRole('button', { name: 'Delete' }))
+
+    const detail =
+      'Anthropic at work is used by Conversation: choose another provider for it first.'
+    const message = await screen.findByText(detail)
+    expect(message.closest('[role="alert"]')).toHaveTextContent('Could not delete')
+    await waitFor(() => {
+      expect(
+        providersBlock().getByRole('button', { name: 'Delete Anthropic at work' }),
+      ).toHaveFocus()
+    })
+    expect(announced(providersRegion())).toEqual([])
+  })
+})
+
+describe('Providers: presets', () => {
+  it("shows each provider's preset in its details line, with the URL and the key hint", async () => {
+    await openLanguageModel(withProviders())
+
+    const rows = [
+      {
+        name: 'OpenAI-compatible (environment)',
+        preset: 'OpenAI-compatible',
+        url: 'http://llm:8080/v1',
+        key: 'no key',
+      },
+      {
+        name: 'Anthropic at work',
+        preset: 'Anthropic',
+        url: 'https://api.anthropic.com',
+        key: /…a1b2/,
+      },
+      {
+        name: 'llama.cpp at home',
+        preset: 'OpenAI-compatible',
+        url: 'http://localhost:8080/v1',
+        key: 'no key',
+      },
+    ]
+    expect(providersBlock().getAllByRole('listitem')).toHaveLength(rows.length)
+    for (const { name, preset, url, key } of rows) {
+      const row = providerRow(name)
+      const label = row.getByText(preset)
+      // Plain text, not the mono URL.
+      expect(label.closest('code')).toBeNull()
+      // On the line with the URL and the key hint, not the name's.
+      const details = commonLine(row.getByText(url), label)
+      expect(details).toContainElement(row.getByText(key))
+      expect(details).not.toContainElement(row.getByText(name))
+    }
+  })
+
+  it('the edit form says which preset the provider uses, since it cannot change', async () => {
+    const { user } = await openLanguageModel(withProviders())
+
+    await user.click(providersBlock().getByRole('button', { name: 'Edit Anthropic at work' }))
+    const form = providerForm('Edit Anthropic at work')
+    expect(form.getByText(fullText('Preset: Anthropic'))).toBeInTheDocument()
+    expect(form.queryByRole('radiogroup', { name: 'Preset' })).not.toBeInTheDocument()
+
+    await user.click(form.getByRole('button', { name: 'Cancel' }))
+    await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
+    expect(
+      providerForm('Edit llama.cpp at home').getByText(fullText('Preset: OpenAI-compatible')),
+    ).toBeInTheDocument()
   })
 })

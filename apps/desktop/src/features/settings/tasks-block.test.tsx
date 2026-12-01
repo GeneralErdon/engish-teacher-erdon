@@ -445,3 +445,54 @@ describe('Tasks: audit', () => {
     expect(modelField('Conversation')).not.toHaveAccessibleDescription(down)
   })
 })
+
+describe('Tasks: focus', () => {
+  it("a saved task leaves focus on that task's provider select", async () => {
+    const { user, api } = await openLanguageModel()
+
+    await user.clear(modelField('Conversation'))
+    await user.type(modelField('Conversation'), 'qwen3:8b')
+    await user.click(screen.getByRole('button', { name: 'Save conversation' }))
+    expect(await tasksBlock().findByText(SAVED_NOTICE)).toHaveAttribute('role', 'status')
+    expect(api.settings.tasks[0]?.model).toBe('qwen3:8b')
+    await waitFor(() => {
+      expect(providerSelect('Conversation')).toHaveFocus()
+    })
+
+    await user.selectOptions(providerSelect('Corrections'), 'OpenAI-compatible (environment)')
+    await user.click(
+      await taskRow('Corrections').findByRole('button', { name: 'gemma-3-4b-it-q4' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Save corrections' }))
+    await waitFor(() => {
+      expect(api.settings.tasks[1]).toMatchObject({
+        provider_id: 'environment',
+        model: 'gemma-3-4b-it-q4',
+      })
+    })
+    await waitFor(() => {
+      expect(providerSelect('Corrections')).toHaveFocus()
+    })
+  })
+
+  it('following the conversation again leaves focus on the Corrections provider select', async () => {
+    const api = fakeApi()
+    api.settings = savedSettings([LLAMA_AT_HOME], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+      corrections: ['llama-home', 'qwen3:8b'],
+    })
+    const { user } = await openLanguageModel(api)
+
+    await user.selectOptions(providerSelect('Corrections'), 'Same as conversation')
+
+    await waitFor(() => {
+      expect(api.settings.tasks[1]).toMatchObject({ same_as_conversation: true })
+    })
+    await waitFor(() => {
+      expect(taskRow('Corrections').queryByRole('textbox')).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(providerSelect('Corrections')).toHaveFocus()
+    })
+  })
+})
