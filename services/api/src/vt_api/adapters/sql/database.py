@@ -13,7 +13,7 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import URL, Engine, create_engine, event, make_url
+from sqlalchemy import URL, Connection, Engine, create_engine, event, make_url
 from sqlalchemy.exc import DatabaseError as SqlDatabaseError
 
 from vt_api.adapters.secret_box import SecretBox, derive_key
@@ -58,8 +58,10 @@ def open_database(url: str, master: MasterKey) -> Database:
         URL.create("sqlite+pysqlcipher", password=f"x'{raw_key}'", database=str(path))
     )
     event.listen(engine, "connect", _configure_connection)
+    event.listen(engine, "begin", _begin)
+    secrets = SecretBox(derive_key(master.value, "columns"))
     try:
-        migrate(engine)
+        migrate(engine, secrets)
     except SqlDatabaseError as error:
         engine.dispose()
         msg = (
@@ -68,14 +70,17 @@ def open_database(url: str, master: MasterKey) -> Database:
             "or VT_SECRET_KEY_FILE), or move the file away to start with empty settings."
         )
         raise DatabaseKeyError(msg) from error
-    return Database(engine, SecretBox(derive_key(master.value, "columns")))
+    return Database(engine, secrets)
 
 
-def migrate(engine: Engine) -> None:
+def migrate(engine: Engine, secrets: SecretBox) -> None:
+    """Bring the schema up to date. `secrets` lets a migration seal API keys again when what
+    they are bound to changes (0004)."""
     config = Config()
     config.set_main_option("script_location", MIGRATIONS)
     with engine.begin() as connection:
         config.attributes["connection"] = connection
+        config.attributes["secrets"] = secrets
         command.upgrade(config, "head")
 
 
@@ -87,6 +92,11 @@ def _create_private_file(path: Path) -> None:
 
 
 def _configure_connection(connection: Any, _record: object) -> None:  # DB-API connection
+    # The driver's own transaction handling sends no BEGIN before DDL, so a migration's
+    # DROP/CREATE would commit one by one and a failure halfway would lose data. SQLAlchemy's
+    # recipe for (py)sqlite: the driver never begins on its own; `_begin` does, for every
+    # transaction, so each one (DDL included) commits or rolls back as a whole.
+    connection.isolation_level = None
     cursor = connection.cursor()
     # A wrong key is reported once, by `open_database`, not also on stderr.
     cursor.execute("PRAGMA cipher_log_level = NONE")
@@ -95,3 +105,8 @@ def _configure_connection(connection: Any, _record: object) -> None:  # DB-API c
     cursor.execute("PRAGMA secure_delete = ON")
     cursor.execute("PRAGMA journal_mode = WAL")
     cursor.close()
+
+
+def _begin(connection: Connection) -> None:
+    """Start every SQLAlchemy transaction explicitly (see `_configure_connection`)."""
+    connection.exec_driver_sql("BEGIN")

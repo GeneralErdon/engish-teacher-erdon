@@ -33,27 +33,31 @@ def _updated_at() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class LlmSettingsRow(Base):
-    """Which provider answers. A single row."""
-
-    __tablename__ = "llm_settings"
-    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    active: Mapped[str] = mapped_column(String(40))
-    updated_at: Mapped[datetime] = _updated_at()
-
-
 class LlmProviderRow(Base):
-    """One configured provider."""
+    """One registered chat model provider. The environment's (`VT_LLM_*`) is never stored."""
 
     __tablename__ = "llm_providers"
 
-    kind: Mapped[str] = mapped_column(String(40), primary_key=True)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    """Creation order, the order the settings screen lists them in."""
+    name: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(40))
     base_url: Mapped[str] = mapped_column(String(2048))
-    model: Mapped[str] = mapped_column(String(200))
     api_key: Mapped[bytes | None] = mapped_column(LargeBinary)
-    """Sealed with `SecretBox`, bound to `kind` and `base_url`; `None` without a key."""
+    """Sealed with `SecretBox`, bound to `id` and `base_url`; `None` without a key."""
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class LlmTaskRow(Base):
+    """The provider and model of one AI task. No row: the task follows the conversation. No
+    foreign key: a task may use the environment's provider, which has no row."""
+
+    __tablename__ = "llm_tasks"
+
+    task: Mapped[str] = mapped_column(String(20), primary_key=True)
+    provider_id: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(200))
     updated_at: Mapped[datetime] = _updated_at()
 
 
