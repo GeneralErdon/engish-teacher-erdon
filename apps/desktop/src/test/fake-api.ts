@@ -91,10 +91,12 @@ export const PRESETS: Schemas['ProviderInfo'][] = [
   },
 ]
 
-const TASKS: readonly Task[] = ['conversation', 'corrections']
+const TASKS: readonly Task[] = ['conversation', 'corrections', 'notes', 'material']
 const TASK_LABELS: Record<Task, string> = {
   conversation: 'Conversation',
   corrections: 'Corrections',
+  notes: 'Notes',
+  material: 'Material',
 }
 
 /** The api's exact refusal to edit or delete the environment's provider. */
@@ -130,13 +132,15 @@ const assigned = (task: Task, providerId: string, model: string): TaskView => ({
   same_as_conversation: false,
 })
 
-/** Nothing saved yet: the environment's provider runs the conversation, corrections follow it. */
+/** Nothing saved yet: the environment's provider runs the conversation, the other tasks follow it. */
 export const ENVIRONMENT: Settings = {
   source: 'environment',
   providers: [ENVIRONMENT_PROVIDER],
   tasks: [
     assigned('conversation', 'environment', 'gemma-3-4b-it-q4'),
     followsConversation('corrections'),
+    followsConversation('notes'),
+    followsConversation('material'),
   ],
 }
 
@@ -166,21 +170,19 @@ type Assignment = readonly [providerId: string, model: string]
 
 /**
  * Settings saved from the UI: the environment's provider first, then `providers` in creation
- * order. Corrections follow the conversation unless they are given their own assignment.
+ * order. Every task but the conversation follows it unless given its own assignment.
  */
 export function savedSettings(
   providers: Provider[],
-  tasks: { conversation: Assignment; corrections?: Assignment },
+  tasks: { conversation: Assignment } & Partial<Record<Exclude<Task, 'conversation'>, Assignment>>,
 ): Settings {
   return {
     source: 'saved',
     providers: [ENVIRONMENT_PROVIDER, ...providers].map((provider) => ({ ...provider })),
-    tasks: [
-      assigned('conversation', ...tasks.conversation),
-      tasks.corrections
-        ? assigned('corrections', ...tasks.corrections)
-        : followsConversation('corrections'),
-    ],
+    tasks: TASKS.map((task) => {
+      const assignment = task === 'conversation' ? tasks.conversation : tasks[task]
+      return assignment ? assigned(task, ...assignment) : followsConversation(task)
+    }),
   }
 }
 

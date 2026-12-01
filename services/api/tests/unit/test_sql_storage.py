@@ -333,6 +333,52 @@ async def test_unknown_providers_are_skipped(database: Database) -> None:
     assert [provider.id for provider in loaded.providers] == [SECOND_ID]
 
 
+async def test_notes_and_material_rows_need_no_migration(database: Database) -> None:
+    """Spec, Constraints: `llm_tasks` takes the new tasks as they are. Their rows save and load
+    back on a database migrated before they existed (no migration adds them)."""
+    repository = SqlLlmConfigRepository(database)
+    settings = _settings(_new_key())
+    with_new_tasks = SavedLlmSettings(
+        providers=settings.providers,
+        tasks={
+            **settings.tasks,
+            "notes": TaskAssignment(FIRST_ID, "gemma-3-4b-it-q4"),
+            "material": TaskAssignment("environment", "gemma-3-12b-it"),
+        },
+    )
+
+    await repository.save(with_new_tasks)
+
+    assert await repository.load() == with_new_tasks
+
+
+async def test_a_task_this_version_does_not_know_is_skipped(
+    database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A row written by a newer version, for a task this one does not have, is skipped with a
+    warning; the tasks this version knows, the new ones included, still load."""
+    repository = SqlLlmConfigRepository(database)
+    settings = _settings(_new_key())
+    await repository.save(
+        SavedLlmSettings(
+            providers=settings.providers,
+            tasks={**settings.tasks, "material": TaskAssignment(FIRST_ID, "m")},
+        )
+    )
+    with database.engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO llm_tasks (task, provider_id, model) VALUES ('quiz', :id, 'm')"),
+            {"id": FIRST_ID},
+        )
+
+    with caplog.at_level(logging.WARNING):
+        loaded = await repository.load()
+
+    assert loaded is not None
+    assert set(loaded.tasks) == {"conversation", "corrections", "material"}
+    assert "unknown task 'quiz'" in caplog.text
+
+
 async def test_a_save_that_fails_halfway_keeps_the_previous_settings(database: Database) -> None:
     """`save` deletes every row, then writes the new ones. When a write fails after the deletes
     (here two providers share an id), all of it is undone: the settings saved before load back,

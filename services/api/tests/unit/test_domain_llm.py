@@ -203,7 +203,7 @@ def test_environment_entry_is_named_after_any_preset(kind: ProviderKind) -> None
 
 
 def test_environment_view_has_conversation_on_it_and_corrections_following() -> None:
-    # Global Constraints: Corrections defaults to "Same as conversation".
+    # Global Constraints: Corrections, Notes and Material default to "Same as conversation".
     view = to_view(_environment())
 
     assert view.source == "environment"
@@ -215,7 +215,43 @@ def test_environment_view_has_conversation_on_it_and_corrections_following() -> 
             same_as_conversation=False,
         ),
         TaskView(task="corrections", provider_id=None, model=None, same_as_conversation=True),
+        TaskView(task="notes", provider_id=None, model=None, same_as_conversation=True),
+        TaskView(task="material", provider_id=None, model=None, same_as_conversation=True),
     ]
+
+
+@pytest.mark.parametrize("config", [_environment, _with_work], ids=["environment", "saved"])
+def test_to_view_lists_four_tasks_with_notes_and_material_following(
+    config: Callable[[], LlmConfig],
+) -> None:
+    # Learning folder, Global Constraints: four tasks in display order; on a fresh config Notes
+    # and Material follow the conversation until the learner gives them their own.
+    view = to_view(config())
+
+    assert [t.task for t in view.tasks] == ["conversation", "corrections", "notes", "material"]
+    following = {t.task: t for t in view.tasks if t.task in {"notes", "material"}}
+    assert following == {
+        "notes": TaskView(task="notes", provider_id=None, model=None, same_as_conversation=True),
+        "material": TaskView(
+            task="material", provider_id=None, model=None, same_as_conversation=True
+        ),
+    }
+
+
+def test_notes_and_material_resolve_to_the_conversation_until_given_their_own() -> None:
+    config = _use(_with_work(), "conversation", "work", "sonnet")
+
+    assert resolve_task(config, "notes") == resolve_task(config, "conversation")
+    assert resolve_task(config, "material") == resolve_task(config, "conversation")
+
+    config = _use(config, "material", "environment", "gemma-small")
+
+    assert resolve_task(config, "notes") == resolve_task(config, "conversation")
+    assert resolve_task(config, "material").provider_id == "environment"
+    assert resolve_task(config, "material").config.model == "gemma-small"
+    assert to_view(config).tasks[3] == TaskView(
+        task="material", provider_id="environment", model="gemma-small", same_as_conversation=False
+    )
 
 
 @pytest.mark.parametrize(
@@ -530,6 +566,25 @@ def test_provider_in_use_message_agrees_with_the_tasks(
     assert str(raised.value) == message
 
 
+def test_provider_in_use_names_notes_and_material() -> None:
+    # Spec, Settings and API: the new tasks are labelled "Notes" and "Material" in the api too.
+    config = _add(_environment(), "home", "Home", "openai_compatible", HOME_URL)
+    config = _use(config, "material", "home", "gemma-small")
+
+    with pytest.raises(ProviderInUseError) as raised:
+        remove_provider(config, "home")
+    assert raised.value.tasks == ("material",)
+    assert str(raised.value) == "Home is used by Material: choose another provider for it first."
+
+    config = _use(config, "notes", "home", "gemma-small")
+    with pytest.raises(ProviderInUseError) as raised:
+        remove_provider(config, "home")
+    assert raised.value.tasks == ("notes", "material")
+    assert str(raised.value) == (
+        "Home is used by Notes and Material: choose another provider for them first."
+    )
+
+
 def test_provider_config_uses_the_saved_key_with_any_model() -> None:
     config = _with_work()
 
@@ -733,27 +788,35 @@ def test_the_common_case_is_one_provider_and_one_model() -> None:
         providers=(config.providers["work"],),
         tasks={"conversation": TaskAssignment("work", "sonnet")},
     )
-    assert to_view(config).tasks[1].same_as_conversation is True
+    assert [t.same_as_conversation for t in to_view(config).tasks] == [False, True, True, True]
 
 
 def test_tasks_come_out_in_display_order_whatever_the_mapping_order() -> None:
     # The repository may load the rows in any order.
     config = _add(_environment(), "home", "Home", "openai_compatible", HOME_URL)
-    corrections_first = LlmConfig(
+    last_first = LlmConfig(
         providers=config.providers,
         tasks={
+            "material": TaskAssignment("home", "small"),
+            "notes": TaskAssignment("home", "small"),
             "corrections": TaskAssignment("home", "small"),
             "conversation": TaskAssignment("home", "big"),
         },
         source="saved",
     )
 
-    assert [t.task for t in to_view(corrections_first).tasks] == ["conversation", "corrections"]
+    assert [t.task for t in to_view(last_first).tasks] == [
+        "conversation",
+        "corrections",
+        "notes",
+        "material",
+    ]
     with pytest.raises(ProviderInUseError) as raised:
-        remove_provider(corrections_first, "home")
-    assert raised.value.tasks == ("conversation", "corrections")
+        remove_provider(last_first, "home")
+    assert raised.value.tasks == ("conversation", "corrections", "notes", "material")
     assert str(raised.value) == (
-        "Home is used by Conversation and Corrections: choose another provider for them first."
+        "Home is used by Conversation, Corrections, Notes and Material: "
+        "choose another provider for them first."
     )
 
 
@@ -843,6 +906,67 @@ def test_merge_saved_without_a_conversation_uses_the_environment_silently(
     assert merged.source == "saved"
     assert merged.tasks == {"conversation": environment.tasks["conversation"], **tasks}
     assert list(merged.providers) == ["environment", "work"]
+
+
+def test_merge_saved_drops_notes_and_material_on_a_gone_provider_and_they_follow_again() -> None:
+    # A provider deleted outside the api (or a broken row): the new tasks fall back like
+    # Corrections does, to "Same as conversation", and are reported as dropped in task order.
+    work = _with_work().providers["work"]
+    saved = SavedLlmSettings(
+        providers=(work,),
+        tasks={
+            "material": TaskAssignment("gone", "small"),
+            "notes": TaskAssignment("gone", "small"),
+            "conversation": TaskAssignment("work", "sonnet"),
+        },
+    )
+
+    merged, dropped = merge_saved(_environment(), saved)
+
+    assert dropped == ["notes", "material"]
+    assert _snapshot(merged)[1] == [("conversation", TaskAssignment("work", "sonnet"))]
+    for task in ("notes", "material"):
+        assert resolve_task(merged, task) == resolve_task(merged, "conversation")
+
+
+def test_merge_saved_puts_the_environments_conversation_first() -> None:
+    # The service leaves out a conversation still on the environment's own assignment, so the
+    # rows come back without it and it is restored last: the config still lists it first.
+    environment = _environment()
+    work = _with_work().providers["work"]
+    saved = SavedLlmSettings(
+        providers=(work,),
+        tasks={
+            "material": TaskAssignment("work", "haiku"),
+            "corrections": TaskAssignment("work", "haiku"),
+        },
+    )
+
+    merged, _ = merge_saved(environment, saved)
+
+    assert list(merged.tasks) == ["conversation", "corrections", "material"]
+
+
+def test_tasks_stay_in_display_order_whichever_is_assigned_first() -> None:
+    # Two configs with the same assignments are the same config, and save the same rows in the
+    # same order, however the learner got there.
+    config = _with_work()
+    config = _use(config, "material", "work", "haiku")
+    config = _use(config, "notes", "environment", ENV_MODEL)
+    config = _use(config, "corrections", "work", "haiku")
+
+    assert list(config.tasks) == ["conversation", "corrections", "notes", "material"]
+    assert list(config.saved().tasks) == ["conversation", "corrections", "notes", "material"]
+
+    # Following the conversation again and choosing a provider anew keeps the order.
+    config = assign_task(config, "notes", TaskInput(same_as_conversation=True))
+    assert list(config.tasks) == ["conversation", "corrections", "material"]
+    config = _use(config, "notes", "work", "sonnet")
+    assert list(config.tasks) == ["conversation", "corrections", "notes", "material"]
+
+    # A change that is not about tasks leaves them as they are.
+    config = _add(config, "home", "Home", "openai_compatible", HOME_URL)
+    assert list(remove_provider(config, "home").tasks) == list(config.tasks)
 
 
 # --------------------------------------------------------------------------- model lists
@@ -980,6 +1104,8 @@ def test_view_lists_providers_in_registry_order_and_every_task() -> None:
             task="conversation", provider_id="work", model="sonnet", same_as_conversation=False
         ),
         TaskView(task="corrections", provider_id=None, model=None, same_as_conversation=True),
+        TaskView(task="notes", provider_id=None, model=None, same_as_conversation=True),
+        TaskView(task="material", provider_id=None, model=None, same_as_conversation=True),
     ]
     assert to_view(_environment()).source == "environment"
 
@@ -1204,6 +1330,12 @@ class RegistryMachine(RuleBasedStateMachine):
             assert resolve_task(self.config, task) == ResolvedTask(
                 provider.id, provider.name, provider.config(assignment.model)
             )
+
+    @invariant()
+    def tasks_are_in_display_order(self) -> None:
+        # The domain keeps every config it builds in `LLM_TASKS` order, so equal settings are
+        # equal configs and save equal rows, whatever order the learner assigned the tasks in.
+        assert list(self.config.tasks) == [task for task in LLM_TASKS if task in self.config.tasks]
 
     @invariant()
     def the_view_never_holds_a_key(self) -> None:

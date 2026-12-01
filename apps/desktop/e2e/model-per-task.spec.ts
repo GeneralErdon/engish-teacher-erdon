@@ -420,6 +420,8 @@ test('reset returns to the environment', async ({ page, request }) => {
       same_as_conversation: false,
     },
     { task: 'corrections', provider_id: null, model: null, same_as_conversation: true },
+    { task: 'notes', provider_id: null, model: null, same_as_conversation: true },
+    { task: 'material', provider_id: null, model: null, same_as_conversation: true },
   ])
 })
 

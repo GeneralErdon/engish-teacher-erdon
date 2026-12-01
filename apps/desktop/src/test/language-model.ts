@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import { fakeApi, type FakeApi } from './fake-api'
 import { renderApp } from './render-app'
 
-type TaskLabel = 'Conversation' | 'Corrections'
+type TaskLabel = 'Conversation' | 'Corrections' | 'Notes' | 'Material'
 
 /** A test key, built at runtime: secret scanners flag key-like literals. Its hint is `…3456`. */
 export const TEST_KEY = 'fake'.repeat(3) + '3456'

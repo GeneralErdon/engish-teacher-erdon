@@ -22,12 +22,80 @@ import {
   tasksBlock,
 } from '@/test/language-model'
 
+import { taskLabel } from './use-llm'
+
 const modelButtons = (list: HTMLElement) =>
   within(list)
     .getAllByRole('button')
     .map((button) => button.textContent)
 
+describe('taskLabel', () => {
+  it.each([
+    ['conversation', 'Conversation'],
+    ['corrections', 'Corrections'],
+    ['notes', 'Notes'],
+    ['material', 'Material'],
+  ] as const)('names %s as %s, as the api does', (task, label) => {
+    expect(taskLabel(task)).toBe(label)
+  })
+})
+
 describe('Tasks', () => {
+  it('lists the four tasks in display order, Notes and Material following the conversation', async () => {
+    await openLanguageModel()
+
+    // Global Constraints: four rows, added by the new tasks with no layout change.
+    const rows = tasksBlock().getAllByRole('group')
+    expect(rows.map((row) => row.querySelector('legend')?.textContent)).toEqual([
+      'Conversation',
+      'Corrections',
+      'Notes',
+      'Material',
+    ])
+
+    for (const task of ['Notes', 'Material'] as const) {
+      expect(providerSelect(task)).toHaveDisplayValue('Same as conversation')
+      expect(optionsOf(providerSelect(task))).toEqual([
+        'Same as conversation',
+        'OpenAI-compatible (environment)',
+      ])
+      expect(taskRow(task).queryByRole('textbox')).not.toBeInTheDocument()
+      const lower = task.toLowerCase()
+      expect(screen.queryByRole('button', { name: `Save ${lower}` })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: `Test ${lower}` })).not.toBeInTheDocument()
+    }
+  })
+
+  it('saving Material on another provider sends it to that task only', async () => {
+    const api = fakeApi()
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    const { user } = await openLanguageModel(api)
+
+    await user.selectOptions(providerSelect('Material'), 'Anthropic at work')
+    await user.clear(modelField('Material'))
+    await user.click(await taskRow('Material').findByRole('button', { name: 'claude-haiku-4-5' }))
+    await user.click(screen.getByRole('button', { name: 'Save material' }))
+
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/llm/tasks/material')).toHaveLength(1)
+    })
+    expect(api.sent.get('PUT /v1/llm/tasks/material')?.[0]).toMatchObject({
+      provider_id: 'anthropic-work',
+      model: 'claude-haiku-4-5',
+    })
+    expect(api.settings.tasks[3]).toEqual({
+      task: 'material',
+      provider_id: 'anthropic-work',
+      model: 'claude-haiku-4-5',
+      same_as_conversation: false,
+    })
+    // Notes still follows the conversation.
+    expect(providerSelect('Notes')).toHaveDisplayValue('Same as conversation')
+    expect(api.sent.has('PUT /v1/llm/tasks/notes')).toBe(false)
+  })
+
   it('corrections start as same as conversation, with no model field', async () => {
     await openLanguageModel()
 

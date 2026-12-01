@@ -117,6 +117,31 @@ describe('fakeApi: language model routes', () => {
     expect(api.settings.providers.map((p) => p.id)).toEqual(['environment', 'llama-home'])
   })
 
+  it('names Notes and Material when they use a provider, as the api does', async () => {
+    const api = withProviders()
+    for (const task of ['material', 'notes']) {
+      await call(api, 'PUT', `/v1/llm/tasks/${task}`, {
+        provider_id: 'llama-home',
+        model: 'qwen3:8b',
+      })
+    }
+
+    expect(await call(api, 'DELETE', '/v1/llm/providers/llama-home')).toEqual({
+      status: 409,
+      body: {
+        detail:
+          'llama.cpp at home is used by Notes and Material: choose another provider for them first.',
+        tasks: ['notes', 'material'],
+      },
+    })
+    expect(api.settings.tasks.map((view) => view.task)).toEqual([
+      'conversation',
+      'corrections',
+      'notes',
+      'material',
+    ])
+  })
+
   it('keeps a key for the same URL, and drops it when the URL changes without a new one', async () => {
     const api = withProviders()
     const update = (base_url: string, api_key?: string | null) =>
@@ -205,7 +230,7 @@ describe('fakeApi: language model routes', () => {
         .status,
     ).toBe(422)
     expect(
-      (await call(api, 'PUT', '/v1/llm/tasks/notes', { same_as_conversation: true })).status,
+      (await call(api, 'PUT', '/v1/llm/tasks/not-a-task', { same_as_conversation: true })).status,
     ).toBe(422)
     expect(
       await call(api, 'PUT', '/v1/llm/tasks/conversation', { same_as_conversation: true }),
@@ -248,12 +273,12 @@ describe('fakeApi: answers as the api does, to the letter', () => {
     {
       what: 'a task that does not exist',
       method: 'PUT',
-      path: '/v1/llm/tasks/notes',
+      path: '/v1/llm/tasks/not-a-task',
       body: { same_as_conversation: true },
       issues: [
         {
           loc: ['path', 'task'],
-          msg: "Input should be 'conversation' or 'corrections'",
+          msg: "Input should be 'conversation', 'corrections', 'notes' or 'material'",
           type: 'literal_error',
         },
       ],

@@ -160,7 +160,12 @@ READ_ONLY_MESSAGE = (
     "The environment's provider comes from the VT_LLM_* variables and cannot be changed here."
 )
 
-_TASK_LABELS: Mapping[LlmTask, str] = {"conversation": "Conversation", "corrections": "Corrections"}
+_TASK_LABELS: Mapping[LlmTask, str] = {
+    "conversation": "Conversation",
+    "corrections": "Corrections",
+    "notes": "Notes",
+    "material": "Material",
+}
 
 
 class UnknownProviderError(LookupError):
@@ -289,7 +294,8 @@ def merge_saved(environment: LlmConfig, saved: SavedLlmSettings) -> tuple[LlmCon
         else:
             dropped.append(task)
     tasks.setdefault("conversation", environment.tasks["conversation"])
-    return LlmConfig(providers=providers, tasks=tasks, source="saved"), dropped
+    in_order = {task: tasks[task] for task in LLM_TASKS if task in tasks}
+    return LlmConfig(providers=providers, tasks=in_order, source="saved"), dropped
 
 
 def _saved(
@@ -298,6 +304,9 @@ def _saved(
     providers: Mapping[str, RegisteredProvider] | None = None,
     tasks: Mapping[LlmTask, TaskAssignment] | None = None,
 ) -> LlmConfig:
+    if tasks is not None:
+        # Always in display order, so a config compares and saves the same however it was built.
+        tasks = {task: tasks[task] for task in LLM_TASKS if task in tasks}
     return LlmConfig(
         providers=config.providers if providers is None else providers,
         tasks=config.tasks if tasks is None else tasks,

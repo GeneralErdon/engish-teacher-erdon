@@ -632,7 +632,9 @@
       "LlmTask": {
         "enum": [
           "conversation",
-          "corrections"
+          "corrections",
+          "notes",
+          "material"
         ],
         "type": "string"
       },
@@ -2365,7 +2367,9 @@
             "schema": {
               "enum": [
                 "conversation",
-                "corrections"
+                "corrections",
+                "notes",
+                "material"
               ],
               "title": "Task",
               "type": "string"

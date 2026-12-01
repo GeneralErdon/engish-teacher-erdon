@@ -647,7 +647,7 @@ export interface components {
             tasks: components["schemas"]["TaskView"][];
         };
         /** @enum {string} */
-        LlmTask: "conversation" | "corrections";
+        LlmTask: "conversation" | "corrections" | "notes" | "material";
         /**
          * ModelList
          * @description A provider's model ids exactly as it expects them, sorted.
@@ -1501,7 +1501,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                task: "conversation" | "corrections";
+                task: "conversation" | "corrections" | "notes" | "material";
             };
             cookie?: never;
         };

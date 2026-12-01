@@ -331,6 +331,8 @@ describe('Language model settings: the common case', () => {
       expect(api.settings.tasks).toEqual([
         { task: 'conversation', provider_id: id, model: 'qwen3:8b', same_as_conversation: false },
         { task: 'corrections', provider_id: null, model: null, same_as_conversation: true },
+        { task: 'notes', provider_id: null, model: null, same_as_conversation: true },
+        { task: 'material', provider_id: null, model: null, same_as_conversation: true },
       ])
     })
     // Two changes, no test or corrections step, and no "Load models" click.

@@ -64,6 +64,8 @@ DEFAULT_TASKS = [
         same_as_conversation=False,
     ),
     TaskView(task="corrections", provider_id=None, model=None, same_as_conversation=True),
+    TaskView(task="notes", provider_id=None, model=None, same_as_conversation=True),
+    TaskView(task="material", provider_id=None, model=None, same_as_conversation=True),
 ]
 
 ANTHROPIC_AT_WORK = ProviderCreate(
@@ -588,6 +590,7 @@ async def test_the_conversation_follows_vt_llm_model_with_corrections_in_the_clo
         TaskView(
             task="corrections", provider_id="p1", model="gpt-oss:120b", same_as_conversation=False
         ),
+        *DEFAULT_TASKS[2:],
     ]
 
 
