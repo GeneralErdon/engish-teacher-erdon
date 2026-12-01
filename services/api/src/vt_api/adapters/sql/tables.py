@@ -4,6 +4,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     LargeBinary,
     MetaData,
     String,
+    false,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -89,4 +91,17 @@ class SpeechSettingsRow(Base):
     tts_voice: Mapped[str] = mapped_column(String(100))
     tts_speed: Mapped[float] = mapped_column(Float)
     max_turn_s: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class NotebookSettingsRow(Base):
+    """The learning folder and the Automatic material switch. A single row."""
+
+    __tablename__ = "notebook_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folder: Mapped[str | None] = mapped_column(String(1024))
+    """`None`: `VT_NOTES_DIR`."""
+    auto_material: Mapped[bool] = mapped_column(Boolean, server_default=false())
     updated_at: Mapped[datetime] = _updated_at()

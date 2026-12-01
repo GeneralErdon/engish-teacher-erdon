@@ -44,12 +44,14 @@ from vt_api.adapters.sql.database import (
 )
 from vt_api.adapters.sql.learner_profile import SqlLearnerProfileRepository
 from vt_api.adapters.sql.llm_config import SqlLlmConfigRepository
+from vt_api.adapters.sql.notebook_settings import SqlNotebookSettingsRepository
 from vt_api.adapters.sql.speech_settings import SqlSpeechSettingsRepository
 from vt_api.adapters.sql.tables import Base
 from vt_api.domain.llm import RegisteredProvider, SavedLlmSettings, TaskAssignment
 from vt_api.domain.speech import DEFAULT_GPU_MODEL
 from vt_contracts.learner import CefrLevel, LearnerProfile
 from vt_contracts.llm import ProviderKind
+from vt_contracts.notebook import NotebookSettings
 from vt_contracts.speech import SpeechSettings
 
 # Opaque provider ids. Creation order in the tests below is never their sort order.
@@ -937,6 +939,60 @@ async def test_the_v0003_builder_runs_as_a_script(
     assert saved.tasks == {"conversation": TaskAssignment(cloud.id, "gpt-oss:120b")}
 
 
+# ---------------------------------------------------------------- migration 0005
+
+
+def _build_database_at(url: str, master: MasterKey, revision: str) -> None:
+    """A new encrypted database at `url`, migrated only up to `revision`. Its schema comes from
+    the migrations themselves, as `build_v0003_database` builds a 0003 one, so it stays that
+    revision's whatever later ones change. Blocking."""
+    path = sqlite_path(url)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.touch(mode=0o600, exist_ok=False)
+    engine = encrypted_engine(url, master)
+    try:
+        with engine.begin() as connection:
+            command.upgrade(_alembic(connection, column_box(master)), revision)
+    finally:
+        engine.dispose()
+
+
+def _table_names(connection: Connection) -> set[str]:
+    rows = connection.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+    return {name for (name,) in rows}
+
+
+async def test_migration_0005_up_and_down(tmp_path: Path, master_key: MasterKey) -> None:
+    """From a database at 0004, revision 0005 adds `notebook_settings` and nothing else, and
+    going back down removes it. Opened by the api again, the file is at head, nothing is saved
+    yet, and the tables and the migrations agree."""
+    url = f"sqlite:///{tmp_path}/voice-tutor.db"
+    _build_database_at(url, master_key, "0004")
+    box = column_box(master_key)
+    engine = encrypted_engine(url, master_key)
+    try:
+        with engine.begin() as connection:
+            before = _table_names(connection)
+            command.upgrade(_alembic(connection, box), "0005")
+            upgraded = _table_names(connection)
+            command.downgrade(_alembic(connection, box), "0004")
+            downgraded = _table_names(connection)
+            version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    finally:
+        engine.dispose()
+
+    assert "notebook_settings" not in before
+    assert upgraded == before | {"notebook_settings"}
+    assert downgraded == before
+    assert version == "0004"
+
+    with _opened(url, master_key) as database:
+        assert await SqlNotebookSettingsRepository(database).load() is None
+        with database.engine.connect() as connection:
+            differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
+    assert differences == []
+
+
 # ---------------------------------------------------------------- learner profile
 
 
@@ -1035,12 +1091,100 @@ async def test_unreadable_speech_settings_fall_back(
     assert "unreadable saved speech settings" in caplog.text
 
 
+# ---------------------------------------------------------------- notebook settings
+
+
+async def test_notebook_settings_round_trip(database: Database) -> None:
+    """Nothing saved: `None`, and `VT_NOTES_DIR` applies. Every save updates the single row,
+    a folder of `None` included (back to `VT_NOTES_DIR`)."""
+    repository = SqlNotebookSettingsRepository(database)
+    assert await repository.load() is None
+
+    await repository.save(NotebookSettings(folder="/x", auto_material=True))
+    assert await repository.load() == NotebookSettings(folder="/x", auto_material=True)
+
+    await repository.save(NotebookSettings(folder=None, auto_material=False))
+    assert await repository.load() == NotebookSettings(folder=None, auto_material=False)
+
+    parent = "/home/learner/Inglés/"
+    longest = NotebookSettings(folder=parent + "ñ" * (1024 - len(parent)), auto_material=True)
+    await repository.save(longest)
+    assert await repository.load() == longest
+
+    with database.engine.connect() as connection:
+        ids = connection.execute(text("SELECT id FROM notebook_settings")).scalars().all()
+    assert ids == [1]
+
+
+def test_the_notebook_settings_table(database: Database) -> None:
+    """A single row (`id = 1`): the folder (`NULL` for `VT_NOTES_DIR`, at most 1024 characters)
+    and Automatic material, off unless saved on."""
+    with database.engine.connect() as connection:
+        columns = {
+            name: (kind, bool(not_null))
+            for _cid, name, kind, not_null, _default, _pk in connection.execute(
+                text("PRAGMA table_info(notebook_settings)")
+            )
+        }
+
+    assert columns == {
+        "id": ("INTEGER", True),
+        "folder": ("VARCHAR(1024)", False),
+        "auto_material": ("BOOLEAN", True),
+        "updated_at": ("DATETIME", True),
+    }
+    with pytest.raises(IntegrityError), database.engine.begin() as connection:
+        connection.execute(text("INSERT INTO notebook_settings (id, auto_material) VALUES (2, 1)"))
+
+
+async def test_a_notebook_settings_row_without_automatic_material_reads_it_as_off(
+    database: Database,
+) -> None:
+    """`auto_material` defaults to false in the database itself, so a row written without it
+    (by hand, or by a later revision's downgrade) means "only what you ask for"."""
+    with database.engine.begin() as connection:
+        connection.execute(text("INSERT INTO notebook_settings (id) VALUES (1)"))
+
+    saved = await SqlNotebookSettingsRepository(database).load()
+
+    assert saved == NotebookSettings(folder=None, auto_material=False)
+
+
+async def test_unreadable_notebook_settings_fall_back(
+    database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A folder longer than 1024 characters, written past the api (SQLite does not enforce a
+    `VARCHAR` length): the settings read as not saved, so `VT_NOTES_DIR` applies and Automatic
+    material is off, with a warning. The next save from Settings repairs the row."""
+    repository = SqlNotebookSettingsRepository(database)
+    await repository.save(NotebookSettings(folder="/home/learner/notes", auto_material=True))
+    with database.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE notebook_settings SET folder = :folder"), {"folder": "/" + "x" * 1024}
+        )
+
+    with caplog.at_level(logging.WARNING):
+        assert await repository.load() is None
+
+    assert "unreadable saved notebook settings" in caplog.text
+    repaired = NotebookSettings(folder="/media/usb/English", auto_material=False)
+    await repository.save(repaired)
+    assert await repository.load() == repaired
+
+
 # ---------------------------------------------------------------- saves that overlap
 
 
-@pytest.mark.parametrize("held", ["speech_settings", "learner_profile"])
+@pytest.mark.parametrize(
+    ("held", "other"),
+    [
+        ("speech_settings", "learner_profile"),
+        ("learner_profile", "speech_settings"),
+        ("notebook_settings", "speech_settings"),
+    ],
+)
 async def test_a_save_that_another_commits_under_waits_instead_of_failing(
-    database: Database, held: str
+    database: Database, held: str, other: str
 ) -> None:
     """Two requests save at once: another save starts while the held one is inside its
     transaction, at its write. Neither fails, and both land. The other save may commit there, on
@@ -1051,15 +1195,28 @@ async def test_a_save_that_another_commits_under_waits_instead_of_failing(
     (`test_database_work_never_overlaps`)."""
     speech = SqlSpeechSettingsRepository(database)
     learner = SqlLearnerProfileRepository(database)
+    notebook = SqlNotebookSettingsRepository(database)
     await speech.save(_speech_settings())
     await learner.save(LearnerProfile(level="A2", explanations="english"))
+    await notebook.save(NotebookSettings(folder="/home/learner/notes"))
     new_speech = _speech_settings(tts_voice="am_adam")
     new_profile = LearnerProfile(level="C1", explanations="native")
+    new_notebook = NotebookSettings(folder="/media/usb/English", auto_material=True)
+    saved: dict[str, object] = {
+        "speech_settings": new_speech,
+        "learner_profile": new_profile,
+        "notebook_settings": new_notebook,
+    }
     saves: dict[str, Callable[[], Awaitable[None]]] = {
         "speech_settings": partial(speech.save, new_speech),
         "learner_profile": partial(learner.save, new_profile),
+        "notebook_settings": partial(notebook.save, new_notebook),
     }
-    [other] = [table for table in saves if table != held]
+    loads: dict[str, Callable[[], Awaitable[object]]] = {
+        "speech_settings": speech.load,
+        "learner_profile": learner.load,
+        "notebook_settings": notebook.load,
+    }
 
     # The held save has begun its transaction: its UPDATE is the write.
     async with _another_save_before(
@@ -1068,8 +1225,8 @@ async def test_a_save_that_another_commits_under_waits_instead_of_failing(
         await saves[held]()
 
     assert between_read_and_write.is_set()
-    assert await speech.load() == new_speech
-    assert await learner.load() == new_profile
+    assert await loads[held]() == saved[held]
+    assert await loads[other]() == saved[other]
 
 
 # ---------------------------------------------------------------- one connection at a time
@@ -1133,6 +1290,7 @@ async def test_database_work_never_overlaps(database: Database) -> None:
     llm = SqlLlmConfigRepository(database)
     speech = SqlSpeechSettingsRepository(database)
     learner = SqlLearnerProfileRepository(database)
+    notebook = SqlNotebookSettingsRepository(database)
     levels: tuple[CefrLevel, ...] = ("A1", "A2", "B1", "B2", "C1")
     operations: list[Callable[[], Awaitable[object]]] = []
     for turn, level in enumerate(levels):
@@ -1144,6 +1302,8 @@ async def test_database_work_never_overlaps(database: Database) -> None:
             partial(speech.save, _speech_settings(max_turn_s=120 + 30 * turn)),
             learner.load,
             partial(learner.save, LearnerProfile(level=level, explanations="native")),
+            notebook.load,
+            partial(notebook.save, NotebookSettings(folder=f"/notes/{level}")),
         ]
 
     results = await asyncio.gather(
