@@ -1542,3 +1542,48 @@ def test_an_empty_v0003_database_starts_on_the_environment(
         settings = api.get("/v1/llm/settings")
 
     assert _view(settings) == ENVIRONMENT_VIEW
+
+
+def test_the_conversation_on_the_environment_follows_a_new_vt_llm_model(
+    production: ProductionApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The spec's GPU-offload case through the production wiring: Conversation stays on the
+    environment's provider, Corrections go to the cloud. After `VT_LLM_MODEL` changes and the
+    api starts again on the same database, the conversation is on the new model, not on the
+    one `.env` named when the settings were first saved."""
+    cloud = {"name": "Cloud", **OLLAMA_CLOUD, "api_key": FAKE_KEY}
+    with production.start(monkeypatch, {"VT_LLM_MODEL": "m-before"}) as api:
+        added = _view(api.post("/v1/llm/providers", json=cloud))
+        cloud_id = added.providers[-1].id
+        before = _view(
+            api.put(
+                "/v1/llm/tasks/corrections",
+                json={"provider_id": cloud_id, "model": "gpt-oss:120b"},
+            )
+        )
+
+    with production.start(monkeypatch, {"VT_LLM_MODEL": "m-after"}) as api:
+        after = _view(api.get("/v1/llm/settings"))
+
+    corrections = TaskView(
+        task="corrections", provider_id=cloud_id, model="gpt-oss:120b", same_as_conversation=False
+    )
+    assert before.tasks == [
+        TaskView(
+            task="conversation",
+            provider_id=ENVIRONMENT_PROVIDER_ID,
+            model="m-before",
+            same_as_conversation=False,
+        ),
+        corrections,
+    ]
+    assert after.source == "saved"
+    assert after.tasks == [
+        TaskView(
+            task="conversation",
+            provider_id=ENVIRONMENT_PROVIDER_ID,
+            model="m-after",
+            same_as_conversation=False,
+        ),
+        corrections,
+    ]

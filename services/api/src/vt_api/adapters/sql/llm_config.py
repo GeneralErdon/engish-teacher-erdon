@@ -8,7 +8,6 @@ from typing import TypeIs
 import anyio
 from pydantic import SecretStr
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
 
 from vt_api.adapters.secret_box import SecretBoxError
 from vt_api.adapters.sql.database import Database
@@ -47,7 +46,7 @@ class SqlLlmConfigRepository:
 
     def _load(self) -> SavedLlmSettings | None:
         """`None` when nothing is saved: the environment's settings apply."""
-        with Session(self._db.engine) as session:
+        with self._db.session() as session:
             provider_rows = session.scalars(
                 select(LlmProviderRow).order_by(LlmProviderRow.position)
             ).all()
@@ -82,7 +81,7 @@ class SqlLlmConfigRepository:
             return SecretStr("")
 
     def _save(self, settings: SavedLlmSettings) -> None:
-        with Session(self._db.engine) as session, session.begin():
+        with self._db.session() as session, session.begin():
             session.execute(delete(LlmTaskRow))
             session.execute(delete(LlmProviderRow))
             session.add_all(
@@ -108,6 +107,6 @@ class SqlLlmConfigRepository:
         return self._db.secrets.seal(key, key_context(provider.id, provider.base_url))
 
     def _clear(self) -> None:
-        with Session(self._db.engine) as session, session.begin():
+        with self._db.session() as session, session.begin():
             session.execute(delete(LlmTaskRow))
             session.execute(delete(LlmProviderRow))

@@ -4,9 +4,8 @@ import logging
 
 import anyio
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
-from vt_api.adapters.sql.database import Database
+from vt_api.adapters.sql.database import Database, write_single_row
 from vt_api.adapters.sql.tables import SpeechSettingsRow
 from vt_contracts.speech import SpeechSettings
 
@@ -25,7 +24,7 @@ class SqlSpeechSettingsRepository:
 
     def _load(self) -> SpeechSettings | None:
         """`None` when nothing usable is saved: the environment's defaults apply."""
-        with Session(self._db.engine) as session:
+        with self._db.session() as session:
             row = session.get(SpeechSettingsRow, 1)
         if row is None:
             return None
@@ -46,5 +45,5 @@ class SqlSpeechSettingsRepository:
             return None
 
     def _save(self, settings: SpeechSettings) -> None:
-        with Session(self._db.engine) as session, session.begin():
-            session.merge(SpeechSettingsRow(id=1, **settings.model_dump()))
+        with self._db.session() as session, session.begin():
+            write_single_row(session, SpeechSettingsRow, settings.model_dump())

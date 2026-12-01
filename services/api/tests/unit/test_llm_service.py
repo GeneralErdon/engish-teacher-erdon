@@ -1,7 +1,7 @@
 import asyncio
 import itertools
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 import pytest
@@ -25,6 +25,7 @@ from vt_api.services import llm as llm_service
 from vt_api.services.llm import LlmService
 from vt_contracts.llm import (
     ENVIRONMENT_PROVIDER_ID,
+    LlmSettingsView,
     ProviderConnection,
     ProviderCreate,
     RegisteredProviderView,
@@ -485,3 +486,188 @@ async def test_a_name_taken_at_the_same_moment_is_a_duplicate(factory: ScriptedF
 
     assert [type(result) for result in results].count(InvalidSettingsError) == 1
     assert len((await service.view()).providers) == 2
+
+
+# ---------------------------------------------------------------- the environment's default
+
+NEW_ENV_MODEL = "qwen3-8b-q4"
+"""`VT_LLM_MODEL` after the learner changes `.env` and starts the api again."""
+NEW_ENVIRONMENT = environment_config(
+    kind="openai_compatible", base_url=ENV_URL, model=NEW_ENV_MODEL, api_key=SecretStr("")
+)
+
+
+def _stored_conversation(repository: MemoryRepository) -> TaskAssignment | None:
+    """The conversation's assignment as the repository holds it; `None` when it holds none."""
+    return None if repository.saved is None else repository.saved.tasks.get("conversation")
+
+
+async def _conversation_after_a_restart(
+    repository: MemoryRepository, factory: ScriptedFactory
+) -> tuple[ResolvedTask, TaskView]:
+    """What the next conversation runs on, and what the settings show, once the api starts again
+    with `NEW_ENVIRONMENT` on the same saved settings."""
+    restarted = _service(repository, factory, NEW_ENVIRONMENT)
+    models = await restarted.session_models()
+    return models.conversation_task, (await restarted.view()).tasks[0]
+
+
+ON_THE_NEW_ENVIRONMENT = (
+    ResolvedTask(
+        ENVIRONMENT_PROVIDER_ID,
+        "OpenAI-compatible (environment)",
+        ProviderConfig("openai_compatible", ENV_URL, NEW_ENV_MODEL, SecretStr("")),
+    ),
+    TaskView(
+        task="conversation",
+        provider_id=ENVIRONMENT_PROVIDER_ID,
+        model=NEW_ENV_MODEL,
+        same_as_conversation=False,
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    "first_change",
+    [
+        pytest.param(lambda service: service.add_provider(ANTHROPIC_AT_WORK), id="add-a-provider"),
+        pytest.param(
+            lambda service: service.assign_task(
+                "corrections", TaskInput(provider_id=ENVIRONMENT_PROVIDER_ID, model="small")
+            ),
+            id="corrections-on-another-model",
+        ),
+        pytest.param(
+            lambda service: service.assign_task(
+                "corrections", TaskInput(same_as_conversation=True)
+            ),
+            id="corrections-follow",
+        ),
+    ],
+)
+async def test_a_first_change_stores_no_conversation_task(
+    service: LlmService,
+    repository: MemoryRepository,
+    factory: ScriptedFactory,
+    first_change: Callable[[LlmService], Awaitable[LlmSettingsView]],
+) -> None:
+    """With nothing saved, the conversation runs on the environment's provider and model. A
+    first change of any other kind leaves it there: it does not tie the conversation to today's
+    `VT_LLM_MODEL`, so a new one in `.env` applies after a restart."""
+    view = await first_change(service)
+
+    assert view.tasks[0] == DEFAULT_TASKS[0]  # shown as before
+    assert repository.saved is not None
+    assert _stored_conversation(repository) is None
+    assert await _conversation_after_a_restart(repository, factory) == ON_THE_NEW_ENVIRONMENT
+
+
+async def test_the_conversation_follows_vt_llm_model_with_corrections_in_the_cloud(
+    service: LlmService, repository: MemoryRepository, factory: ScriptedFactory
+) -> None:
+    """The spec's GPU-offload case: Conversation stays on the environment's provider, Corrections
+    go to the cloud. When `VT_LLM_MODEL` changes, the conversation runs on the new model, not
+    on the old one (which the local server may no longer serve); Corrections stay where they
+    were put."""
+    await service.add_provider(OLLAMA_CLOUD)
+    view = await service.assign_task(
+        "corrections", TaskInput(provider_id="p1", model="gpt-oss:120b")
+    )
+
+    assert view.tasks[0] == DEFAULT_TASKS[0]
+    assert repository.saved is not None
+    assert dict(repository.saved.tasks) == {"corrections": TaskAssignment("p1", "gpt-oss:120b")}
+
+    restarted = _service(repository, factory, NEW_ENVIRONMENT)
+    models = await restarted.session_models()
+    assert models.conversation_task == ON_THE_NEW_ENVIRONMENT[0]
+    assert models.corrections_task.provider_id == "p1"
+    assert models.corrections_task.config.model == "gpt-oss:120b"
+    assert (await restarted.view()).tasks == [
+        ON_THE_NEW_ENVIRONMENT[1],
+        TaskView(
+            task="corrections", provider_id="p1", model="gpt-oss:120b", same_as_conversation=False
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param(None, id="nothing-saved"),
+        pytest.param(TaskAssignment("p1", "sonnet"), id="from-another-provider"),
+        pytest.param(
+            TaskAssignment(ENVIRONMENT_PROVIDER_ID, "qwen3:8b"), id="from-another-environment-model"
+        ),
+    ],
+)
+async def test_choosing_the_environment_default_for_the_conversation_stores_no_conversation_task(
+    service: LlmService,
+    repository: MemoryRepository,
+    factory: ScriptedFactory,
+    before: TaskAssignment | None,
+) -> None:
+    """Choosing the environment's provider with `VT_LLM_MODEL` is choosing the default: what is
+    saved holds no conversation task, so the default keeps following the environment."""
+    if before is not None:
+        await service.add_provider(ANTHROPIC_AT_WORK)
+        await service.assign_task(
+            "conversation", TaskInput(provider_id=before.provider_id, model=before.model)
+        )
+        assert _stored_conversation(repository) == before
+
+    view = await service.assign_task(
+        "conversation", TaskInput(provider_id=ENVIRONMENT_PROVIDER_ID, model=ENV_MODEL)
+    )
+
+    assert view.tasks[0] == DEFAULT_TASKS[0]
+    assert view == await service.view()
+    assert _stored_conversation(repository) is None
+    assert await _conversation_after_a_restart(repository, factory) == ON_THE_NEW_ENVIRONMENT
+
+
+async def test_the_environment_provider_with_another_model_is_stored(
+    service: LlmService, repository: MemoryRepository, factory: ScriptedFactory
+) -> None:
+    """Another model on the environment's provider is a choice: it stays after `VT_LLM_MODEL`
+    changes."""
+    view = await service.assign_task(
+        "conversation", TaskInput(provider_id=ENVIRONMENT_PROVIDER_ID, model="qwen3:8b")
+    )
+
+    chosen = TaskView(
+        task="conversation",
+        provider_id=ENVIRONMENT_PROVIDER_ID,
+        model="qwen3:8b",
+        same_as_conversation=False,
+    )
+    assert view.tasks[0] == chosen
+    assert _stored_conversation(repository) == TaskAssignment(ENVIRONMENT_PROVIDER_ID, "qwen3:8b")
+    task, shown = await _conversation_after_a_restart(repository, factory)
+    assert (task.provider_id, task.config.model) == (ENVIRONMENT_PROVIDER_ID, "qwen3:8b")
+    assert shown == chosen
+
+
+async def test_corrections_on_the_environment_default_are_stored(
+    service: LlmService, repository: MemoryRepository
+) -> None:
+    """Only the conversation is left out at the default. Corrections left out would follow the
+    conversation instead, here on another provider."""
+    await service.add_provider(ANTHROPIC_AT_WORK)
+    await service.assign_task("conversation", TaskInput(provider_id="p1", model="sonnet"))
+
+    view = await service.assign_task(
+        "corrections", TaskInput(provider_id=ENVIRONMENT_PROVIDER_ID, model=ENV_MODEL)
+    )
+
+    assert view.tasks[1] == TaskView(
+        task="corrections",
+        provider_id=ENVIRONMENT_PROVIDER_ID,
+        model=ENV_MODEL,
+        same_as_conversation=False,
+    )
+    assert repository.saved is not None
+    assert dict(repository.saved.tasks) == {
+        "conversation": TaskAssignment("p1", "sonnet"),
+        "corrections": TaskAssignment(ENVIRONMENT_PROVIDER_ID, ENV_MODEL),
+    }

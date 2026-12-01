@@ -1,13 +1,16 @@
 """The encrypted database and its repositories, on real SQLCipher files in a temp directory."""
 
+import asyncio
 import base64
 import io
 import json
 import logging
 import secrets
 import sqlite3
-from collections.abc import Iterator, Mapping
-from contextlib import closing, contextmanager
+import threading
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, closing, contextmanager
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
@@ -16,7 +19,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from anyio import from_thread
+from anyio import from_thread, to_thread
 from pydantic import SecretStr
 from sqlalchemy import Connection, Engine, event, text
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -45,7 +48,7 @@ from vt_api.adapters.sql.speech_settings import SqlSpeechSettingsRepository
 from vt_api.adapters.sql.tables import Base
 from vt_api.domain.llm import RegisteredProvider, SavedLlmSettings, TaskAssignment
 from vt_api.domain.speech import DEFAULT_GPU_MODEL
-from vt_contracts.learner import LearnerProfile
+from vt_contracts.learner import CefrLevel, LearnerProfile
 from vt_contracts.llm import ProviderKind
 from vt_contracts.speech import SpeechSettings
 
@@ -106,6 +109,47 @@ def _sealed_keys(database: Database) -> dict[str, bytes | None]:
     with database.engine.connect() as connection:
         rows = connection.execute(text("SELECT id, api_key FROM llm_providers"))
         return {row.id: row.api_key for row in rows}
+
+
+OVERLAP_WAIT_S = 1.0
+"""How long a statement held by `_another_save_before` lets the other save run. That save
+commits within milliseconds when nothing stops it; when it has to wait for the held
+statement's transaction instead, the held statement goes on once this time is up."""
+
+
+@asynccontextmanager
+async def _another_save_before(
+    database: Database, matches: Callable[[str], bool], save: Callable[[], Awaitable[None]]
+) -> AsyncIterator[threading.Event]:
+    """Inside: the first statement `matches` accepts waits while `save` runs on another
+    connection, as another request's save would. If `save` has to wait for that statement's
+    transaction, the statement goes on after `OVERLAP_WAIT_S`. On the way out `save` has
+    finished, and its error, if any, is raised. Yields whether the statement was reached."""
+    go = asyncio.Event()
+    reached = threading.Event()
+    saved = threading.Event()
+
+    async def save_when_told() -> None:
+        await go.wait()
+        try:
+            await save()
+        finally:
+            saved.set()
+
+    def hold(_connection: object, _cursor: object, statement: str, *_: object) -> None:
+        if not reached.is_set() and matches(statement):
+            reached.set()
+            from_thread.run_sync(go.set)  # the repositories run their statements in worker threads
+            saved.wait(OVERLAP_WAIT_S)
+
+    other = asyncio.create_task(save_when_told())
+    event.listen(database.engine, "before_cursor_execute", hold)
+    try:
+        yield reached
+    finally:
+        event.remove(database.engine, "before_cursor_execute", hold)
+        go.set()
+        await other
 
 
 # ---------------------------------------------------------------- the file
@@ -307,9 +351,10 @@ async def test_a_save_that_fails_halfway_keeps_the_previous_settings(database: D
 
 
 async def test_a_load_sees_one_save_or_the_other(database: Database) -> None:
-    """`load` reads two tables. When another request's save commits between the two reads, the
+    """`load` reads two tables. When another request's save comes between the two reads, the
     result is still one whole save, never one save's providers with the other's tasks (which
-    would send the conversation back to the environment's provider for no reason)."""
+    would send the conversation back to the environment's provider for no reason). The save
+    commits there, or waits for the load to finish; either way it lands."""
     repository = SqlLlmConfigRepository(database)
     before = SavedLlmSettings(
         providers=(_provider(FIRST_ID, "Ollama", "ollama", "http://localhost:11434"),),
@@ -322,24 +367,17 @@ async def test_a_load_sees_one_save_or_the_other(database: Database) -> None:
         tasks={"conversation": TaskAssignment(SECOND_ID, "claude-sonnet-4-5")},
     )
     await repository.save(before)
-    saved_between = False
 
-    def save_between_the_reads(
-        _connection: object, _cursor: object, statement: str, *_: object
-    ) -> None:
-        nonlocal saved_between
-        if not saved_between and statement.startswith("SELECT") and "llm_tasks" in statement:
-            saved_between = True
-            from_thread.run(repository.save, after)  # load runs in a worker thread
-
-    event.listen(database.engine, "before_cursor_execute", save_between_the_reads)
-    try:
+    async with _another_save_before(
+        database,
+        lambda statement: statement.startswith("SELECT") and "llm_tasks" in statement,
+        partial(repository.save, after),
+    ) as between_the_reads:
         loaded = await repository.load()
-    finally:
-        event.remove(database.engine, "before_cursor_execute", save_between_the_reads)
 
-    assert saved_between
+    assert between_the_reads.is_set()
     assert loaded in (before, after)
+    assert await repository.load() == after
 
 
 # ---------------------------------------------------------------- migration 0004
@@ -949,3 +987,123 @@ async def test_unreadable_speech_settings_fall_back(
         assert await repository.load() is None
 
     assert "unreadable saved speech settings" in caplog.text
+
+
+# ---------------------------------------------------------------- saves that overlap
+
+
+@pytest.mark.parametrize("held", ["speech_settings", "learner_profile"])
+async def test_a_save_that_another_commits_under_waits_instead_of_failing(
+    database: Database, held: str
+) -> None:
+    """Two requests save at once: another save starts while the held one is inside its
+    transaction, at its write. Neither fails, and both land. The other save may commit there, on
+    another connection; the held write then waits its turn instead of failing at once with
+    "database is locked" (in WAL mode, a transaction begun with a plain, deferred BEGIN cannot
+    write once another connection has committed after its first read, so saves write first).
+    Or the other save waits for the held one to finish, when database work takes turns
+    (`test_database_work_never_overlaps`)."""
+    speech = SqlSpeechSettingsRepository(database)
+    learner = SqlLearnerProfileRepository(database)
+    await speech.save(_speech_settings())
+    await learner.save(LearnerProfile(level="A2", explanations="english"))
+    new_speech = _speech_settings(tts_voice="am_adam")
+    new_profile = LearnerProfile(level="C1", explanations="native")
+    saves: dict[str, Callable[[], Awaitable[None]]] = {
+        "speech_settings": partial(speech.save, new_speech),
+        "learner_profile": partial(learner.save, new_profile),
+    }
+    [other] = [table for table in saves if table != held]
+
+    # The held save has begun its transaction: its UPDATE is the write.
+    async with _another_save_before(
+        database, lambda statement: statement.startswith(f"UPDATE {held}"), saves[other]
+    ) as between_read_and_write:
+        await saves[held]()
+
+    assert between_read_and_write.is_set()
+    assert await speech.load() == new_speech
+    assert await learner.load() == new_profile
+
+
+# ---------------------------------------------------------------- one connection at a time
+
+
+FIRST_HOLD_S = 0.5
+"""How long the first connection that `test_database_work_never_overlaps` checks out waits
+for a second one. When database work takes turns, no second one comes until it is back, and
+the test takes that much longer."""
+
+THREADS = 4
+"""Worker threads in `test_database_work_never_overlaps`: fewer than the 5 connections the pool
+keeps."""
+
+
+async def test_database_work_never_overlaps(database: Database) -> None:
+    """sqlcipher3 declares DB-API `threadsafety = 1`: threads may share the module, never a
+    connection. The repositories run every load, save and clear in a worker thread, and the pool
+    hands its connections from one thread to the next. With several in use at once under
+    parallel requests, one thread closed a connection while another ran a statement on it, and
+    the api died of SIGSEGV. So database work takes turns: while one operation holds a
+    connection, no other is checked out, however many requests come at once. All of them still
+    succeed."""
+    # Connections used at once crash today's driver, which would end the test run instead of
+    # failing this test. So the driver is kept safe, without changing what is counted: the
+    # connections are opened beforehand, fewer threads run than the pool keeps (none is opened
+    # or closed meanwhile), and a checked-out connection runs its statements only once it holds
+    # `gate`.
+    warm = [database.engine.connect() for _ in range(THREADS)]
+    for connection in warm:
+        connection.close()
+    to_thread.current_default_thread_limiter().total_tokens = THREADS
+    gate = threading.Lock()
+    guard = threading.Lock()
+    in_use = 0
+    most_in_use = 0
+    checkouts = 0
+    another = threading.Event()
+
+    def checkout(*_: object) -> None:
+        nonlocal in_use, most_in_use, checkouts
+        with guard:
+            in_use += 1
+            most_in_use = max(most_in_use, in_use)
+            checkouts += 1
+            first = checkouts == 1
+            if not first:
+                another.set()
+        if first:  # kept while the other operations start, so an overlap cannot be missed
+            another.wait(FIRST_HOLD_S)
+        gate.acquire()
+
+    def checkin(*_: object) -> None:
+        nonlocal in_use
+        with guard:
+            in_use -= 1
+        gate.release()
+
+    event.listen(database.engine, "checkout", checkout)
+    event.listen(database.engine, "checkin", checkin)
+    llm = SqlLlmConfigRepository(database)
+    speech = SqlSpeechSettingsRepository(database)
+    learner = SqlLearnerProfileRepository(database)
+    levels: tuple[CefrLevel, ...] = ("A1", "A2", "B1", "B2", "C1")
+    operations: list[Callable[[], Awaitable[object]]] = []
+    for turn, level in enumerate(levels):
+        operations += [
+            llm.load,
+            partial(llm.save, _settings(_new_key())),
+            llm.clear,
+            speech.load,
+            partial(speech.save, _speech_settings(max_turn_s=120 + 30 * turn)),
+            learner.load,
+            partial(learner.save, LearnerProfile(level=level, explanations="native")),
+        ]
+
+    results = await asyncio.gather(
+        *(operation() for operation in operations), return_exceptions=True
+    )
+
+    assert most_in_use == 1, f"{most_in_use} connections were in use at once"
+    assert checkouts >= len(operations)
+    assert [result for result in results if isinstance(result, BaseException)] == []

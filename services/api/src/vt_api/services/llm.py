@@ -14,6 +14,8 @@ from vt_api.domain.llm import (
     LlmConfig,
     ProviderError,
     ResolvedTask,
+    SavedLlmSettings,
+    TaskAssignment,
     add_provider,
     assign_task,
     listing_connection,
@@ -85,7 +87,7 @@ class LlmService:
     async def config(self) -> LlmConfig:
         """Saved settings on top of the environment's provider, or the environment's alone."""
         saved = await self._repository.load()
-        if saved is None:
+        if saved is None or (not saved.providers and not saved.tasks):
             return self._environment
         config, dropped = merge_saved(self._environment, saved)
         for task in dropped:
@@ -101,9 +103,26 @@ class LlmService:
 
     async def _change(self, change: Callable[[LlmConfig], LlmConfig]) -> LlmSettingsView:
         async with self._changes:
-            config = change(await self.config())
-            await self._repository.save(config.saved())
-        return to_view(config)
+            stored = self._to_store(change(await self.config()))
+            await self._repository.save(stored)
+        return to_view(self._as_loaded(stored))
+
+    def _to_store(self, config: LlmConfig) -> SavedLlmSettings:
+        """What to save. A conversation still on the environment's own assignment is left out,
+        so it keeps following `VT_LLM_MODEL` (and the rest of `VT_LLM_*`) after other changes."""
+        saved = config.saved()
+        if saved.tasks.get("conversation") != self._environment.tasks["conversation"]:
+            return saved
+        tasks: dict[LlmTask, TaskAssignment] = {
+            task: assignment for task, assignment in saved.tasks.items() if task != "conversation"
+        }
+        return SavedLlmSettings(providers=saved.providers, tasks=tasks)
+
+    def _as_loaded(self, saved: SavedLlmSettings) -> LlmConfig:
+        """The settings as the next read will see them (`config`)."""
+        if not saved.providers and not saved.tasks:
+            return self._environment
+        return merge_saved(self._environment, saved)[0]
 
     async def add_provider(self, create: ProviderCreate) -> LlmSettingsView:
         """Raises `InvalidSettingsError`."""
