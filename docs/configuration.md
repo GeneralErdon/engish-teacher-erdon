@@ -99,7 +99,9 @@ Speaches still serves the tutor's voice and stays the fallback. `stt-gpu-model` 
 
 ### Chat model providers
 
-Pick the chat model in the app under **Settings → Language model**, or with the `VT_LLM_*` variables. What you save in the app wins over the variables; **Reset** goes back to them.
+Register providers in the app under **Settings → Language model**, then give each AI task (the conversation, the corrections) a provider and a model. A key is entered once per provider and used by every task that picks it; the same preset can be registered more than once (two OpenAI-compatible servers, two OpenAI keys).
+
+The `VT_LLM_*` variables describe one more provider, listed in the app as "<preset> (environment)": built in, read-only, its key never stored. Until you save something in the app the conversation uses it with `VT_LLM_MODEL`, and the corrections follow the conversation. **Reset** deletes everything saved in the app and goes back to it.
 
 | `VT_LLM_PROVIDER` | Base URL | API key | Notes |
 |---|---|---|---|
@@ -113,9 +115,10 @@ Pick the chat model in the app under **Settings → Language model**, or with th
 
 How the keys are handled:
 - They go from the UI to the api once, are stored [encrypted](#encryption) in the database (`./data` is gitignored) and never come back: the UI only learns *whether* a key is saved and its last four characters.
-- A saved key is only sent to the URL it was saved with. Change the URL and you type the key again.
+- A saved key is only sent to the URL it was saved with, by the provider it was saved for. Change the URL and you type the key again.
+- A key a provider repeats in an error message is removed before the message is shown or logged.
 - The api never falls back to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or other credentials in its own environment.
-- `DELETE /v1/llm/settings` (**Reset** in the app) deletes the saved providers, keys included; their bytes are overwritten in the file.
+- `DELETE /v1/llm/settings` (**Reset** in the app) deletes the saved providers and tasks, keys included; their bytes are overwritten in the file.
 
 ## pron (`vt_pron.config.Settings`)
 
