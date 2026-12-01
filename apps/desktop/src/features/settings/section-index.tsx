@@ -1,35 +1,64 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { INK_FILL } from '@/components/ink'
 import { cn } from '@/lib/utils'
 
 import type { SettingsSectionRef } from './sections'
 
+/** The line, as a share of the window's height, that a section's top passes to become current. */
+const READ_LINE = 0.35
+/** How long the page must stop scrolling before a chosen section lets go of the mark. */
+const SETTLE_MS = 150
+
+/**
+ * The section being read: the last whose top has passed the read line, or the last section once
+ * the page is scrolled to its end (a short last section never reaches the line).
+ */
+function sectionInView(sections: readonly SettingsSectionRef[]): string | undefined {
+  const page = document.documentElement
+  const atEnd =
+    page.scrollHeight > window.innerHeight &&
+    window.innerHeight + window.scrollY >= page.scrollHeight - 2
+  if (atEnd) return sections.at(-1)?.id
+  let found = sections[0]?.id
+  for (const { id } of sections) {
+    const top = document.getElementById(id)?.getBoundingClientRect().top
+    if (top !== undefined && top <= window.innerHeight * READ_LINE) found = id
+  }
+  return found
+}
+
 /**
  * The index of Settings, like the coloured tabs of a passport's sections: a sticky column on wide
  * screens, a row of chips that scrolls sideways on narrow ones. Each entry scrolls to its section
  * and moves focus to its heading. They are buttons, not `#id` links: the router owns the hash.
- * With `IntersectionObserver`, the entry of the section being read is marked current.
+ * The entry of the section being read is marked current; a chosen entry keeps the mark while the
+ * page scrolls to it.
  */
 export function SectionIndex({ sections }: { sections: readonly SettingsSectionRef[] }) {
   const [current, setCurrent] = useState<string>()
+  const chosen = useRef<string | undefined>(undefined)
 
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const inView = entries.filter((entry) => entry.isIntersecting).at(-1)
-        if (inView) setCurrent(inView.target.id)
-      },
-      // A band across the upper middle of the screen: the section crossing it is the one read.
-      { rootMargin: '-30% 0px -60% 0px' },
-    )
-    for (const { id } of sections) {
-      const section = document.getElementById(id)
-      if (section) observer.observe(section)
+    let frame = 0
+    let settle = 0
+    const update = () => {
+      frame = 0
+      if (!chosen.current) setCurrent(sectionInView(sections))
     }
+    const onScroll = () => {
+      window.clearTimeout(settle)
+      settle = window.setTimeout(() => {
+        chosen.current = undefined
+      }, SETTLE_MS)
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('scroll', onScroll, { passive: true })
     return () => {
-      observer.disconnect()
+      window.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(frame)
+      window.clearTimeout(settle)
     }
   }, [sections])
 
@@ -39,6 +68,7 @@ export function SectionIndex({ sections }: { sections: readonly SettingsSectionR
       .getElementById(id)
       ?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
     document.getElementById(`${id}-title`)?.focus({ preventScroll: true })
+    chosen.current = id
     setCurrent(id)
   }
 

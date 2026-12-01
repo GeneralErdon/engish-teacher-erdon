@@ -39,7 +39,7 @@ export function CorrectionView({
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       aria-label="Correction"
-      className="bg-card relative w-full rounded-xl border p-3 pb-6 text-sm shadow-xs"
+      className="bg-card relative mb-3 w-full rounded-xl border p-3 pb-6 text-sm wrap-anywhere shadow-xs"
     >
       <p className="leading-relaxed">
         {wordDiff(text, correction.corrected).map((segment, index) => (

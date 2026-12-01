@@ -18,6 +18,12 @@ describe('HomePage', () => {
     expect(steps.getByText('3')).toHaveAttribute('data-pending')
   })
 
+  it('keeps the green status badges on a tint light enough for AA text', async () => {
+    renderApp('/')
+
+    expect(await screen.findByText('Online')).toHaveClass('bg-success/10')
+  })
+
   it('draws the security rosette behind the welcome, not the voice wave', async () => {
     const { container } = renderApp('/')
 

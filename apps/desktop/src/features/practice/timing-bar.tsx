@@ -20,8 +20,11 @@ export function TimingBar({ sttMs, metrics }: { sttMs: number | null; metrics: T
         style={{ width: `${String(parts.heard)}%` }}
       />
       <span
-        className="bg-ink-ochre/40 absolute inset-y-0 right-0 rounded-full"
-        style={{ left: `${String(parts.heard)}%` }}
+        className="bg-ink-ochre/40 absolute inset-y-0 rounded-full"
+        style={{
+          left: `${String(parts.heard)}%`,
+          width: `${String(Math.max(0, parts.replyEnd - parts.heard))}%`,
+        }}
       />
       {parts.firstWord !== null && (
         <span

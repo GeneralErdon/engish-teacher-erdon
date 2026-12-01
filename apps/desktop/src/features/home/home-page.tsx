@@ -90,7 +90,7 @@ export function HomePage() {
             title="Backend"
             badge={
               online ? (
-                <Badge className="bg-success/15 text-success">Online</Badge>
+                <Badge className="bg-success/10 text-success">Online</Badge>
               ) : health.isError ? (
                 <Badge variant="destructive">Offline</Badge>
               ) : undefined
@@ -159,7 +159,7 @@ export function HomePage() {
             badge={
               speech.data &&
               (hearing && speaking ? (
-                <Badge className="bg-success/15 text-success">Ready</Badge>
+                <Badge className="bg-success/10 text-success">Ready</Badge>
               ) : (
                 <Badge variant="outline">
                   {hearing || speaking ? 'Half set up' : 'Not set up'}
