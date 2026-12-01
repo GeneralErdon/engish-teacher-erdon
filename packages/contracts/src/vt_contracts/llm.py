@@ -1,11 +1,15 @@
-"""Chat model (LLM) provider settings: the `/v1/llm/*` REST API between the UI and `api`.
+"""Chat model (LLM) settings: the `/v1/llm/*` REST API between the UI and `api`.
 
-API keys travel only from the UI to the api (`ProviderSettingsInput`, `ProviderConnection`).
-Nothing the api returns ever contains one: `ProviderSettingsView` says whether a key is saved
-and shows its last characters.
+The user registers providers (a preset, a URL and an optional API key, entered once) and gives
+each AI task a provider and a model. The environment's `VT_LLM_*` provider is a built-in,
+read-only entry with the id `ENVIRONMENT_PROVIDER_ID`.
+
+API keys travel only from the UI to the api (`ProviderCreate`, `ProviderUpdate`,
+`ProviderConnection`). Nothing the api returns ever contains one: `RegisteredProviderView` says
+whether a key is saved and shows its last characters.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -13,8 +17,10 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     TypeAdapter,
     WithJsonSchema,
+    model_validator,
 )
 
 type ProviderKind = Literal[
@@ -34,6 +40,15 @@ type WireProtocol = Literal["openai", "ollama", "anthropic"]
 
 type ApiKeyPolicy = Literal["required", "optional"]
 
+type LlmTask = Literal["conversation", "corrections"]
+"""An AI task with its own provider and model."""
+
+LLM_TASKS: tuple[LlmTask, ...] = ("conversation", "corrections")
+"""Every task, in display order."""
+
+ENVIRONMENT_PROVIDER_ID: Final = "environment"
+"""The id of the built-in provider made from the `VT_LLM_*` variables."""
+
 
 _HTTP_URL: TypeAdapter[AnyHttpUrl] = TypeAdapter(AnyHttpUrl)
 
@@ -51,13 +66,21 @@ BaseUrl = Annotated[
 
 ModelName = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^\S+$")]
 
+ProviderName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+"""What the user calls a registered provider; unique without regard to case."""
+
+ProviderId = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
+
+ApiKey = Annotated[str | None, Field(max_length=500)]
+"""`None` keeps (or reuses) the saved key, `""` removes it, anything else replaces it."""
+
 
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
 class ProviderInfo(_Frozen):
-    """One entry of `GET /v1/llm/providers`: what the settings form needs to render a preset."""
+    """One entry of `GET /v1/llm/presets`: what the settings form needs to render a preset."""
 
     kind: ProviderKind
     label: str
@@ -73,53 +96,100 @@ class ProviderInfo(_Frozen):
     """A sensible first choice; empty when it depends on what the user has installed."""
 
 
-class ProviderSettingsView(_Frozen):
-    """A provider's saved settings, without the key."""
+class RegisteredProviderView(_Frozen):
+    """A registered provider, without its key."""
 
+    id: str
+    name: str
     kind: ProviderKind
     base_url: str
-    model: str
     api_key_set: bool
     api_key_hint: str | None
     """Last characters of the saved key (`…a1b2`), so the user can tell keys apart."""
+    from_environment: bool
+    """The built-in provider from the `VT_LLM_*` variables: read-only."""
+
+
+class TaskView(_Frozen):
+    """Which provider and model a task uses, or that it follows the conversation."""
+
+    task: LlmTask
+    provider_id: str | None
+    model: str | None
+    same_as_conversation: bool
 
 
 class LlmSettingsView(_Frozen):
-    """Body of `GET`/`PUT /v1/llm/settings`."""
+    """Body of `GET`/`DELETE /v1/llm/settings` and of every settings change."""
 
-    active: ProviderKind
     source: Literal["environment", "saved"]
     """`environment`: nothing saved from the UI yet, the `VT_LLM_*` variables apply."""
-    providers: list[ProviderSettingsView]
-    """Every provider with settings: the active one plus any saved earlier."""
+    providers: list[RegisteredProviderView]
+    """The environment's provider first, then the registered ones in creation order."""
+    tasks: list[TaskView]
+    """Every task, in `LLM_TASKS` order."""
+
+
+class ProviderCreate(_Frozen):
+    """Body of `POST /v1/llm/providers`: register a provider."""
+
+    name: ProviderName
+    kind: ProviderKind
+    base_url: BaseUrl
+    api_key: ApiKey = None
+
+
+class ProviderUpdate(_Frozen):
+    """Body of `PUT /v1/llm/providers/{id}`: the whole provider again; its preset never changes.
+
+    A new `base_url` without a new key drops the saved key: a key is never sent to a server it
+    was not entered for.
+    """
+
+    name: ProviderName
+    base_url: BaseUrl
+    api_key: ApiKey = None
 
 
 class ProviderConnection(_Frozen):
-    """Enough to reach a provider: body of `POST /v1/llm/models`."""
+    """Enough to reach a provider that may not be saved yet: body of `POST /v1/llm/models`."""
 
     kind: ProviderKind
     base_url: BaseUrl
-    api_key: str | None = Field(default=None, max_length=500)
-    """`None` reuses the saved key, but only if it was saved for this same `base_url`."""
+    api_key: ApiKey = None
+    """`None` reuses the saved key of `provider_id`, but only for that same `base_url`."""
+    provider_id: ProviderId | None = None
+    """The registered provider being edited, if any."""
 
 
-class ProviderSettingsInput(ProviderConnection):
-    """Body of `PUT /v1/llm/settings`: save this provider and make it the active one.
+class TaskInput(_Frozen):
+    """Body of `PUT /v1/llm/tasks/{task}`: a provider and a model, or follow the conversation."""
 
-    `api_key`: `None` keeps the saved key, `""` removes it, anything else replaces it.
-    """
+    provider_id: ProviderId | None = None
+    model: ModelName | None = None
+    same_as_conversation: bool = False
 
-    model: ModelName
+    @model_validator(mode="after")
+    def _one_form(self) -> Self:
+        if self.same_as_conversation:
+            if self.provider_id is not None or self.model is not None:
+                msg = "same_as_conversation takes no provider_id or model"
+                raise ValueError(msg)
+        elif self.provider_id is None or self.model is None:
+            msg = "give both provider_id and model, or same_as_conversation"
+            raise ValueError(msg)
+        return self
 
 
-class ConnectionTestRequest(ProviderConnection):
-    """Body of `POST /v1/llm/test`."""
+class TaskTestRequest(_Frozen):
+    """Body of `POST /v1/llm/test`: try a registered provider with a model, before saving."""
 
+    provider_id: ProviderId
     model: ModelName
 
 
 class ModelList(_Frozen):
-    """Body of `POST /v1/llm/models`: model ids exactly as the provider expects them, sorted."""
+    """A provider's model ids exactly as it expects them, sorted."""
 
     models: list[str]
 
@@ -138,3 +208,10 @@ class ProblemDetail(_Frozen):
     """Error body (`{"detail": ...}`), as FastAPI's `HTTPException` renders it."""
 
     detail: str
+
+
+class ProviderInUse(_Frozen):
+    """409 body of `DELETE /v1/llm/providers/{id}`: the provider is used by these tasks."""
+
+    detail: str
+    tasks: list[LlmTask]

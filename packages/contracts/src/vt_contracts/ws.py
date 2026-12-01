@@ -25,6 +25,7 @@ type ErrorCode = Literal[
     "audio_too_short",
     "speech_model_missing",
     "speech_engine_unavailable",
+    "corrections_failed",
 ]
 
 
