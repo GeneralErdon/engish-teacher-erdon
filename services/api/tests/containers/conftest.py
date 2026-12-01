@@ -4,6 +4,7 @@
   `.stub()`, then read what the api sent with `.requests()`. One container serves the session;
   every test that uses it starts from a clean mock: no stubs, an empty journal.
 - `ollama`: a real Ollama serving the smallest chat model it has.
+- `start_api`: the real api (production wiring) on a new encrypted database, to point at them.
 
 Mark each test with the marker of the fixture it uses, or it runs in `just test-py`, which has
 no Docker: `@pytest.mark.containers` for `wiremock`, `@pytest.mark.ollama` for `ollama`.
@@ -15,15 +16,22 @@ the tests skip with "Docker is not reachable".
 
 import gc
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
+from fastapi.testclient import TestClient
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.docker_client import DockerClient
 from testcontainers.core.wait_strategies import HttpWaitStrategy
+
+from vt_api.adapters.secret_key import generate
+from vt_api.config import Settings
+from vt_api.main import create_app
 
 WIREMOCK_IMAGE = "wiremock/wiremock:3.13.2-alpine"
 WIREMOCK_PORT = 8080
@@ -142,3 +150,33 @@ def ollama() -> Iterator[Ollama]:
         if pulled.status_code != httpx2.codes.OK:
             pytest.fail(f"Ollama could not pull {OLLAMA_MODEL}: {pulled.text}")
         yield Ollama(base_url=base_url, model=OLLAMA_MODEL)
+
+
+type StartApi = Callable[[Mapping[str, str]], TestClient]
+"""Starts the real api with these `VT_*` variables (see `start_api`)."""
+
+
+@pytest.fixture
+def start_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[StartApi]:
+    """The api as `uvicorn --factory vt_api.main:create_app` runs it: the production wiring
+    (`build_container`, the real SDK adapters) and `Settings` read from `VT_*` alone, never a
+    `.env` file. Its database is a new SQLCipher file in `tmp_path`, with a generated master key
+    and no keyring.
+
+    Call it with more `VT_*` variables, such as `VT_LLM_BASE_URL`; the app stops after the test.
+    """
+    defaults = {
+        "VT_DATABASE_URL": f"sqlite:///{tmp_path}/voice-tutor.db",
+        "VT_SECRET_KEY": generate(),
+        "VT_SECRET_KEY_FILE": str(tmp_path / "secret.key"),
+        "VT_KEYRING": "false",
+    }
+    with ExitStack() as running:
+
+        def start(variables: Mapping[str, str]) -> TestClient:
+            for name, value in {**defaults, **variables}.items():
+                monkeypatch.setenv(name, value)
+            client = TestClient(create_app(Settings(_env_file=None)))
+            return running.enter_context(client)  # runs the lifespan: opens the database
+
+        yield start
