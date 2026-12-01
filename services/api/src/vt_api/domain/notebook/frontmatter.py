@@ -54,8 +54,19 @@ def _load(source: str) -> dict[str, object]:
     return {str(key): value for key, value in loaded.items()}
 
 
+class _PlainDumper(yaml.SafeDumper):
+    """`safe_dump` without anchors and aliases: two values that happen to be one object (the
+    same date) must not become `&id001`/`*id001`, which breaks if the learner deletes the
+    first."""
+
+    def ignore_aliases(self, data: object) -> bool:
+        return True
+
+
 def _dump(meta: Mapping[str, object]) -> str:
-    return yaml.safe_dump(dict(meta), sort_keys=False, allow_unicode=True) if meta else ""
+    if not meta:
+        return ""
+    return yaml.dump(dict(meta), Dumper=_PlainDumper, sort_keys=False, allow_unicode=True)
 
 
 def join_front_matter(meta: Mapping[str, object], body: str) -> str:

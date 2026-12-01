@@ -13,6 +13,7 @@ from vt_api.domain.notebook.frontmatter import (
     join_front_matter,
     split_front_matter,
 )
+from vt_api.domain.notebook.paths import slugify
 from vt_contracts.learner import CefrLevel
 from vt_contracts.ws import CorrectionItem
 
@@ -166,9 +167,11 @@ def _mistakes(value: object) -> tuple[NoteMistake, ...]:
         if not isinstance(item, dict):
             continue
         key, label = item.get("key"), item.get("label")
-        if isinstance(key, str) and key:
+        if isinstance(key, str) and key.strip():
             label_text = label if isinstance(label, str) and label else key
-            mistakes.append(NoteMistake(key, label_text, _strings(item.get("examples"))))
+            # A key edited by hand ("Past Simple") still counts with `past-simple`.
+            slug = slugify(key, fallback="mistake")
+            mistakes.append(NoteMistake(slug, label_text, _strings(item.get("examples"))))
     return tuple(mistakes)
 
 
