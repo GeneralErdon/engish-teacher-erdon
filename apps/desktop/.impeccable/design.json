@@ -1,0 +1,1409 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T00:37:55Z",
+  "title": "Design System: voice-tutor",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Security Sage",
+        "canonical": "oklch(0.944 0.01 140.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.006 140.5)",
+          "oklch(0.26 0.008 140.5)",
+          "oklch(0.38 0.010 140.5)",
+          "oklch(0.49 0.010 140.5)",
+          "oklch(0.61 0.010 140.5)",
+          "oklch(0.72 0.009 140.5)",
+          "oklch(0.84 0.007 140.5)",
+          "oklch(0.95 0.004 140.5)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Blue-Black Ink",
+        "canonical": "oklch(0.238 0.025 274.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.016 274.3)",
+          "oklch(0.26 0.021 274.3)",
+          "oklch(0.38 0.024 274.3)",
+          "oklch(0.49 0.025 274.3)",
+          "oklch(0.61 0.024 274.3)",
+          "oklch(0.72 0.021 274.3)",
+          "oklch(0.84 0.016 274.3)",
+          "oklch(0.95 0.010 274.3)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Page White",
+        "canonical": "oklch(0.983 0.004 134.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.003 134.8)",
+          "oklch(0.26 0.003 134.8)",
+          "oklch(0.38 0.004 134.8)",
+          "oklch(0.49 0.004 134.8)",
+          "oklch(0.61 0.004 134.8)",
+          "oklch(0.72 0.003 134.8)",
+          "oklch(0.84 0.003 134.8)",
+          "oklch(0.95 0.002 134.8)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Oxblood Cover",
+        "canonical": "oklch(0.326 0.095 7.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.060 7.9)",
+          "oklch(0.26 0.079 7.9)",
+          "oklch(0.38 0.091 7.9)",
+          "oklch(0.49 0.095 7.9)",
+          "oklch(0.61 0.092 7.9)",
+          "oklch(0.72 0.081 7.9)",
+          "oklch(0.84 0.062 7.9)",
+          "oklch(0.95 0.037 7.9)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "primary",
+        "displayName": "Warm Paper",
+        "canonical": "oklch(0.956 0.018 73.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.011 73.1)",
+          "oklch(0.26 0.015 73.1)",
+          "oklch(0.38 0.017 73.1)",
+          "oklch(0.49 0.018 73.1)",
+          "oklch(0.61 0.017 73.1)",
+          "oklch(0.72 0.015 73.1)",
+          "oklch(0.84 0.012 73.1)",
+          "oklch(0.95 0.007 73.1)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Pale Sage",
+        "canonical": "oklch(0.911 0.013 149.2)",
+        "tonalRamp": [
+          "oklch(0.15 0.008 149.2)",
+          "oklch(0.26 0.011 149.2)",
+          "oklch(0.38 0.012 149.2)",
+          "oklch(0.49 0.013 149.2)",
+          "oklch(0.61 0.013 149.2)",
+          "oklch(0.72 0.011 149.2)",
+          "oklch(0.84 0.008 149.2)",
+          "oklch(0.95 0.005 149.2)"
+        ]
+      },
+      "secondary-foreground": {
+        "role": "neutral",
+        "displayName": "Deep Spruce",
+        "canonical": "oklch(0.294 0.022 166.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 166.7)",
+          "oklch(0.26 0.018 166.7)",
+          "oklch(0.38 0.021 166.7)",
+          "oklch(0.49 0.022 166.7)",
+          "oklch(0.61 0.021 166.7)",
+          "oklch(0.72 0.019 166.7)",
+          "oklch(0.84 0.014 166.7)",
+          "oklch(0.95 0.009 166.7)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Sage",
+        "canonical": "oklch(0.919 0.01 145.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.006 145.5)",
+          "oklch(0.26 0.008 145.5)",
+          "oklch(0.38 0.010 145.5)",
+          "oklch(0.49 0.010 145.5)",
+          "oklch(0.61 0.010 145.5)",
+          "oklch(0.72 0.009 145.5)",
+          "oklch(0.84 0.007 145.5)",
+          "oklch(0.95 0.004 145.5)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Slate Sage",
+        "canonical": "oklch(0.444 0.018 164)",
+        "tonalRamp": [
+          "oklch(0.15 0.011 164)",
+          "oklch(0.26 0.015 164)",
+          "oklch(0.38 0.017 164)",
+          "oklch(0.49 0.018 164)",
+          "oklch(0.61 0.017 164)",
+          "oklch(0.72 0.015 164)",
+          "oklch(0.84 0.012 164)",
+          "oklch(0.95 0.007 164)"
+        ]
+      },
+      "accent": {
+        "role": "neutral",
+        "displayName": "Rose Tint",
+        "canonical": "oklch(0.925 0.013 17.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.008 17.4)",
+          "oklch(0.26 0.011 17.4)",
+          "oklch(0.38 0.012 17.4)",
+          "oklch(0.49 0.013 17.4)",
+          "oklch(0.61 0.013 17.4)",
+          "oklch(0.72 0.011 17.4)",
+          "oklch(0.84 0.008 17.4)",
+          "oklch(0.95 0.005 17.4)"
+        ]
+      },
+      "accent-foreground": {
+        "role": "neutral",
+        "displayName": "Oxblood Text",
+        "canonical": "oklch(0.326 0.095 7.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.060 7.9)",
+          "oklch(0.26 0.079 7.9)",
+          "oklch(0.38 0.091 7.9)",
+          "oklch(0.49 0.095 7.9)",
+          "oklch(0.61 0.092 7.9)",
+          "oklch(0.72 0.081 7.9)",
+          "oklch(0.84 0.062 7.9)",
+          "oklch(0.95 0.037 7.9)"
+        ]
+      },
+      "destructive": {
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "oklch(0.501 0.178 28.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.113 28.7)",
+          "oklch(0.26 0.147 28.7)",
+          "oklch(0.38 0.170 28.7)",
+          "oklch(0.49 0.178 28.7)",
+          "oklch(0.61 0.172 28.7)",
+          "oklch(0.72 0.152 28.7)",
+          "oklch(0.84 0.116 28.7)",
+          "oklch(0.95 0.070 28.7)"
+        ]
+      },
+      "destructive-solid": {
+        "role": "tertiary",
+        "displayName": "Error Red Fill",
+        "canonical": "oklch(0.501 0.178 28.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.113 28.7)",
+          "oklch(0.26 0.147 28.7)",
+          "oklch(0.38 0.170 28.7)",
+          "oklch(0.49 0.178 28.7)",
+          "oklch(0.61 0.172 28.7)",
+          "oklch(0.72 0.152 28.7)",
+          "oklch(0.84 0.116 28.7)",
+          "oklch(0.95 0.070 28.7)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Sage Hairline",
+        "canonical": "oklch(0.857 0.015 151.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 151.7)",
+          "oklch(0.26 0.012 151.7)",
+          "oklch(0.38 0.014 151.7)",
+          "oklch(0.49 0.015 151.7)",
+          "oklch(0.61 0.014 151.7)",
+          "oklch(0.72 0.013 151.7)",
+          "oklch(0.84 0.010 151.7)",
+          "oklch(0.95 0.006 151.7)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Field Rule",
+        "canonical": "oklch(0.795 0.02 152.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.013 152.7)",
+          "oklch(0.26 0.017 152.7)",
+          "oklch(0.38 0.019 152.7)",
+          "oklch(0.49 0.020 152.7)",
+          "oklch(0.61 0.019 152.7)",
+          "oklch(0.72 0.017 152.7)",
+          "oklch(0.84 0.013 152.7)",
+          "oklch(0.95 0.008 152.7)"
+        ]
+      },
+      "ring": {
+        "role": "tertiary",
+        "displayName": "Visa Blue Focus",
+        "canonical": "oklch(0.436 0.16 264.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.101 264.8)",
+          "oklch(0.26 0.132 264.8)",
+          "oklch(0.38 0.153 264.8)",
+          "oklch(0.49 0.160 264.8)",
+          "oklch(0.61 0.154 264.8)",
+          "oklch(0.72 0.137 264.8)",
+          "oklch(0.84 0.105 264.8)",
+          "oklch(0.95 0.063 264.8)"
+        ]
+      },
+      "success": {
+        "role": "tertiary",
+        "displayName": "Entry Green",
+        "canonical": "oklch(0.496 0.099 161.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.063 161.7)",
+          "oklch(0.26 0.082 161.7)",
+          "oklch(0.38 0.095 161.7)",
+          "oklch(0.49 0.099 161.7)",
+          "oklch(0.61 0.095 161.7)",
+          "oklch(0.72 0.085 161.7)",
+          "oklch(0.84 0.065 161.7)",
+          "oklch(0.95 0.039 161.7)"
+        ]
+      },
+      "warning": {
+        "role": "tertiary",
+        "displayName": "Amber Warning",
+        "canonical": "oklch(0.508 0.108 73.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.068 73.3)",
+          "oklch(0.26 0.089 73.3)",
+          "oklch(0.38 0.103 73.3)",
+          "oklch(0.49 0.108 73.3)",
+          "oklch(0.61 0.104 73.3)",
+          "oklch(0.72 0.092 73.3)",
+          "oklch(0.84 0.071 73.3)",
+          "oklch(0.95 0.042 73.3)"
+        ]
+      },
+      "highlight": {
+        "role": "tertiary",
+        "displayName": "Old Gold",
+        "canonical": "oklch(0.489 0.093 82.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.059 82.3)",
+          "oklch(0.26 0.077 82.3)",
+          "oklch(0.38 0.089 82.3)",
+          "oklch(0.49 0.093 82.3)",
+          "oklch(0.61 0.090 82.3)",
+          "oklch(0.72 0.079 82.3)",
+          "oklch(0.84 0.061 82.3)",
+          "oklch(0.95 0.037 82.3)"
+        ]
+      },
+      "sidebar": {
+        "role": "primary",
+        "displayName": "Cover Oxblood",
+        "canonical": "oklch(0.326 0.095 7.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.060 7.9)",
+          "oklch(0.26 0.079 7.9)",
+          "oklch(0.38 0.091 7.9)",
+          "oklch(0.49 0.095 7.9)",
+          "oklch(0.61 0.092 7.9)",
+          "oklch(0.72 0.081 7.9)",
+          "oklch(0.84 0.062 7.9)",
+          "oklch(0.95 0.037 7.9)"
+        ]
+      },
+      "sidebar-foreground": {
+        "role": "primary",
+        "displayName": "Cover Parchment",
+        "canonical": "oklch(0.891 0.031 69)",
+        "tonalRamp": [
+          "oklch(0.15 0.020 69)",
+          "oklch(0.26 0.026 69)",
+          "oklch(0.38 0.030 69)",
+          "oklch(0.49 0.031 69)",
+          "oklch(0.61 0.030 69)",
+          "oklch(0.72 0.026 69)",
+          "oklch(0.84 0.020 69)",
+          "oklch(0.95 0.012 69)"
+        ]
+      },
+      "sidebar-accent": {
+        "role": "primary",
+        "displayName": "Raised Cover",
+        "canonical": "oklch(0.391 0.1 7)",
+        "tonalRamp": [
+          "oklch(0.15 0.063 7)",
+          "oklch(0.26 0.083 7)",
+          "oklch(0.38 0.096 7)",
+          "oklch(0.49 0.100 7)",
+          "oklch(0.61 0.096 7)",
+          "oklch(0.72 0.085 7)",
+          "oklch(0.84 0.065 7)",
+          "oklch(0.95 0.039 7)"
+        ]
+      },
+      "sidebar-accent-foreground": {
+        "role": "primary",
+        "displayName": "Foil Cream",
+        "canonical": "oklch(0.929 0.048 85.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.030 85.8)",
+          "oklch(0.26 0.040 85.8)",
+          "oklch(0.38 0.046 85.8)",
+          "oklch(0.49 0.048 85.8)",
+          "oklch(0.61 0.046 85.8)",
+          "oklch(0.72 0.041 85.8)",
+          "oklch(0.84 0.031 85.8)",
+          "oklch(0.95 0.019 85.8)"
+        ]
+      },
+      "sidebar-border": {
+        "role": "primary",
+        "displayName": "Cover Seam",
+        "canonical": "oklch(0.406 0.095 8.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.060 8.4)",
+          "oklch(0.26 0.079 8.4)",
+          "oklch(0.38 0.091 8.4)",
+          "oklch(0.49 0.095 8.4)",
+          "oklch(0.61 0.092 8.4)",
+          "oklch(0.72 0.081 8.4)",
+          "oklch(0.84 0.062 8.4)",
+          "oklch(0.95 0.037 8.4)"
+        ]
+      },
+      "foil": {
+        "role": "primary",
+        "displayName": "Foil Gold",
+        "canonical": "oklch(0.731 0.105 83.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.066 83.1)",
+          "oklch(0.26 0.087 83.1)",
+          "oklch(0.38 0.100 83.1)",
+          "oklch(0.49 0.105 83.1)",
+          "oklch(0.61 0.101 83.1)",
+          "oklch(0.72 0.090 83.1)",
+          "oklch(0.84 0.069 83.1)",
+          "oklch(0.95 0.041 83.1)"
+        ]
+      },
+      "ink-green": {
+        "role": "secondary",
+        "displayName": "Green Stamp Ink",
+        "canonical": "oklch(0.496 0.099 161.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.063 161.7)",
+          "oklch(0.26 0.082 161.7)",
+          "oklch(0.38 0.095 161.7)",
+          "oklch(0.49 0.099 161.7)",
+          "oklch(0.61 0.095 161.7)",
+          "oklch(0.72 0.085 161.7)",
+          "oklch(0.84 0.065 161.7)",
+          "oklch(0.95 0.039 161.7)"
+        ]
+      },
+      "ink-blue": {
+        "role": "secondary",
+        "displayName": "Blue Stamp Ink",
+        "canonical": "oklch(0.436 0.16 264.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.101 264.8)",
+          "oklch(0.26 0.132 264.8)",
+          "oklch(0.38 0.153 264.8)",
+          "oklch(0.49 0.160 264.8)",
+          "oklch(0.61 0.154 264.8)",
+          "oklch(0.72 0.137 264.8)",
+          "oklch(0.84 0.105 264.8)",
+          "oklch(0.95 0.063 264.8)"
+        ]
+      },
+      "ink-violet": {
+        "role": "secondary",
+        "displayName": "Violet Stamp Ink",
+        "canonical": "oklch(0.452 0.15 292.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.095 292.7)",
+          "oklch(0.26 0.124 292.7)",
+          "oklch(0.38 0.144 292.7)",
+          "oklch(0.49 0.150 292.7)",
+          "oklch(0.61 0.145 292.7)",
+          "oklch(0.72 0.128 292.7)",
+          "oklch(0.84 0.098 292.7)",
+          "oklch(0.95 0.059 292.7)"
+        ]
+      },
+      "ink-red": {
+        "role": "secondary",
+        "displayName": "Red Stamp Ink",
+        "canonical": "oklch(0.501 0.178 28.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.113 28.7)",
+          "oklch(0.26 0.147 28.7)",
+          "oklch(0.38 0.170 28.7)",
+          "oklch(0.49 0.178 28.7)",
+          "oklch(0.61 0.172 28.7)",
+          "oklch(0.72 0.152 28.7)",
+          "oklch(0.84 0.116 28.7)",
+          "oklch(0.95 0.070 28.7)"
+        ]
+      },
+      "ink-ochre": {
+        "role": "secondary",
+        "displayName": "Ochre Stamp Ink",
+        "canonical": "oklch(0.489 0.093 82.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.059 82.3)",
+          "oklch(0.26 0.077 82.3)",
+          "oklch(0.38 0.089 82.3)",
+          "oklch(0.49 0.093 82.3)",
+          "oklch(0.61 0.090 82.3)",
+          "oklch(0.72 0.079 82.3)",
+          "oklch(0.84 0.061 82.3)",
+          "oklch(0.95 0.037 82.3)"
+        ]
+      },
+      "ink-black": {
+        "role": "secondary",
+        "displayName": "Black Stamp Ink",
+        "canonical": "oklch(0.238 0.025 274.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.016 274.3)",
+          "oklch(0.26 0.021 274.3)",
+          "oklch(0.38 0.024 274.3)",
+          "oklch(0.49 0.025 274.3)",
+          "oklch(0.61 0.024 274.3)",
+          "oklch(0.72 0.021 274.3)",
+          "oklch(0.84 0.016 274.3)",
+          "oklch(0.95 0.010 274.3)"
+        ]
+      },
+      "bubble": {
+        "role": "primary",
+        "displayName": "Learner Oxblood",
+        "canonical": "oklch(0.326 0.095 7.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.060 7.9)",
+          "oklch(0.26 0.079 7.9)",
+          "oklch(0.38 0.091 7.9)",
+          "oklch(0.49 0.095 7.9)",
+          "oklch(0.61 0.092 7.9)",
+          "oklch(0.72 0.081 7.9)",
+          "oklch(0.84 0.062 7.9)",
+          "oklch(0.95 0.037 7.9)"
+        ]
+      },
+      "bubble-foreground": {
+        "role": "primary",
+        "displayName": "Learner Paper",
+        "canonical": "oklch(0.956 0.018 73.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.011 73.1)",
+          "oklch(0.26 0.015 73.1)",
+          "oklch(0.38 0.017 73.1)",
+          "oklch(0.49 0.018 73.1)",
+          "oklch(0.61 0.017 73.1)",
+          "oklch(0.72 0.015 73.1)",
+          "oklch(0.84 0.012 73.1)",
+          "oklch(0.95 0.007 73.1)"
+        ]
+      },
+      "guilloche-ink": {
+        "role": "neutral",
+        "displayName": "Guilloché Line",
+        "canonical": "oklch(0.326 0.095 7.9 / 0.17)",
+        "tonalRamp": [
+          "oklch(0.15 0.060 7.9)",
+          "oklch(0.26 0.079 7.9)",
+          "oklch(0.38 0.091 7.9)",
+          "oklch(0.49 0.095 7.9)",
+          "oklch(0.61 0.092 7.9)",
+          "oklch(0.72 0.081 7.9)",
+          "oklch(0.84 0.062 7.9)",
+          "oklch(0.95 0.037 7.9)"
+        ]
+      },
+      "fold": {
+        "role": "neutral",
+        "displayName": "Centre Fold",
+        "canonical": "oklch(0.781 0.021 154.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.013 154.8)",
+          "oklch(0.26 0.017 154.8)",
+          "oklch(0.38 0.020 154.8)",
+          "oklch(0.49 0.021 154.8)",
+          "oklch(0.61 0.020 154.8)",
+          "oklch(0.72 0.018 154.8)",
+          "oklch(0.84 0.014 154.8)",
+          "oklch(0.95 0.008 154.8)"
+        ]
+      },
+      "background-dark": {
+        "role": "neutral",
+        "displayName": "Cover Black (dark)",
+        "canonical": "oklch(0.183 0.022 352.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 352.9)",
+          "oklch(0.26 0.018 352.9)",
+          "oklch(0.38 0.021 352.9)",
+          "oklch(0.49 0.022 352.9)",
+          "oklch(0.61 0.021 352.9)",
+          "oklch(0.72 0.019 352.9)",
+          "oklch(0.84 0.014 352.9)",
+          "oklch(0.95 0.009 352.9)"
+        ]
+      },
+      "foreground-dark": {
+        "role": "neutral",
+        "displayName": "Blue-Black Ink (dark)",
+        "canonical": "oklch(0.939 0.015 64.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 64.3)",
+          "oklch(0.26 0.012 64.3)",
+          "oklch(0.38 0.014 64.3)",
+          "oklch(0.49 0.015 64.3)",
+          "oklch(0.61 0.014 64.3)",
+          "oklch(0.72 0.013 64.3)",
+          "oklch(0.84 0.010 64.3)",
+          "oklch(0.95 0.006 64.3)"
+        ]
+      },
+      "card-dark": {
+        "role": "neutral",
+        "displayName": "Lifted Cover (dark)",
+        "canonical": "oklch(0.22 0.029 351.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.018 351.9)",
+          "oklch(0.26 0.024 351.9)",
+          "oklch(0.38 0.028 351.9)",
+          "oklch(0.49 0.029 351.9)",
+          "oklch(0.61 0.028 351.9)",
+          "oklch(0.72 0.025 351.9)",
+          "oklch(0.84 0.019 351.9)",
+          "oklch(0.95 0.011 351.9)"
+        ]
+      },
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Foil Gold Primary (dark)",
+        "canonical": "oklch(0.788 0.102 85.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.065 85.1)",
+          "oklch(0.26 0.084 85.1)",
+          "oklch(0.38 0.098 85.1)",
+          "oklch(0.49 0.102 85.1)",
+          "oklch(0.61 0.098 85.1)",
+          "oklch(0.72 0.087 85.1)",
+          "oklch(0.84 0.067 85.1)",
+          "oklch(0.95 0.040 85.1)"
+        ]
+      },
+      "primary-foreground-dark": {
+        "role": "primary",
+        "displayName": "Cover Black Text (dark)",
+        "canonical": "oklch(0.205 0.036 347.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.023 347.9)",
+          "oklch(0.26 0.030 347.9)",
+          "oklch(0.38 0.034 347.9)",
+          "oklch(0.49 0.036 347.9)",
+          "oklch(0.61 0.035 347.9)",
+          "oklch(0.72 0.031 347.9)",
+          "oklch(0.84 0.024 347.9)",
+          "oklch(0.95 0.014 347.9)"
+        ]
+      },
+      "secondary-dark": {
+        "role": "neutral",
+        "displayName": "Pale Sage (dark)",
+        "canonical": "oklch(0.275 0.033 349.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.021 349.5)",
+          "oklch(0.26 0.027 349.5)",
+          "oklch(0.38 0.032 349.5)",
+          "oklch(0.49 0.033 349.5)",
+          "oklch(0.61 0.032 349.5)",
+          "oklch(0.72 0.028 349.5)",
+          "oklch(0.84 0.022 349.5)",
+          "oklch(0.95 0.013 349.5)"
+        ]
+      },
+      "secondary-foreground-dark": {
+        "role": "neutral",
+        "displayName": "Deep Spruce (dark)",
+        "canonical": "oklch(0.916 0.021 56.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.013 56.1)",
+          "oklch(0.26 0.017 56.1)",
+          "oklch(0.38 0.020 56.1)",
+          "oklch(0.49 0.021 56.1)",
+          "oklch(0.61 0.020 56.1)",
+          "oklch(0.72 0.018 56.1)",
+          "oklch(0.84 0.014 56.1)",
+          "oklch(0.95 0.008 56.1)"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Muted Sage (dark)",
+        "canonical": "oklch(0.249 0.031 351.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.020 351.4)",
+          "oklch(0.26 0.026 351.4)",
+          "oklch(0.38 0.030 351.4)",
+          "oklch(0.49 0.031 351.4)",
+          "oklch(0.61 0.030 351.4)",
+          "oklch(0.72 0.026 351.4)",
+          "oklch(0.84 0.020 351.4)",
+          "oklch(0.95 0.012 351.4)"
+        ]
+      },
+      "muted-foreground-dark": {
+        "role": "neutral",
+        "displayName": "Slate Sage (dark)",
+        "canonical": "oklch(0.763 0.022 43.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 43.8)",
+          "oklch(0.26 0.018 43.8)",
+          "oklch(0.38 0.021 43.8)",
+          "oklch(0.49 0.022 43.8)",
+          "oklch(0.61 0.021 43.8)",
+          "oklch(0.72 0.019 43.8)",
+          "oklch(0.84 0.014 43.8)",
+          "oklch(0.95 0.009 43.8)"
+        ]
+      },
+      "accent-dark": {
+        "role": "neutral",
+        "displayName": "Rose Tint (dark)",
+        "canonical": "oklch(0.296 0.038 345.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.024 345.8)",
+          "oklch(0.26 0.031 345.8)",
+          "oklch(0.38 0.036 345.8)",
+          "oklch(0.49 0.038 345.8)",
+          "oklch(0.61 0.037 345.8)",
+          "oklch(0.72 0.032 345.8)",
+          "oklch(0.84 0.025 345.8)",
+          "oklch(0.95 0.015 345.8)"
+        ]
+      },
+      "accent-foreground-dark": {
+        "role": "neutral",
+        "displayName": "Oxblood Text (dark)",
+        "canonical": "oklch(0.915 0.051 84.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.032 84.5)",
+          "oklch(0.26 0.042 84.5)",
+          "oklch(0.38 0.049 84.5)",
+          "oklch(0.49 0.051 84.5)",
+          "oklch(0.61 0.049 84.5)",
+          "oklch(0.72 0.044 84.5)",
+          "oklch(0.84 0.033 84.5)",
+          "oklch(0.95 0.020 84.5)"
+        ]
+      },
+      "destructive-dark": {
+        "role": "tertiary",
+        "displayName": "Coral Error (dark)",
+        "canonical": "oklch(0.721 0.141 29.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.089 29.9)",
+          "oklch(0.26 0.117 29.9)",
+          "oklch(0.38 0.135 29.9)",
+          "oklch(0.49 0.141 29.9)",
+          "oklch(0.61 0.136 29.9)",
+          "oklch(0.72 0.121 29.9)",
+          "oklch(0.84 0.092 29.9)",
+          "oklch(0.95 0.055 29.9)"
+        ]
+      },
+      "destructive-solid-dark": {
+        "role": "tertiary",
+        "displayName": "Error Red Fill (dark)",
+        "canonical": "oklch(0.531 0.164 29.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.104 29.1)",
+          "oklch(0.26 0.136 29.1)",
+          "oklch(0.38 0.157 29.1)",
+          "oklch(0.49 0.164 29.1)",
+          "oklch(0.61 0.158 29.1)",
+          "oklch(0.72 0.140 29.1)",
+          "oklch(0.84 0.107 29.1)",
+          "oklch(0.95 0.064 29.1)"
+        ]
+      },
+      "border-dark": {
+        "role": "neutral",
+        "displayName": "Sage Hairline (dark)",
+        "canonical": "oklch(0.312 0.033 350.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.021 350.5)",
+          "oklch(0.26 0.027 350.5)",
+          "oklch(0.38 0.032 350.5)",
+          "oklch(0.49 0.033 350.5)",
+          "oklch(0.61 0.032 350.5)",
+          "oklch(0.72 0.028 350.5)",
+          "oklch(0.84 0.022 350.5)",
+          "oklch(0.95 0.013 350.5)"
+        ]
+      },
+      "input-dark": {
+        "role": "neutral",
+        "displayName": "Field Rule (dark)",
+        "canonical": "oklch(0.4 0.035 353.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.022 353.5)",
+          "oklch(0.26 0.029 353.5)",
+          "oklch(0.38 0.033 353.5)",
+          "oklch(0.49 0.035 353.5)",
+          "oklch(0.61 0.034 353.5)",
+          "oklch(0.72 0.030 353.5)",
+          "oklch(0.84 0.023 353.5)",
+          "oklch(0.95 0.014 353.5)"
+        ]
+      },
+      "ring-dark": {
+        "role": "tertiary",
+        "displayName": "Visa Blue Focus (dark)",
+        "canonical": "oklch(0.75 0.106 269.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.067 269.4)",
+          "oklch(0.26 0.088 269.4)",
+          "oklch(0.38 0.101 269.4)",
+          "oklch(0.49 0.106 269.4)",
+          "oklch(0.61 0.102 269.4)",
+          "oklch(0.72 0.091 269.4)",
+          "oklch(0.84 0.069 269.4)",
+          "oklch(0.95 0.042 269.4)"
+        ]
+      },
+      "success-dark": {
+        "role": "tertiary",
+        "displayName": "Entry Green (dark)",
+        "canonical": "oklch(0.785 0.116 160.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.073 160.5)",
+          "oklch(0.26 0.096 160.5)",
+          "oklch(0.38 0.111 160.5)",
+          "oklch(0.49 0.116 160.5)",
+          "oklch(0.61 0.112 160.5)",
+          "oklch(0.72 0.099 160.5)",
+          "oklch(0.84 0.076 160.5)",
+          "oklch(0.95 0.046 160.5)"
+        ]
+      },
+      "warning-dark": {
+        "role": "tertiary",
+        "displayName": "Amber Warning (dark)",
+        "canonical": "oklch(0.817 0.124 82)",
+        "tonalRamp": [
+          "oklch(0.15 0.078 82)",
+          "oklch(0.26 0.103 82)",
+          "oklch(0.38 0.119 82)",
+          "oklch(0.49 0.124 82)",
+          "oklch(0.61 0.119 82)",
+          "oklch(0.72 0.106 82)",
+          "oklch(0.84 0.081 82)",
+          "oklch(0.95 0.049 82)"
+        ]
+      },
+      "highlight-dark": {
+        "role": "tertiary",
+        "displayName": "Old Gold (dark)",
+        "canonical": "oklch(0.788 0.102 85.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.065 85.1)",
+          "oklch(0.26 0.084 85.1)",
+          "oklch(0.38 0.098 85.1)",
+          "oklch(0.49 0.102 85.1)",
+          "oklch(0.61 0.098 85.1)",
+          "oklch(0.72 0.087 85.1)",
+          "oklch(0.84 0.067 85.1)",
+          "oklch(0.95 0.040 85.1)"
+        ]
+      },
+      "sidebar-dark": {
+        "role": "primary",
+        "displayName": "Closed Cover (dark)",
+        "canonical": "oklch(0.156 0.019 353.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.012 353.8)",
+          "oklch(0.26 0.016 353.8)",
+          "oklch(0.38 0.018 353.8)",
+          "oklch(0.49 0.019 353.8)",
+          "oklch(0.61 0.018 353.8)",
+          "oklch(0.72 0.016 353.8)",
+          "oklch(0.84 0.012 353.8)",
+          "oklch(0.95 0.007 353.8)"
+        ]
+      },
+      "sidebar-foreground-dark": {
+        "role": "primary",
+        "displayName": "Cover Parchment (dark)",
+        "canonical": "oklch(0.853 0.024 52.6)",
+        "tonalRamp": [
+          "oklch(0.15 0.015 52.6)",
+          "oklch(0.26 0.020 52.6)",
+          "oklch(0.38 0.023 52.6)",
+          "oklch(0.49 0.024 52.6)",
+          "oklch(0.61 0.023 52.6)",
+          "oklch(0.72 0.021 52.6)",
+          "oklch(0.84 0.016 52.6)",
+          "oklch(0.95 0.009 52.6)"
+        ]
+      },
+      "sidebar-accent-dark": {
+        "role": "primary",
+        "displayName": "Raised Cover (dark)",
+        "canonical": "oklch(0.252 0.035 351.3)",
+        "tonalRamp": [
+          "oklch(0.15 0.022 351.3)",
+          "oklch(0.26 0.029 351.3)",
+          "oklch(0.38 0.033 351.3)",
+          "oklch(0.49 0.035 351.3)",
+          "oklch(0.61 0.034 351.3)",
+          "oklch(0.72 0.030 351.3)",
+          "oklch(0.84 0.023 351.3)",
+          "oklch(0.95 0.014 351.3)"
+        ]
+      },
+      "sidebar-accent-foreground-dark": {
+        "role": "primary",
+        "displayName": "Foil Cream (dark)",
+        "canonical": "oklch(0.892 0.073 87.2)",
+        "tonalRamp": [
+          "oklch(0.15 0.046 87.2)",
+          "oklch(0.26 0.060 87.2)",
+          "oklch(0.38 0.070 87.2)",
+          "oklch(0.49 0.073 87.2)",
+          "oklch(0.61 0.070 87.2)",
+          "oklch(0.72 0.062 87.2)",
+          "oklch(0.84 0.048 87.2)",
+          "oklch(0.95 0.029 87.2)"
+        ]
+      },
+      "sidebar-border-dark": {
+        "role": "primary",
+        "displayName": "Cover Seam (dark)",
+        "canonical": "oklch(0.242 0.033 353)",
+        "tonalRamp": [
+          "oklch(0.15 0.021 353)",
+          "oklch(0.26 0.027 353)",
+          "oklch(0.38 0.032 353)",
+          "oklch(0.49 0.033 353)",
+          "oklch(0.61 0.032 353)",
+          "oklch(0.72 0.028 353)",
+          "oklch(0.84 0.022 353)",
+          "oklch(0.95 0.013 353)"
+        ]
+      },
+      "foil-dark": {
+        "role": "primary",
+        "displayName": "Foil Gold (dark)",
+        "canonical": "oklch(0.788 0.102 85.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.065 85.1)",
+          "oklch(0.26 0.084 85.1)",
+          "oklch(0.38 0.098 85.1)",
+          "oklch(0.49 0.102 85.1)",
+          "oklch(0.61 0.098 85.1)",
+          "oklch(0.72 0.087 85.1)",
+          "oklch(0.84 0.067 85.1)",
+          "oklch(0.95 0.040 85.1)"
+        ]
+      },
+      "ink-green-dark": {
+        "role": "secondary",
+        "displayName": "Green Stamp Ink (dark)",
+        "canonical": "oklch(0.785 0.116 160.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.073 160.5)",
+          "oklch(0.26 0.096 160.5)",
+          "oklch(0.38 0.111 160.5)",
+          "oklch(0.49 0.116 160.5)",
+          "oklch(0.61 0.112 160.5)",
+          "oklch(0.72 0.099 160.5)",
+          "oklch(0.84 0.076 160.5)",
+          "oklch(0.95 0.046 160.5)"
+        ]
+      },
+      "ink-blue-dark": {
+        "role": "secondary",
+        "displayName": "Blue Stamp Ink (dark)",
+        "canonical": "oklch(0.75 0.106 269.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.067 269.4)",
+          "oklch(0.26 0.088 269.4)",
+          "oklch(0.38 0.101 269.4)",
+          "oklch(0.49 0.106 269.4)",
+          "oklch(0.61 0.102 269.4)",
+          "oklch(0.72 0.091 269.4)",
+          "oklch(0.84 0.069 269.4)",
+          "oklch(0.95 0.042 269.4)"
+        ]
+      },
+      "ink-violet-dark": {
+        "role": "secondary",
+        "displayName": "Violet Stamp Ink (dark)",
+        "canonical": "oklch(0.77 0.106 296.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.067 296.9)",
+          "oklch(0.26 0.088 296.9)",
+          "oklch(0.38 0.101 296.9)",
+          "oklch(0.49 0.106 296.9)",
+          "oklch(0.61 0.102 296.9)",
+          "oklch(0.72 0.091 296.9)",
+          "oklch(0.84 0.069 296.9)",
+          "oklch(0.95 0.042 296.9)"
+        ]
+      },
+      "ink-red-dark": {
+        "role": "secondary",
+        "displayName": "Red Stamp Ink (dark)",
+        "canonical": "oklch(0.721 0.141 29.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.089 29.9)",
+          "oklch(0.26 0.117 29.9)",
+          "oklch(0.38 0.135 29.9)",
+          "oklch(0.49 0.141 29.9)",
+          "oklch(0.61 0.136 29.9)",
+          "oklch(0.72 0.121 29.9)",
+          "oklch(0.84 0.092 29.9)",
+          "oklch(0.95 0.055 29.9)"
+        ]
+      },
+      "ink-ochre-dark": {
+        "role": "secondary",
+        "displayName": "Ochre Stamp Ink (foil) (dark)",
+        "canonical": "oklch(0.788 0.102 85.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.065 85.1)",
+          "oklch(0.26 0.084 85.1)",
+          "oklch(0.38 0.098 85.1)",
+          "oklch(0.49 0.102 85.1)",
+          "oklch(0.61 0.098 85.1)",
+          "oklch(0.72 0.087 85.1)",
+          "oklch(0.84 0.067 85.1)",
+          "oklch(0.95 0.040 85.1)"
+        ]
+      },
+      "ink-black-dark": {
+        "role": "secondary",
+        "displayName": "Black Stamp Ink (parchment) (dark)",
+        "canonical": "oklch(0.853 0.024 52.6)",
+        "tonalRamp": [
+          "oklch(0.15 0.015 52.6)",
+          "oklch(0.26 0.020 52.6)",
+          "oklch(0.38 0.023 52.6)",
+          "oklch(0.49 0.024 52.6)",
+          "oklch(0.61 0.023 52.6)",
+          "oklch(0.72 0.021 52.6)",
+          "oklch(0.84 0.016 52.6)",
+          "oklch(0.95 0.009 52.6)"
+        ]
+      },
+      "bubble-dark": {
+        "role": "primary",
+        "displayName": "Learner Oxblood (dark)",
+        "canonical": "oklch(0.313 0.073 3.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.046 3.5)",
+          "oklch(0.26 0.060 3.5)",
+          "oklch(0.38 0.070 3.5)",
+          "oklch(0.49 0.073 3.5)",
+          "oklch(0.61 0.070 3.5)",
+          "oklch(0.72 0.062 3.5)",
+          "oklch(0.84 0.048 3.5)",
+          "oklch(0.95 0.029 3.5)"
+        ]
+      },
+      "bubble-foreground-dark": {
+        "role": "primary",
+        "displayName": "Learner Paper (dark)",
+        "canonical": "oklch(0.944 0.02 62.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.013 62.9)",
+          "oklch(0.26 0.017 62.9)",
+          "oklch(0.38 0.019 62.9)",
+          "oklch(0.49 0.020 62.9)",
+          "oklch(0.61 0.019 62.9)",
+          "oklch(0.72 0.017 62.9)",
+          "oklch(0.84 0.013 62.9)",
+          "oklch(0.95 0.008 62.9)"
+        ]
+      },
+      "guilloche-ink-dark": {
+        "role": "neutral",
+        "displayName": "Guilloché Line (dark)",
+        "canonical": "oklch(0.788 0.102 85.1 / 0.17)",
+        "tonalRamp": [
+          "oklch(0.15 0.065 85.1)",
+          "oklch(0.26 0.084 85.1)",
+          "oklch(0.38 0.098 85.1)",
+          "oklch(0.49 0.102 85.1)",
+          "oklch(0.61 0.098 85.1)",
+          "oklch(0.72 0.087 85.1)",
+          "oklch(0.84 0.067 85.1)",
+          "oklch(0.95 0.040 85.1)"
+        ]
+      },
+      "fold-dark": {
+        "role": "neutral",
+        "displayName": "Centre Fold (dark)",
+        "canonical": "oklch(0.351 0.037 351.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.023 351.4)",
+          "oklch(0.26 0.031 351.4)",
+          "oklch(0.38 0.035 351.4)",
+          "oklch(0.49 0.037 351.4)",
+          "oklch(0.61 0.036 351.4)",
+          "oklch(0.72 0.032 351.4)",
+          "oklch(0.84 0.024 351.4)",
+          "oklch(0.95 0.015 351.4)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The Home hero headline only: 3rem on phones, 3.75rem from 1024px, 4.5rem from 1280px."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The one poster-scale page title per page: 2.25rem on phones, 3.75rem from 640px."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings: Settings sections, Getting started, the Practice empty state."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Conversation messages, call captions, the hero subtitle (1.125rem from 640px)."
+      },
+      "body-sm": {
+        "displayName": "Body small",
+        "purpose": "Descriptions, card and alert text, form controls."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Hints, correction explanations, badges."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Buttons, form labels, segmented options."
+      },
+      "nav": {
+        "displayName": "Nav",
+        "purpose": "Sidebar navigation rows; tab-bar labels drop to 11px."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tracked uppercase data labels (CSS uppercase), such as the status-strip cell titles."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "Stamp text in tracked capitals; the level stamp sets a 0.5rem caption over a 1.125rem code."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Machine values: model ids, backend address, call timer, versions; 0.75rem in badges and chips."
+      },
+      "machine-line": {
+        "displayName": "Machine line",
+        "purpose": "The per-turn timing line, uppercase via CSS, like a passport machine line."
+      }
+    },
+    "shadows": [
+      {
+        "name": "hairline-lift",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Outline buttons, inputs, the correction card, the current section-index entry."
+      },
+      {
+        "name": "soft-card",
+        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+        "purpose": "Cards, message bubbles, the segmented control highlight."
+      },
+      {
+        "name": "composer-float",
+        "value": "0 1px 2px rgb(0 0 0 / 0.05), 0 12px 28px -14px rgb(0 0 0 / 0.25)",
+        "purpose": "The composer only: the one surface that floats over the conversation."
+      },
+      {
+        "name": "seal-drop",
+        "value": "0 10px 28px -10px color-mix(in oklch, var(--primary) 70%, transparent)",
+        "purpose": "The call orb's centre seal."
+      },
+      {
+        "name": "orb-halo",
+        "value": "inset 0 0 0 1.5px color-mix(in oklch, var(--primary) 50%, transparent), 0 0 0 12px color-mix(in oklch, var(--primary) 8%, transparent)",
+        "purpose": "The call orb's ring and its halo, which grows with the voice."
+      },
+      {
+        "name": "end-call",
+        "value": "0 10px 15px -3px color-mix(in oklab, var(--destructive-solid) 30%, transparent), 0 4px 6px -4px color-mix(in oklab, var(--destructive-solid) 30%, transparent)",
+        "purpose": "The End call button."
+      },
+      {
+        "name": "selected-ring",
+        "value": "0 0 0 1px color-mix(in oklab, var(--primary) 60%, transparent)",
+        "purpose": "A chosen provider tile, together with a primary border."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent)",
+        "purpose": "Keyboard focus off the cover; on the cover a 2px foil ring at 70% instead."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Page and Home entrances."
+      },
+      {
+        "name": "page-enter",
+        "value": "opacity 0 to 1, translateY 12px to 0, 350ms ease-out-expo",
+        "purpose": "Every route change (keyed on the path)."
+      },
+      {
+        "name": "home-stagger",
+        "value": "70ms stagger; each item opacity 0 to 1, translateY 16px to 0, 400ms ease-out-expo",
+        "purpose": "Home sections rising in order."
+      },
+      {
+        "name": "highlight-spring",
+        "value": "spring(stiffness 500, damping 40)",
+        "purpose": "The shared highlight sliding between nav rows and segmented options."
+      },
+      {
+        "name": "stamp-press",
+        "value": "scale 1.15 to 1, opacity 0 to 1, 120ms ease-out",
+        "purpose": "A stamp pressing in once, when it first appears."
+      },
+      {
+        "name": "message-appear",
+        "value": "opacity 0 to 1, translateY 8px to 0 (Motion default timing)",
+        "purpose": "Each learner message and tutor reply; the correction card drops in from -4px."
+      },
+      {
+        "name": "orb-swirl",
+        "value": "rotate 1turn linear infinite: 14s live, 2.5s thinking, 6s speaking",
+        "purpose": "The orb's rosette turning."
+      },
+      {
+        "name": "orb-breathe",
+        "value": "scale 1 to 1.04, 5s ease-in-out infinite",
+        "purpose": "The orb at rest."
+      },
+      {
+        "name": "orb-level",
+        "value": "transform 90ms linear; scale(0.9 + level * 0.22)",
+        "purpose": "The orb following whoever is talking, level written to --orb-level every frame."
+      },
+      {
+        "name": "pulse",
+        "value": "Tailwind animate-pulse, behind motion-safe",
+        "purpose": "Streaming cursor, live and recording dots, the speaking icon."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "MotionConfig reducedMotion=\"user\"; motion-safe: utilities; orb animation none",
+        "purpose": "Reduced motion: Motion drops movement, pulses and press scales stop, the orb holds still."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "conversation-fold",
+        "value": "46rem (container query on the conversation list)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action on a screen: Call, Send, Start a conversation. Oxblood in light, foil gold in dark.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/></svg> Start a conversation</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 24px; border: 1px solid transparent; border-radius: 8px; background: var(--primary, oklch(0.326 0.095 7.9)); color: var(--primary-foreground, oklch(0.956 0.018 73.1)); font: 500 0.875rem/1.43 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; white-space: nowrap; cursor: pointer; transition: background-color 150ms, box-shadow 150ms; } .ds-btn-primary svg { width: 16px; height: 16px; flex-shrink: 0; } .ds-btn-primary:hover { background: color-mix(in oklab, var(--primary, oklch(0.326 0.095 7.9)) 90%, transparent); } .ds-btn-primary:focus-visible { border-color: var(--ring, oklch(0.436 0.16 264.8)); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, oklch(0.436 0.16 264.8)) 50%, transparent); } .ds-btn-primary:disabled { opacity: 0.5; pointer-events: none; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "The second action beside a primary one, starter prompts, Retry and Reconnect. Hover takes the rose tint.",
+      "html": "<button class=\"ds-btn-outline\" type=\"button\">Choose a language model <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 24px; border: 1px solid var(--border, oklch(0.857 0.015 151.7)); border-radius: 8px; background: var(--background, oklch(0.944 0.01 140.5)); color: var(--foreground, oklch(0.238 0.025 274.3)); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font: 500 0.875rem/1.43 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; white-space: nowrap; cursor: pointer; transition: background-color 150ms, color 150ms, box-shadow 150ms; } .ds-btn-outline svg { width: 16px; height: 16px; flex-shrink: 0; } .ds-btn-outline:hover { background: var(--accent, oklch(0.925 0.013 17.4)); color: var(--accent-foreground, oklch(0.326 0.095 7.9)); } .ds-btn-outline:focus-visible { border-color: var(--ring, oklch(0.436 0.16 264.8)); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, oklch(0.436 0.16 264.8)) 50%, transparent); }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Label, control and hint. Machine values (URLs, model ids) are typed in Red Hat Mono.",
+      "html": "<div class=\"ds-field\"><label class=\"ds-field-label\" for=\"ds-base-url\">Base URL</label><input class=\"ds-input ds-input-mono\" id=\"ds-base-url\" value=\"https://ollama.com\" spellcheck=\"false\" /><p class=\"ds-field-hint\">Where the provider answers. Leave it as it is unless you run your own server.</p></div>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 8px; max-width: 24rem; font-family: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; color: var(--foreground, oklch(0.238 0.025 274.3)); } .ds-field-label { font-size: 0.875rem; font-weight: 500; line-height: 1; } .ds-input { height: 36px; width: 100%; min-width: 0; padding: 4px 12px; border: 1px solid var(--input, oklch(0.795 0.02 152.7)); border-radius: 8px; background: transparent; color: inherit; font: 400 0.875rem/1.43 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); caret-color: var(--primary, oklch(0.326 0.095 7.9)); transition: color 150ms, box-shadow 150ms, border-color 150ms; } .ds-input-mono { font-family: 'Red Hat Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace; } .ds-input::selection { background: var(--primary, oklch(0.326 0.095 7.9)); color: var(--primary-foreground, oklch(0.956 0.018 73.1)); } .ds-input:hover { border-color: color-mix(in oklab, var(--input, oklch(0.795 0.02 152.7)) 70%, var(--foreground, oklch(0.238 0.025 274.3))); } .ds-input:focus-visible { border-color: var(--ring, oklch(0.436 0.16 264.8)); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, oklch(0.436 0.16 264.8)) 50%, transparent); } .ds-input[aria-invalid=\"true\"] { border-color: var(--destructive, oklch(0.501 0.178 28.7)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive, oklch(0.501 0.178 28.7)) 20%, transparent); } .ds-field-hint { margin: 0; font-size: 0.75rem; line-height: 1.33; color: var(--muted-foreground, oklch(0.444 0.018 164)); }"
+    },
+    {
+      "name": "Cover Sidebar",
+      "kind": "nav",
+      "refersTo": "sidebar",
+      "description": "The passport cover: foil wordmark, nav rows with a raised active row, API status and theme toggle at the foot.",
+      "html": "<aside class=\"ds-cover\"><span class=\"ds-cover-brand\"><span class=\"ds-cover-ring\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2 10v3\"/><path d=\"M6 6v11\"/><path d=\"M10 3v18\"/><path d=\"M14 8v7\"/><path d=\"M18 5v13\"/><path d=\"M22 10v3\"/></svg></span><span class=\"ds-cover-word\">voice-tutor</span></span><nav aria-label=\"Main\" class=\"ds-cover-nav\"><a href=\"#\" class=\"ds-cover-link\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg><span>Home</span></a><a href=\"#\" class=\"ds-cover-link\" aria-current=\"page\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/></svg><span>Practice</span></a><a href=\"#\" class=\"ds-cover-link\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 17H5\"/><path d=\"M19 7h-9\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/></svg><span>Settings</span></a></nav><div class=\"ds-cover-foot\"><span class=\"ds-cover-status\"><span class=\"ds-cover-dot\"></span>API online · v0.1.0</span><button type=\"button\" class=\"ds-cover-toggle\" aria-label=\"Switch to dark theme\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/></svg></button></div></aside>",
+      "css": ".ds-cover { display: flex; flex-direction: column; gap: 40px; width: 16rem; min-height: 26rem; padding: 24px 16px; box-sizing: border-box; background: var(--sidebar, oklch(0.326 0.095 7.9)); color: var(--sidebar-foreground, oklch(0.891 0.031 69)); border-right: 1px solid var(--sidebar-border, oklch(0.406 0.095 8.4)); font-family: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; } .ds-cover-brand { display: inline-flex; align-items: center; gap: 10px; padding: 0 8px; color: var(--foil, oklch(0.731 0.105 83.1)); } .ds-cover-ring { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9999px; border: 1.5px solid color-mix(in oklab, var(--foil, oklch(0.731 0.105 83.1)) 70%, transparent); } .ds-cover-word { font-size: 1.125rem; font-weight: 700; letter-spacing: -0.025em; } .ds-cover-nav { display: flex; flex-direction: column; gap: 4px; } .ds-cover-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; color: inherit; text-decoration: none; font-size: 0.9375rem; font-weight: 500; outline: none; transition: color 150ms, background-color 150ms; } .ds-cover-link:hover { color: var(--sidebar-accent-foreground, oklch(0.929 0.048 85.8)); } .ds-cover-link[aria-current=\"page\"] { background: var(--sidebar-accent, oklch(0.391 0.1 7)); color: var(--sidebar-accent-foreground, oklch(0.929 0.048 85.8)); } .ds-cover-link:focus-visible, .ds-cover-toggle:focus-visible { box-shadow: 0 0 0 2px color-mix(in oklab, var(--foil, oklch(0.731 0.105 83.1)) 70%, transparent); } .ds-cover-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; } .ds-cover-status { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 9999px; border: 1px solid var(--sidebar-border, oklch(0.406 0.095 8.4)); font: 400 11px/1.5 'Red Hat Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace; letter-spacing: -0.025em; } .ds-cover-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--success, oklch(0.496 0.099 161.7)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--success, oklch(0.496 0.099 161.7)) 20%, transparent); } .ds-cover-toggle { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; outline: none; } .ds-cover-toggle:hover { background: var(--sidebar-accent, oklch(0.391 0.1 7)); color: var(--sidebar-accent-foreground, oklch(0.929 0.048 85.8)); }"
+    },
+    {
+      "name": "Settings Section Index",
+      "kind": "nav",
+      "refersTo": "section-index-current",
+      "description": "One ink square per section, like a passport's coloured section tabs; the section being read is marked.",
+      "html": "<nav aria-label=\"Settings sections\" class=\"ds-index\"><ul class=\"ds-index-list\"><li><button type=\"button\" class=\"ds-index-entry\" aria-current=\"true\"><span class=\"ds-index-ink\" style=\"background: var(--ink-blue, oklch(0.436 0.16 264.8))\"></span>Language model</button></li><li><button type=\"button\" class=\"ds-index-entry\"><span class=\"ds-index-ink\" style=\"background: var(--ink-green, oklch(0.496 0.099 161.7))\"></span>Voice</button></li><li><button type=\"button\" class=\"ds-index-entry\"><span class=\"ds-index-ink\" style=\"background: var(--ink-violet, oklch(0.452 0.15 292.7))\"></span>Learning</button></li><li><button type=\"button\" class=\"ds-index-entry\"><span class=\"ds-index-ink\" style=\"background: var(--ink-ochre, oklch(0.489 0.093 82.3))\"></span>Appearance</button></li><li><button type=\"button\" class=\"ds-index-entry\"><span class=\"ds-index-ink\" style=\"background: var(--ink-black, oklch(0.238 0.025 274.3))\"></span>Backend</button></li></ul></nav>",
+      "css": ".ds-index { width: 12rem; font-family: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; } .ds-index-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; } .ds-index-entry { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--muted-foreground, oklch(0.444 0.018 164)); font: 500 0.875rem/1.43 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; white-space: nowrap; text-align: left; cursor: pointer; outline: none; transition: color 150ms, background-color 150ms; } .ds-index-entry:hover { color: var(--foreground, oklch(0.238 0.025 274.3)); } .ds-index-entry[aria-current=\"true\"] { background: var(--card, oklch(0.983 0.004 134.8)); color: var(--foreground, oklch(0.238 0.025 274.3)); border-color: var(--border, oklch(0.857 0.015 151.7)); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); } .ds-index-entry:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, oklch(0.436 0.16 264.8)) 50%, transparent); } .ds-index-ink { width: 10px; height: 10px; flex-shrink: 0; border-radius: 3px; }"
+    },
+    {
+      "name": "Entry Stamps",
+      "kind": "custom",
+      "refersTo": "stamp-good",
+      "description": "The signature move, in its four places: Looks good (green), the corrections count (violet), the level (round blue), Home step seals (green done, dashed ochre open).",
+      "html": "<div class=\"ds-stamps\"><span class=\"ds-stamp ds-stamp-green\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/></svg> Looks good</span><span class=\"ds-stamp ds-stamp-violet\">2 corrections</span><span class=\"ds-stamp ds-stamp-round ds-stamp-blue ds-stamp-level\"><span class=\"ds-sr\">Level B1</span><span aria-hidden=\"true\" class=\"ds-stamp-cap\">Level</span><span aria-hidden=\"true\" class=\"ds-stamp-code\">B1</span></span><span class=\"ds-stamp ds-stamp-round ds-stamp-green ds-stamp-seal\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" aria-label=\"Done\" role=\"img\"><path d=\"M20 6 9 17l-5-5\"/></svg></span><span class=\"ds-stamp ds-stamp-round ds-stamp-ochre ds-stamp-seal ds-stamp-pending\">2</span></div>",
+      "css": ".ds-stamps { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 12px; } .ds-stamp { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex-shrink: 0; border: 1.5px solid currentColor; outline: 1px solid currentColor; outline-offset: 2px; font: 700 0.6875rem/1 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; mix-blend-mode: multiply; user-select: none; animation: ds-stamp-press 120ms ease-out both; padding: 4px 8px; border-radius: 8px; transform: rotate(-2deg); } .ds-stamp svg { width: 14px; height: 14px; } .ds-stamp-round { flex-direction: column; aspect-ratio: 1; padding: 8px; border-radius: 9999px; text-align: center; transform: rotate(-6deg); } .ds-stamp-level { width: 56px; height: 56px; gap: 2px; box-sizing: border-box; } .ds-stamp-cap { font-size: 0.5rem; letter-spacing: 0.22em; } .ds-stamp-code { font-size: 1.125rem; line-height: 1; letter-spacing: 0; } .ds-stamp-seal { width: 36px; height: 36px; padding: 0; box-sizing: border-box; font-size: 0.75rem; letter-spacing: 0; } .ds-stamp-pending { border-style: dashed; outline-style: dashed; } .ds-stamp-green { color: var(--ink-green, oklch(0.496 0.099 161.7)); } .ds-stamp-violet { color: var(--ink-violet, oklch(0.452 0.15 292.7)); } .ds-stamp-blue { color: var(--ink-blue, oklch(0.436 0.16 264.8)); } .ds-stamp-ochre { color: var(--ink-ochre, oklch(0.489 0.093 82.3)); } .ds-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } @keyframes ds-stamp-press { from { opacity: 0; scale: 1.15; } to { opacity: 1; scale: 1; } } :host-context(.dark) .ds-stamp { mix-blend-mode: normal; } @media (prefers-reduced-motion: reduce) { .ds-stamp { animation: none; } }"
+    },
+    {
+      "name": "Conversation Turn",
+      "kind": "custom",
+      "refersTo": "bubble-learner",
+      "description": "One exchange: the learner's oxblood bubble on the right page, the tutor's paper reply on the left with its machine line and timing bar; the dashed fold opens at 46rem.",
+      "html": "<ol class=\"ds-convo\" aria-label=\"Conversation\"><li class=\"ds-turn\"><div class=\"ds-turn-learner\"><div class=\"ds-bubble-learner\">It was The Conjuring. I was very scared but it was fun.</div><span class=\"ds-turn-stamp\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/></svg> Looks good</span></div><div class=\"ds-turn-tutor\"><div class=\"ds-bubble-tutor\">The Conjuring is a classic! What was the scariest moment<span class=\"ds-cursor\" aria-hidden=\"true\"></span></div><div class=\"ds-machine-line\"><span>heard 0.6 s ·</span> <span>first word 0.9 s ·</span> <span>first sound 1.3 s ·</span> <span>reply 3.8 s</span></div><div class=\"ds-timing-bar\" aria-hidden=\"true\"><span class=\"ds-tb-heard\" style=\"width: 16%\"></span><span class=\"ds-tb-reply\" style=\"left: 16%\"></span><span class=\"ds-tb-tick ds-tb-word\" style=\"left: 34%\"></span><span class=\"ds-tb-tick ds-tb-sound\" style=\"left: 43%\"></span></div></div></li></ol>",
+      "css": ".ds-convo { container: conversation / inline-size; list-style: none; margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 24px; font: 400 1rem/1.5 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; color: var(--foreground, oklch(0.238 0.025 274.3)); } .ds-turn { position: relative; display: flex; flex-direction: column; gap: 12px; } .ds-turn-learner { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; align-self: flex-end; max-width: 80%; min-width: 0; } .ds-turn-tutor { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; align-self: flex-start; max-width: 80%; min-width: 0; } .ds-bubble-learner { padding: 10px 16px; border-radius: 16px 16px 8px 16px; background: var(--bubble, oklch(0.326 0.095 7.9)); color: var(--bubble-foreground, oklch(0.956 0.018 73.1)); box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); overflow-wrap: anywhere; } .ds-bubble-tutor { padding: 10px 16px; border: 1px solid var(--border, oklch(0.857 0.015 151.7)); border-radius: 16px 16px 16px 8px; background: var(--card, oklch(0.983 0.004 134.8)); box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); overflow-wrap: anywhere; } .ds-cursor { display: inline-block; width: 6px; height: 16px; margin-left: 2px; border-radius: 6px; transform: translateY(2px); background: var(--primary, oklch(0.326 0.095 7.9)); animation: ds-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; } .ds-turn-stamp { display: inline-flex; align-items: center; gap: 4px; margin: 4px 4px 0 0; padding: 4px 8px; border: 1.5px solid currentColor; outline: 1px solid currentColor; outline-offset: 2px; border-radius: 8px; transform: rotate(-2deg); color: var(--ink-green, oklch(0.496 0.099 161.7)); font: 700 0.6875rem/1 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; mix-blend-mode: multiply; } .ds-turn-stamp svg { width: 14px; height: 14px; } :host-context(.dark) .ds-turn-stamp { mix-blend-mode: normal; } .ds-machine-line { display: flex; flex-wrap: wrap; column-gap: 6px; padding: 0 4px; color: var(--muted-foreground, oklch(0.444 0.018 164)); font: 400 0.6875rem/1.5 'Red Hat Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace; letter-spacing: 0.03em; text-transform: uppercase; } .ds-machine-line span { white-space: nowrap; } .ds-timing-bar { position: relative; width: 160px; height: 3px; margin: 0 4px; border-radius: 9999px; background: var(--fold, oklch(0.781 0.021 154.8)); } .ds-tb-heard, .ds-tb-reply { position: absolute; top: 0; bottom: 0; border-radius: 9999px; } .ds-tb-heard { left: 0; background: var(--ink-blue, oklch(0.436 0.16 264.8)); } .ds-tb-reply { right: 0; background: color-mix(in oklab, var(--ink-ochre, oklch(0.489 0.093 82.3)) 40%, transparent); } .ds-tb-tick { position: absolute; top: -4px; bottom: -4px; width: 1px; } .ds-tb-word { background: var(--ink-green, oklch(0.496 0.099 161.7)); } .ds-tb-sound { background: var(--ink-violet, oklch(0.452 0.15 292.7)); } @container conversation (min-width: 46rem) { .ds-turn { display: grid; grid-template-columns: 1fr 1fr; align-items: start; column-gap: 56px; } .ds-turn::before { content: \"\"; position: absolute; top: -12px; bottom: -12px; left: 50%; border-left: 1px dashed var(--fold, oklch(0.781 0.021 154.8)); } .ds-turn-learner { grid-column: 2; grid-row: 1; max-width: none; align-self: start; } .ds-turn-tutor { grid-column: 1; grid-row: 1; max-width: none; padding-top: 32px; } } @keyframes ds-pulse { 50% { opacity: 0.5; } } @media (prefers-reduced-motion: reduce) { .ds-cursor { animation: none; } }"
+    },
+    {
+      "name": "Correction Card",
+      "kind": "card",
+      "refersTo": "correction-card",
+      "description": "Under the learner's message: the word diff, one explanation per mistake, and the violet corrections stamp hanging off the corner.",
+      "html": "<div class=\"ds-correction\" aria-label=\"Correction\"><p class=\"ds-diff\">Yesterday I <span class=\"ds-del\"><span class=\"ds-correction-sr\">remove: </span>go</span> <span class=\"ds-add\"><span class=\"ds-correction-sr\">add: </span>went</span> to the cinema with my friends and we <span class=\"ds-del\"><span class=\"ds-correction-sr\">remove: </span>watch</span> <span class=\"ds-add\"><span class=\"ds-correction-sr\">add: </span>watched</span> a horror movie.</p><ul class=\"ds-items\"><li><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/></svg><span><strong>go → went</strong> Usa el pasado simple para acciones terminadas.</span></li><li><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/></svg><span><strong>watch → watched</strong> También en pasado: la película ya terminó.</span></li></ul><span class=\"ds-correction-stamp\">2 corrections</span></div>",
+      "css": ".ds-correction { position: relative; max-width: 30rem; padding: 12px 12px 24px; border: 1px solid var(--border, oklch(0.857 0.015 151.7)); border-radius: 16px; background: var(--card, oklch(0.983 0.004 134.8)); color: var(--foreground, oklch(0.238 0.025 274.3)); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font: 400 0.875rem/1.625 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; } .ds-diff { margin: 0; } .ds-del { color: var(--destructive, oklch(0.501 0.178 28.7)); text-decoration: line-through 2px color-mix(in oklab, var(--destructive, oklch(0.501 0.178 28.7)) 70%, transparent); } .ds-add { color: var(--success, oklch(0.496 0.099 161.7)); font-weight: 600; } .ds-items { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--border, oklch(0.857 0.015 151.7)); display: flex; flex-direction: column; gap: 6px; } .ds-items li { display: flex; gap: 8px; font-size: 0.75rem; line-height: 1.625; color: var(--muted-foreground, oklch(0.444 0.018 164)); } .ds-items svg { flex-shrink: 0; margin-top: 2px; color: var(--warning, oklch(0.508 0.108 73.3)); } .ds-items strong { color: var(--foreground, oklch(0.238 0.025 274.3)); font-weight: 500; } .ds-correction-stamp { position: absolute; right: 12px; bottom: -12px; padding: 4px 8px; border: 1.5px solid currentColor; outline: 1px solid currentColor; outline-offset: 2px; border-radius: 8px; transform: rotate(-2deg); color: var(--ink-violet, oklch(0.452 0.15 292.7)); mix-blend-mode: multiply; font: 700 0.6875rem/1 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; } :host-context(.dark) .ds-correction-stamp { mix-blend-mode: normal; } .ds-correction-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "The one floating surface: a growing textarea, the mic (secondary) and Send (primary); focus anywhere inside rings the whole card.",
+      "html": "<form class=\"ds-composer\" onsubmit=\"return false\"><textarea class=\"ds-composer-text\" rows=\"1\" aria-label=\"Message\" placeholder=\"Write in English, or press the mic and speak\"></textarea><button type=\"button\" class=\"ds-composer-mic\" aria-label=\"Speak\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19v3\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/></svg></button><button type=\"submit\" class=\"ds-composer-send\" aria-label=\"Send\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/></svg></button></form>",
+      "css": ".ds-composer { display: flex; align-items: flex-end; gap: 8px; max-width: 40rem; padding: 8px; border: 1px solid var(--border, oklch(0.857 0.015 151.7)); border-radius: 16px; background: var(--card, oklch(0.983 0.004 134.8)); color: var(--foreground, oklch(0.238 0.025 274.3)); box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 28px -14px rgb(0 0 0 / 0.25); transition: box-shadow 150ms, border-color 150ms; font-family: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; } .ds-composer:focus-within { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, oklch(0.436 0.16 264.8)) 40%, transparent), 0 12px 28px -14px rgb(0 0 0 / 0.25); } .ds-composer-text { flex: 1; min-height: 36px; max-height: 10rem; padding: 6px 8px; border: 0; background: transparent; color: inherit; font: 400 0.875rem/1.43 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; resize: none; outline: none; field-sizing: content; caret-color: var(--primary, oklch(0.326 0.095 7.9)); } .ds-composer-text::placeholder { color: var(--muted-foreground, oklch(0.444 0.018 164)); } .ds-composer-mic, .ds-composer-send { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border: 1px solid transparent; border-radius: 8px; cursor: pointer; outline: none; transition: background-color 150ms; } .ds-composer-mic { background: var(--secondary, oklch(0.911 0.013 149.2)); color: var(--secondary-foreground, oklch(0.294 0.022 166.7)); } .ds-composer-mic:hover { background: color-mix(in oklab, var(--secondary, oklch(0.911 0.013 149.2)) 80%, transparent); } .ds-composer-send { background: var(--primary, oklch(0.326 0.095 7.9)); color: var(--primary-foreground, oklch(0.956 0.018 73.1)); } .ds-composer-send:hover { background: color-mix(in oklab, var(--primary, oklch(0.326 0.095 7.9)) 90%, transparent); } .ds-composer-mic:focus-visible, .ds-composer-send:focus-visible { border-color: var(--ring, oklch(0.436 0.16 264.8)); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, oklch(0.436 0.16 264.8)) 50%, transparent); } .ds-composer svg { width: 16px; height: 16px; }"
+    },
+    {
+      "name": "Status Strip",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Home's three statuses in one card divided by hairlines, each cell titled with a tracked uppercase data label.",
+      "html": "<section class=\"ds-strip\" aria-label=\"Status\"><div class=\"ds-strip-cell\"><div class=\"ds-strip-head\"><span class=\"ds-strip-label\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\"/><rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\"/><line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\"/><line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\"/></svg>Backend</span><span class=\"ds-badge-ok\">Online</span></div><p class=\"ds-strip-text\">Version 0.1.0 at <code>http://localhost:8080</code></p></div><div class=\"ds-strip-cell\"><div class=\"ds-strip-head\"><span class=\"ds-strip-label\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/></svg>Language model</span><span class=\"ds-badge-soft\">Saved in the app</span></div><p class=\"ds-strip-text\"><span class=\"ds-strip-strong\">Ollama Cloud</span> · <code>gemma4:cloud</code></p></div><div class=\"ds-strip-cell\"><div class=\"ds-strip-head\"><span class=\"ds-strip-label\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19v3\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/></svg>Voice</span><span class=\"ds-badge-ok\">Ready</span></div><p class=\"ds-strip-text\">Press the mic in Practice and speak: your tutor answers out loud.</p></div></section>",
+      "css": ".ds-strip { display: flex; flex-direction: column; border: 1px solid var(--border, oklch(0.857 0.015 151.7)); border-radius: 16px; background: var(--card, oklch(0.983 0.004 134.8)); box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1); font-family: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif; } .ds-strip-cell { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 20px; } .ds-strip-cell + .ds-strip-cell { border-top: 1px solid var(--border, oklch(0.857 0.015 151.7)); } .ds-strip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; } .ds-strip-label { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground, oklch(0.444 0.018 164)); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; } .ds-strip-label svg { width: 16px; height: 16px; color: var(--primary, oklch(0.326 0.095 7.9)); } .ds-strip-text { margin: 0; color: var(--muted-foreground, oklch(0.444 0.018 164)); font-size: 0.875rem; line-height: 1.43; } .ds-strip-text code { font: 400 0.75rem 'Red Hat Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace; } .ds-strip-strong { color: var(--foreground, oklch(0.238 0.025 274.3)); font-weight: 500; } .ds-badge-ok, .ds-badge-soft { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; white-space: nowrap; } .ds-badge-ok { background: color-mix(in oklab, var(--success, oklch(0.496 0.099 161.7)) 15%, transparent); color: var(--success, oklch(0.496 0.099 161.7)); } .ds-badge-soft { background: var(--secondary, oklch(0.911 0.013 149.2)); color: var(--secondary-foreground, oklch(0.294 0.022 166.7)); } @media (min-width: 1280px) { .ds-strip { display: grid; grid-template-columns: repeat(3, 1fr); } .ds-strip-cell + .ds-strip-cell { border-top: 0; border-left: 1px solid var(--border, oklch(0.857 0.015 151.7)); } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Pasaporte",
+    "overview": "voice-tutor is set as a machine-readable passport and the entry stamps it gathers as you go. The shell is the passport's oxblood cover, with the lower-case `voice-tutor` wordmark pressed in foil gold. The page is a cool security-print sage with a faint iris shift towards rose, written on in blue-black ink. When the learner's English gets a verdict, the verdict is stamped: a green \"Looks good\", a violet count of corrections, a round blue level stamp. In dark mode the passport is closed: the cover becomes the ground and foil gold takes the primary.\n\nThe world lends type, palette, density and one signature move, and nothing more. Layout, navigation and controls stay standard web controls; there are no invented document numbers, date lines or passport fields. Each page opens with one poster-scale title in a heavy grotesk, then calm, hairline-ruled working surfaces at an operator's density. Machine values (model names, latencies, timers, addresses, versions) are set in a monospace and read like a passport's machine line. Security-print guilloché appears in three places only, so it stays a mark of the document rather than wallpaper.\n\nTwo looks are rejected outright: the generic AI-chat look this world replaced (violet-to-cyan gradients, glow blobs, gradient text, glassmorphism, Space Grotesk) and cream paper with a serif. Corrections never read as a red pen: red marks only the struck-out words and real errors, and the verdict is a stamp.",
+    "keyCharacteristics": [
+      "Oxblood cover shell with a foil-gold wordmark; a cool sage page under a static iris tint; never cream.",
+      "Six stamp inks, each with one meaning on a stamp: green good, blue level, violet corrections, red errors, ochre pending, black neutral.",
+      "Entry stamps as the one signature move, in four places only.",
+      "Schibsted Grotesk for words, poster-scale and tightly tracked for page titles; Red Hat Mono for every machine value.",
+      "Paper-flat surfaces: tone steps and 1px hairlines first, soft neutral shadows second.",
+      "The conversation mirrors across a dashed centre fold once the conversation itself is 46rem wide.",
+      "OKLCH tokens, WCAG AA in both themes, reduced motion honoured."
+    ],
+    "rules": [
+      {
+        "name": "The One Ink, One Meaning Rule",
+        "body": "On a stamp the ink is the meaning: green good, blue level, violet corrections, red errors, ochre pending, black neutral. Outside stamps, inks only tell things apart (the timing bar's segments and ticks, the Settings section marks) and never carry a verdict.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never-Cream Rule",
+        "body": "The page is cool security sage with a rose-hinted iris, written in blue-black. No warm cream ground and no glow blobs; the iris is a static tint.",
+        "section": "colors"
+      },
+      {
+        "name": "The Closed-Passport Rule",
+        "body": "Dark mode is the closed cover, not an inverted page: cover black is the ground, foil gold is the primary, and oxblood survives in the learner's bubble and the cover's own tones.",
+        "section": "colors"
+      },
+      {
+        "name": "The AA Both Ways Rule",
+        "body": "Every colour is an OKLCH token defined for both `:root` and `.dark`, and every text pair clears 4.5:1 in both themes. A new colour earns its place by passing in both.",
+        "section": "colors"
+      },
+      {
+        "name": "The Machine Line Rule",
+        "body": "Every value a machine produced (model ids, latencies, timers, addresses, versions, the API status) is set in Red Hat Mono. Words people read stay in Schibsted Grotesk.",
+        "section": "typography"
+      },
+      {
+        "name": "The CSS Capitals Rule",
+        "body": "Capitals on labels, stamps and the machine line come from CSS `text-transform`; the DOM keeps the sentence-case text, so visible copy and accessible names never change for style.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Poster Rule",
+        "body": "Each page carries exactly one 800-weight poster title; everything under it steps down to 1.25rem titles.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fold Rule",
+        "body": "The centre fold opens by the conversation's own width (a 46rem container query), never by a viewport breakpoint, so the sidebar is accounted for and tablets keep one readable column.",
+        "section": "layout"
+      },
+      {
+        "name": "The Cover Chrome Rule",
+        "body": "All shell chrome (sidebar, phone top bar, tab bar) is the cover and uses the sidebar tokens; page content never sits on the cover.",
+        "section": "layout"
+      },
+      {
+        "name": "The Hairline-First Rule",
+        "body": "Separate with a tone step and a 1px `border` hairline before reaching for a shadow; shadows stay at hairline-lift and soft-card strength. Only the composer floats.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No-Glow Rule",
+        "body": "No blurred colour fields or glow blobs behind content. The only colour that spreads is the orb's fixed halo, which scales with the orb as the voice drives it.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Tilt Is for Stamps Rule",
+        "body": "Only stamps rotate (-2° rectangular, -6° round); every other element sits square.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do stamp only four things: the learner's level (Practice header and call), \"Looks good\", the corrections count, and the Home getting-started steps.",
+      "Do keep one ink per meaning on every stamp: green good, blue level, violet corrections, red errors, ochre pending, black neutral.",
+      "Do show pending in form as well as ink: a dashed rule on the stamp.",
+      "Do set every machine value (model ids, latencies, timers, the backend address, versions) in Red Hat Mono, and keep words in Schibsted Grotesk.",
+      "Do get capitals from CSS `text-transform` and leave the DOM text, roles, accessible names and titles exactly as they are; visible copy never changes for style.",
+      "Do open the centre fold by the conversation's own width (46rem container query), not by a viewport breakpoint.",
+      "Do define every colour as an OKLCH token in `src/styles.css` for both `:root` and `.dark`, and check every text pair at WCAG AA (4.5:1) in both themes.",
+      "Do honour reduced motion: Motion's `reducedMotion=\"user\"`, `motion-safe:` on pulses and press scales, the orb's turning and breathing off, instant scroll in the section index.",
+      "Do restyle through the shared tokens and component variants (Button, Badge, Card, Input, Alert, Skeleton, SegmentedControl) rather than one-off colours.",
+      "Do keep all shell chrome on the cover tokens: sidebar, phone top bar and tab bar."
+    ],
+    "donts": [
+      "Don't place guilloché anywhere but behind the Home hero, the Practice empty state and the call, where it is also the orb.",
+      "Don't raise the guilloché ink above its 17% alpha; it can sit behind the empty state's text and the call only because it is that faint.",
+      "Don't turn the world into a costume: no extra stamps, date or time lines, document numbers or fake passport fields.",
+      "Don't bring back the old AI-chat look: violet-to-cyan gradients, glow blobs behind pages, gradient text, glassmorphism, Space Grotesk. Violet exists only as the corrections ink.",
+      "Don't use cream paper or a serif; the page is cool security sage.",
+      "Don't let corrections read as a red pen: red is for the struck-out words and real errors, the card stays paper and the verdict is a violet or green stamp.",
+      "Don't rotate anything except stamps.",
+      "Don't animate the page ground; the iris shift is a static, fixed tint."
+    ]
+  }
+}
