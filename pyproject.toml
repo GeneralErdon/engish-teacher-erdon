@@ -19,6 +19,7 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.1",
+    "testcontainers>=4.15.0",
 ]
 
 # ---------------------------------------------------------------- ruff
@@ -77,7 +78,12 @@ warn_required_dynamic_aliases = true
 [tool.pytest]
 minversion = "9.0"
 testpaths = ["packages/contracts/tests", "services/api/tests", "services/pron/tests"]
-addopts = ["-ra", "--import-mode=importlib"]
+# Tests that need Docker run only on request: `just test-containers` and `just test-ollama`.
+addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama"]
+markers = [
+    "containers: needs Docker; starts containers with testcontainers (`just test-containers`)",
+    "ollama: needs Docker and downloads a small Ollama model (`just test-ollama`)",
+]
 filterwarnings = ["error"]
 strict = true
 asyncio_mode = "auto"
