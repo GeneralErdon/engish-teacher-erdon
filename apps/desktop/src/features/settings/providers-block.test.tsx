@@ -438,6 +438,45 @@ describe('Providers: audit', () => {
   })
 })
 
+describe('Providers: as the api stores them', () => {
+  it('lists the URL the api stored, and an edit that leaves it keeps the key', async () => {
+    const { user, api } = await openLanguageModel()
+
+    await user.click(addProvider())
+    await user.click(screen.getByRole('radio', { name: /^OpenAI-compatible/ }))
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'LM Studio')
+    await user.type(field('Base URL'), 'HTTP://LocalHost:1234/v1/')
+    await user.type(field(/^API key/), TEST_KEY)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    // The api normalizes the URL (scheme and host in lower case, no trailing slash).
+    const providers = providersBlock()
+    expect(await providers.findByText('http://localhost:1234/v1')).toBeInTheDocument()
+    expect(providers.queryByText(/LocalHost/)).not.toBeInTheDocument()
+    expect(providers.getByText(/…3456/)).toBeInTheDocument()
+
+    // The edit form starts from that URL, so an edit that leaves it keeps the key.
+    await user.click(providers.getByRole('button', { name: 'Edit LM Studio' }))
+    expect(field('Base URL')).toHaveValue('http://localhost:1234/v1')
+    expect(
+      screen.getByText('Saved key ending in …3456. Leave empty to keep it.'),
+    ).toBeInTheDocument()
+    await user.clear(field('Name'))
+    await user.type(field('Name'), 'LM Studio at home')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(
+      await providers.findByRole('button', { name: 'Edit LM Studio at home' }),
+    ).toBeInTheDocument()
+    expect(providers.getByText(/…3456/)).toBeInTheDocument()
+    const id = String(api.settings.providers.at(-1)?.id)
+    expect(api.sent.get(`PUT /v1/llm/providers/${id}`)).toEqual([
+      { name: 'LM Studio at home', base_url: 'http://localhost:1234/v1', api_key: null },
+    ])
+  })
+})
+
 describe('Providers: API keys', () => {
   it('never stay on screen, and only create, update and check requests carry one', async () => {
     const api = fakeApi()

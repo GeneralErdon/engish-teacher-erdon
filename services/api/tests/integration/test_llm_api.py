@@ -5,7 +5,10 @@ import asyncio
 import itertools
 import json
 import logging
-from collections.abc import AsyncIterator
+import socket
+from collections.abc import AsyncIterator, Iterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from unittest.mock import create_autospec
 
@@ -13,10 +16,13 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, TypeAdapter
+from sqlalchemy import MetaData, select, text
+from v0003_db import build_v0003_database
 
 from vt_api.adapters.chat_factory import SdkChatModelFactory
-from vt_api.adapters.sql.database import Database
-from vt_api.adapters.sql.llm_config import SqlLlmConfigRepository
+from vt_api.adapters.secret_key import MasterKey, generate, load_master_key
+from vt_api.adapters.sql.database import Database, open_database
+from vt_api.adapters.sql.llm_config import SqlLlmConfigRepository, key_context
 from vt_api.config import Settings
 from vt_api.container import Container
 from vt_api.domain.llm import PROVIDERS, environment_config
@@ -1161,3 +1167,378 @@ async def test_testing_a_model_never_saved_saves_nothing(
     assert ConnectionTestResult.model_validate_json(tried.content).ok is True
     assert json.loads(providers.requests[-1].content)["model"] == "never-saved:7b"
     assert await _settings(client) == saved
+
+
+# ---------------------------------------------------------------- what the UI's fake imitates
+
+PRESET_KINDS = (
+    "Input should be 'ollama', 'ollama_cloud', 'openai', 'anthropic', 'gemini', "
+    "'openai_compatible' or 'anthropic_compatible'"
+)
+NOT_IN_A_HEADER = (
+    "Value error, An API key has no spaces or special characters inside: paste it again."
+)
+
+
+def _issue(loc: list[str | int], msg: str, kind: str) -> dict[str, object]:
+    return {"loc": loc, "msg": msg, "type": kind}
+
+
+IMITATED_REFUSALS = [
+    pytest.param(
+        "POST",
+        "/v1/llm/providers",
+        {
+            "name": "x",
+            "kind": "openai_compatible",
+            "base_url": "ftp://x",
+            "api_key": f"two {FAKE_KEY}",
+            "model": "m",
+        },
+        [
+            _issue(["body", "base_url"], "URL scheme should be 'http' or 'https'", "url_scheme"),
+            _issue(["body", "api_key"], NOT_IN_A_HEADER, "value_error"),
+            _issue(["body", "model"], "Extra inputs are not permitted", "extra_forbidden"),
+        ],
+        id="fields-in-order-then-extra-fields",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/models",
+        {"kind": "openai-ish", "base_url": "http://x.example"},
+        [_issue(["body", "kind"], PRESET_KINDS, "literal_error")],
+        id="a-preset-outside-the-catalogue",
+    ),
+    pytest.param(
+        "PUT",
+        "/v1/llm/tasks/notes",
+        {"same_as_conversation": True},
+        [
+            _issue(
+                ["path", "task"],
+                "Input should be 'conversation' or 'corrections'",
+                "literal_error",
+            )
+        ],
+        id="a-task-that-does-not-exist",
+    ),
+    pytest.param(
+        "PUT",
+        "/v1/llm/tasks/corrections",
+        {"provider_id": ENVIRONMENT_PROVIDER_ID, "model": "m", "same_as_conversation": None},
+        [_issue(["body", "same_as_conversation"], "Input should be a valid boolean", "bool_type")],
+        id="same-as-conversation-null",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/models",
+        {"kind": "openai_compatible", "base_url": "http://x.example", "provider_id": "a" * 41},
+        [
+            _issue(
+                ["body", "provider_id"],
+                "String should have at most 40 characters",
+                "string_too_long",
+            )
+        ],
+        id="a-provider-id-too-long",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/models",
+        {"kind": "openai_compatible", "base_url": "http://x.example", "provider_id": ""},
+        [
+            _issue(
+                ["body", "provider_id"],
+                "String should have at least 1 character",
+                "string_too_short",
+            )
+        ],
+        id="an-empty-provider-id",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/providers",
+        {
+            "name": "x",
+            "kind": "openai_compatible",
+            "base_url": "http://x.example",
+            "api_key": "k" * 501,
+        },
+        [
+            _issue(
+                ["body", "api_key"],
+                "Value should have at most 500 items after validation, not 501",
+                "too_long",
+            )
+        ],
+        id="a-key-over-500-characters",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/providers",
+        {
+            "name": "x",
+            "kind": "openai_compatible",
+            "base_url": "http://x.example",
+            "api_key": f"\ufeff{FAKE_KEY}",
+        },
+        [_issue(["body", "api_key"], NOT_IN_A_HEADER, "value_error")],
+        id="a-key-with-a-byte-order-mark",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/models",
+        {"kind": "openai_compatible", "base_url": ""},
+        [
+            _issue(
+                ["body", "base_url"], "Input should be a valid URL, input is empty", "url_parsing"
+            )
+        ],
+        id="an-empty-base-url",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/providers",
+        None,
+        [_issue(["body"], "Field required", "missing")],
+        id="no-body",
+    ),
+    pytest.param(
+        "POST",
+        "/v1/llm/models",
+        ["http://x.example"],
+        [
+            _issue(
+                ["body"],
+                "Input should be a valid dictionary or object to extract fields from",
+                "model_attributes_type",
+            )
+        ],
+        id="a-list-for-a-body",
+    ),
+    pytest.param(
+        "PUT",
+        "/v1/llm/tasks/corrections",
+        {"extra": 1, "same_as_conversation": None, "model": "", "provider_id": "a" * 41},
+        [
+            _issue(
+                ["body", "provider_id"],
+                "String should have at most 40 characters",
+                "string_too_long",
+            ),
+            _issue(
+                ["body", "model"], "String should have at least 1 character", "string_too_short"
+            ),
+            _issue(
+                ["body", "same_as_conversation"], "Input should be a valid boolean", "bool_type"
+            ),
+            _issue(["body", "extra"], "Extra inputs are not permitted", "extra_forbidden"),
+        ],
+        id="several-issues",
+    ),
+]
+
+
+@pytest.mark.parametrize(("method", "url", "body", "issues"), IMITATED_REFUSALS)
+async def test_the_ui_fake_imitates_these_refusals(
+    client: httpx2.AsyncClient, method: str, url: str, body: object, issues: list[object]
+) -> None:
+    """`apps/desktop/src/test/fake-api.ts` answers these bodies word for word, and its own test
+    pins them there. The UI shows these messages: when one changes here, change the fake too."""
+    response = await client.request(method, url, json=body)
+
+    assert (response.status_code, response.json()) == (422, {"detail": issues})
+    assert await _settings(client) == ENVIRONMENT_VIEW
+
+
+async def test_the_ui_fake_imitates_how_names_urls_and_keys_are_read(
+    client: httpx2.AsyncClient,
+) -> None:
+    """As `fake-api.test.ts` "stores names, URLs and keys as the api reads them"."""
+
+    async def add(name: str, base_url: str, api_key: str | None = None) -> httpx2.Response:
+        body = {"name": name, "kind": "openai_compatible", "base_url": base_url, "api_key": api_key}
+        return await client.post("/v1/llm/providers", json=body)
+
+    def last(response: httpx2.Response) -> RegisteredProviderView:
+        return _view(response).providers[-1]
+
+    # URLs as the WHATWG URL standard normalizes them (pydantic's AnyHttpUrl).
+    assert last(await add("Home", "HTTP://LocalHost:80/v1/")).base_url == "http://localhost/v1"
+    assert last(await add("Short", "http:example.com")).base_url == "http://example.com"
+    spaced = last(await add("Spaced", "  http://spaced.example/v1  "))
+    assert spaced.base_url == "http://spaced.example/v1"
+
+    # Names lose Unicode White_Space at both ends and are compared under casefold.
+    assert last(await add("\u00a0Strasse\u3000", "http://a.example")).name == "Strasse"
+    sharp_s = await add("Straße", "http://b.example")
+    assert (sharp_s.status_code, sharp_s.json()) == (
+        422,
+        {"detail": "A provider named Straße already exists."},
+    )
+
+    # Lengths count code points: 60 llamas fit, 61 do not.
+    assert (await add("🦙" * 60, "http://c.example")).status_code == 200
+    too_long = await add("🦙" * 61, "http://d.example")
+    assert too_long.json() == {
+        "detail": [
+            _issue(["body", "name"], "String should have at most 60 characters", "string_too_long")
+        ]
+    }
+
+    # A key loses what Python's str.strip() takes, U+001F and U+0085 included.
+    keyed = last(await add("Keyed", "http://e.example", f"\x1f{FAKE_KEY}\x85"))
+    assert (keyed.api_key_set, keyed.api_key_hint) == (True, "…3456")
+
+    # The old catalogue route: the path only registers now.
+    old = await client.get("/v1/llm/providers")
+    assert (old.status_code, old.json()) == (405, {"detail": "Method Not Allowed"})
+
+
+# ---------------------------------------------------------------- the production wiring
+
+ENV_SECRET = "envy" * 3 + "1357"  # VT_LLM_API_KEY's, built at run time
+
+
+@dataclass(frozen=True, slots=True)
+class ProductionApi:
+    """The api as `vt-api` starts it (`Settings` from `VT_*` alone, `build_container`, the real
+    SDK adapters), on a new encrypted database, which the test can open afterwards."""
+
+    database_url: str
+    secret_key: str = field(repr=False)
+    """`VT_SECRET_KEY`."""
+    key_file: Path
+
+    def master(self) -> MasterKey:
+        return load_master_key(environment=self.secret_key, key_file=self.key_file, keyring=None)
+
+    def start(self, monkeypatch: pytest.MonkeyPatch, variables: Mapping[str, str]) -> TestClient:
+        """Enter the result (`with`) to run the lifespan, which opens the database."""
+        defaults = {
+            "VT_DATABASE_URL": self.database_url,
+            "VT_SECRET_KEY": self.secret_key,
+            "VT_SECRET_KEY_FILE": str(self.key_file),
+            "VT_KEYRING": "false",
+        }
+        for name, value in {**defaults, **variables}.items():
+            monkeypatch.setenv(name, value)
+        return TestClient(create_app(Settings(_env_file=None)))
+
+
+@pytest.fixture
+def production(tmp_path: Path) -> ProductionApi:
+    return ProductionApi(
+        database_url=f"sqlite:///{tmp_path}/voice-tutor.db",
+        secret_key=generate(),
+        key_file=tmp_path / "secret.key",
+    )
+
+
+def _closed_port_url() -> str:
+    """A local URL nothing listens on: a provider call there fails at once, and nothing leaves."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+    return f"http://127.0.0.1:{port}/v1"
+
+
+def _stored_values(database: Database) -> Iterator[tuple[str, object]]:
+    """Every value of every row of every table, with where it is."""
+    with database.engine.connect() as connection:
+        tables = MetaData()
+        tables.reflect(connection)
+        for table in tables.sorted_tables:
+            for row in connection.execute(select(table)).mappings():
+                for column, value in row.items():
+                    yield f"{table.name}.{column}", value
+
+
+def test_the_environment_key_never_reaches_the_database(
+    production: ProductionApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Anti-goal: no new copy of an environment secret in the database. Through the production
+    wiring, with `VT_LLM_API_KEY` set: every change the settings screen can make, including the
+    one today's code copied the key in (a provider at the environment's own preset and URL,
+    saved with the key left empty), and a model list that borrows the environment's key. Then
+    every stored row is read, sealed keys opened."""
+    env_url = _closed_port_url()
+    variables = {
+        "VT_LLM_PROVIDER": "openai_compatible",
+        "VT_LLM_BASE_URL": env_url,
+        "VT_LLM_MODEL": "m-env",
+        "VT_LLM_API_KEY": ENV_SECRET,
+    }
+    same_server = {"name": "Same server", "kind": "openai_compatible", "base_url": env_url}
+    with production.start(monkeypatch, variables) as api:
+        responses: list[httpx2.Response] = []
+
+        def call(method: str, url: str, body: object = None) -> httpx2.Response:
+            responses.append(api.request(method, url, json=body))
+            return responses[-1]
+
+        # The environment's own connection, its key borrowed to list models: nothing listens.
+        borrowed = {"kind": "openai_compatible", "base_url": env_url, "api_key": None}
+        listed = call(
+            "POST", "/v1/llm/models", {**borrowed, "provider_id": ENVIRONMENT_PROVIDER_ID}
+        )
+        same = _view(call("POST", "/v1/llm/providers", {**same_server, "api_key": None}))
+        same_id = same.providers[-1].id
+        cloud = {"name": "Cloud", **OLLAMA_CLOUD, "api_key": FAKE_KEY}
+        call("POST", "/v1/llm/providers", cloud)
+        call("PUT", "/v1/llm/tasks/conversation", {"provider_id": same_id, "model": "m-env"})
+        call(
+            "PUT",
+            "/v1/llm/tasks/corrections",
+            {"provider_id": ENVIRONMENT_PROVIDER_ID, "model": "m-env"},
+        )
+        call(
+            "PUT",
+            f"/v1/llm/providers/{same_id}",
+            {"name": "Same server", "base_url": f"{env_url}/", "api_key": None},
+        )
+        view = _view(call("GET", "/v1/llm/settings"))
+
+    assert listed.status_code == 502
+    assert [r.status_code for r in responses[1:]] == [200] * (len(responses) - 1)
+    by_id = {provider.id: provider for provider in view.providers}
+    assert (by_id[ENVIRONMENT_PROVIDER_ID].api_key_set, by_id[same_id].api_key_set) == (True, False)
+    assert not any(ENV_SECRET in response.text for response in responses)
+
+    database = open_database(production.database_url, production.master())
+    try:
+        with database.engine.connect() as connection:
+            rows = connection.execute(text("SELECT id, base_url, api_key FROM llm_providers"))
+            sealed = {row.id: (row.base_url, row.api_key) for row in rows}
+        opened = {
+            provider_id: database.secrets.open(key, key_context(provider_id, base_url))
+            for provider_id, (base_url, key) in sealed.items()
+            if key is not None
+        }
+        stored = list(_stored_values(database))
+    finally:
+        database.close()
+
+    assert ENVIRONMENT_PROVIDER_ID not in sealed  # its row never exists
+    assert sealed[same_id][1] is None  # no key was typed for it: none is stored
+    assert sorted(opened.values()) == [FAKE_KEY]  # Cloud's, so the keys were read
+    copies = [
+        where
+        for where, value in stored
+        if (isinstance(value, str) and ENV_SECRET in value)
+        or (isinstance(value, bytes) and ENV_SECRET.encode() in value)
+    ]
+    assert copies == []
+
+
+def test_an_empty_v0003_database_starts_on_the_environment(
+    production: ProductionApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review Focus 1 through the production wiring: the api starts on a database left at
+    revision 0003 with nothing saved, migrates it, and the environment applies."""
+    build_v0003_database(production.database_url, production.master())
+
+    with production.start(monkeypatch, {}) as api:
+        settings = api.get("/v1/llm/settings")
+
+    assert _view(settings) == ENVIRONMENT_VIEW

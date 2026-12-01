@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -67,18 +67,68 @@ function builtUi(): string {
   return ui
 }
 
+/** Every key the flows typed or seeded, and what it is for: none may come back out (below). */
+const keys = new Map<string, string>()
+
 /** A test key, built at runtime: secret scanners flag key-like literals. */
 function testKey(prefix: string): string {
-  return prefix.repeat(3) + randomBytes(6).toString('hex')
+  const key = prefix.repeat(3) + randomBytes(6).toString('hex')
+  keys.set(key, prefix)
+  return key
 }
 
-test.beforeEach(async ({ request }) => {
+/** Where the keys of `keys` appear in `text`, named by what they are for, never printed. */
+function keysIn(text: string, where: string): string[] {
+  return [...keys].filter(([key]) => text.includes(key)).map(([, owner]) => `${owner} in ${where}`)
+}
+
+/** The logs of the apis a flow started on its own database (the run's is `VT_E2E_API_LOG`). */
+const apiLogs: string[] = []
+
+/** What the api sent the browser during the current flow: response bodies, WebSocket frames. */
+let received: { where: string; text: string }[] = []
+let reading: Promise<unknown>[] = []
+
+test.beforeEach(async ({ page, request }) => {
+  received = []
+  reading = []
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url())
+    if (!pathname.startsWith('/v1/')) return // the UI's own files
+    const where = `${response.request().method()} ${pathname} ${String(response.status())}`
+    reading.push(
+      response.text().then(
+        (text) => received.push({ where, text }),
+        () => undefined, // the page moved on before the body was read
+      ),
+    )
+  })
+  page.on('websocket', (socket) => {
+    socket.on('framereceived', ({ payload }) => {
+      const text = typeof payload === 'string' ? payload : payload.toString('utf8')
+      received.push({ where: `a frame of ${new URL(socket.url()).pathname}`, text })
+    })
+  })
   await resetWireMock()
   await forgetSettings(request)
 })
 
 test.afterEach(async ({ request }) => {
   await forgetSettings(request)
+  // Anti-goal: a key in an api response or a WebSocket event, as the browser got them.
+  await Promise.all(reading)
+  expect(received.flatMap(({ where, text }) => keysIn(text, where))).toEqual([])
+})
+
+test.afterAll(async () => {
+  // Anti-goal: a key in a log line. The api's log as its process wrote it (uvicorn's access log,
+  // the warnings of failed corrections), which CI also uploads when a flow fails.
+  const shared = process.env.VT_E2E_API_LOG
+  if (!shared) throw new Error('VT_E2E_API_LOG is not set: run the tests with `just e2e`.')
+  const logs = await Promise.all([shared, ...apiLogs].map((file) => readFile(file, 'utf8')))
+  // The right file: every flow starts by forgetting the settings.
+  expect(logs[0]).toContain('"DELETE /v1/llm/settings HTTP/1.1" 200')
+  expect(logs.flatMap((text, index) => keysIn(text, `api log ${String(index)}`))).toEqual([])
 })
 
 test('upgrade keeps a saved provider working', async ({ page }, testInfo) => {
@@ -100,6 +150,7 @@ test('upgrade keeps a saved provider working', async ({ page }, testInfo) => {
       answer: noMistakes(MESSAGE),
       authorization,
     }),
+    openaiChat({ root: `${cloud}/v1`, model, task: 'test', answer: 'Hello!', authorization }),
   )
 
   // Ollama Cloud saved and active before the provider registry (revision 0003), with its key.
@@ -109,6 +160,7 @@ test('upgrade keeps a saved provider working', async ({ page }, testInfo) => {
   const env = apiEnvironment({ port, workDir, wiremockUrl: wiremock, uiDir: builtUi() })
   await mkdir(testInfo.outputDir, { recursive: true })
   const logFile = testInfo.outputPath('api-v0003.log')
+  apiLogs.push(logFile)
   try {
     await seedV0003Database(env, workDir, {
       active: 'ollama_cloud',
@@ -133,6 +185,22 @@ test('upgrade keeps a saved provider working', async ({ page }, testInfo) => {
       await expect(conversation(page)).toContainText(REPLY)
       // Corrections follow the conversation: the same server and model check the message.
       await expect(conversation(page).getByText('Looks good')).toBeVisible()
+
+      // The first change after the upgrade, a rename with the key field left empty, keeps the
+      // key: the first save re-seals every key, and the test still reaches the server with it.
+      await openSettings(page, base)
+      await providers(page).getByRole('button', { name: 'Edit Ollama Cloud' }).click()
+      const form = page.getByRole('form', { name: 'Edit Ollama Cloud' })
+      await expect(form.getByLabel('Base URL', { exact: true })).toHaveValue(cloud)
+      await form.getByLabel('Name', { exact: true }).fill('Ollama at work')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(form).toHaveCount(0)
+      const renamed = providers(page).getByRole('listitem').filter({ hasText: 'Ollama at work' })
+      await expect(renamed).toContainText(`key …${key.slice(-4)}`)
+      await expect(chosen(providerSelect(page, 'Conversation'))).toHaveText('Ollama at work')
+      const row = taskRow(page, 'Conversation')
+      await row.getByRole('button', { name: 'Test conversation' }).click()
+      await expect(row.getByText(/^Replied in \d+ ms$/)).toBeVisible()
     } finally {
       await stopProcess(api)
       await testInfo.attach('api log (v0003 database)', { path: logFile })
@@ -185,6 +253,58 @@ test('two providers serve two tasks', async ({ page }) => {
   expect(chats.sort()).toEqual(['/home/v1/chat/completions m-corr', '/hosted/v1/messages m-conv'])
 })
 
+test('the common case: register a provider, pick its model, save', async ({ page }) => {
+  // Anti-goal: a harder common case. One provider, corrections on "Same as conversation": no
+  // more than registering it, picking the model and saving, against the real api.
+  const local = `${wiremockUrl()}/local`
+  const model = 'qwen3:8b'
+  await stub(
+    ollamaTags(local, ['gemma4:31b', model]),
+    openaiChat({ root: `${local}/v1`, model, task: 'conversation', answer: REPLY }),
+    openaiChat({ root: `${local}/v1`, model, task: 'corrections', answer: noMistakes(MESSAGE) }),
+  )
+  const changes: string[] = []
+  page.on('request', (sent) => {
+    const { pathname } = new URL(sent.url())
+    if (sent.method() !== 'GET' && pathname.startsWith('/v1/')) {
+      changes.push(`${sent.method()} ${pathname}`)
+    }
+  })
+
+  // Register: the preset fills in the name; a local Ollama needs no key, and no Check.
+  await openSettings(page)
+  const block = providers(page)
+  await block.getByRole('button', { name: 'Add provider' }).click()
+  const form = page.getByRole('form', { name: 'Add a provider' })
+  await form.getByRole('radio', { name: /^Ollama(?! Cloud)/ }).click()
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Ollama')
+  await form.getByLabel('Base URL', { exact: true }).fill(local)
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(block.getByRole('button', { name: 'Edit Ollama' })).toBeVisible()
+
+  // Pick it for the conversation: its models load on their own, and one click picks one.
+  await providerSelect(page, 'Conversation').selectOption({ label: 'Ollama' })
+  const row = taskRow(page, 'Conversation')
+  await row.getByRole('button', { name: model, exact: true }).click()
+  await expect(modelField(page, 'Conversation')).toHaveValue(model)
+  await row.getByRole('button', { name: 'Save conversation' }).click()
+  await expect(page.getByText(SAVED)).toBeVisible()
+  expect(changes).toEqual(['POST /v1/llm/providers', 'PUT /v1/llm/tasks/conversation'])
+
+  // The tutor runs on it, and the corrections follow it to the same server and model.
+  await openPractice(page)
+  await expect(page.getByText(`Ollama · ${model}`)).toBeVisible()
+  await say(page, MESSAGE)
+  await expect(conversation(page)).toContainText(REPLY)
+  await expect(conversation(page).getByText('Looks good')).toBeVisible()
+  const chats = (await journal()).filter((logged) => logged.method === 'POST')
+  expect(
+    chats.map(
+      (logged) => `${new URL(logged.url, local).pathname} ${String(jsonBody(logged).model)}`,
+    ),
+  ).toEqual([`/local/v1/chat/completions ${model}`, `/local/v1/chat/completions ${model}`])
+})
+
 test('a provider in use cannot be deleted', async ({ page, request }) => {
   const home = `${wiremockUrl()}/home/v1`
   await stub(openaiModels(home, ['m-corr']))
@@ -223,9 +343,11 @@ test('failing corrections are reported', async ({ page, request }) => {
   const wiremock = wiremockUrl()
   const hosted = `${wiremock}/hosted`
   const home = `${wiremock}/home/v1`
+  const homeKey = testKey('home')
   await stub(
     anthropicChat({ root: hosted, model: 'm-conv', task: 'conversation', answer: REPLY }),
-    openaiChatFails({ root: home, status: 401 }),
+    // It repeats the key it refuses, as some servers do: the key must still not come out.
+    openaiChatFails({ root: home, status: 401, message: `Incorrect API key: ${homeKey}` }),
   )
   const hostedId = await registerViaApi(request, {
     name: 'Hosted',
@@ -237,7 +359,7 @@ test('failing corrections are reported', async ({ page, request }) => {
     name: 'Home llama',
     kind: 'openai_compatible',
     base_url: home,
-    api_key: testKey('home'),
+    api_key: homeKey,
   })
   await assignViaApi(request, 'conversation', hostedId, 'm-conv')
   await assignViaApi(request, 'corrections', homeId, 'm-corr')

@@ -10,11 +10,14 @@
  */
 
 export type Task = 'conversation' | 'corrections'
+/** What a chat request is for: a task, or the connection test of Settings (`TEST_PROMPT`). */
+export type Prompt = Task | 'test'
 
-/** A phrase of each task's system prompt, which the request body carries. */
-const PROMPT_PHRASE: Record<Task, string> = {
+/** A phrase of each prompt, which the request body carries. */
+const PROMPT_PHRASE: Record<Prompt, string> = {
   conversation: 'English conversation partner',
   corrections: 'return the corrections as JSON',
+  test: 'Say hello to an English learner in one short sentence.',
 }
 
 interface Mapping {
@@ -74,7 +77,7 @@ export function noMistakes(text: string): string {
   return JSON.stringify({ corrected: text, items: [] })
 }
 
-function chatRequest(url: string, model: string, task: Task, headers?: Record<string, unknown>) {
+function chatRequest(url: string, model: string, task: Prompt, headers?: Record<string, unknown>) {
   return {
     method: 'POST',
     urlPath: url,
@@ -103,7 +106,7 @@ export function openaiChat({
 }: {
   root: string
   model: string
-  task: Task
+  task: Prompt
   answer: string
   authorization?: string
 }): Mapping {
@@ -128,13 +131,24 @@ export function openaiChat({
   }
 }
 
-/** An OpenAI Chat Completions server that refuses every chat with `status`. */
-export function openaiChatFails({ root, status }: { root: string; status: number }): Mapping {
+/**
+ * An OpenAI Chat Completions server that refuses every chat with `status`. `message`: its error
+ * message, e.g. one that repeats the key it was sent, as some servers do.
+ */
+export function openaiChatFails({
+  root,
+  status,
+  message = 'Refused by the mock.',
+}: {
+  root: string
+  status: number
+  message?: string
+}): Mapping {
   return {
     request: { method: 'POST', urlPath: `${pathOf(root)}/chat/completions` },
     response: {
       status,
-      jsonBody: { error: { message: 'Refused by the mock.', type: 'invalid_request_error' } },
+      jsonBody: { error: { message, type: 'invalid_request_error' } },
     },
   }
 }

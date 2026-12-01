@@ -27,7 +27,7 @@ import {
  * - The api (`uv run python -m vt_api`) on a free port, with a new encrypted database in a
  *   temporary directory, serving a copy of the built UI (`apps/desktop/dist`), at
  *   `process.env.VT_E2E_UI_DIR`. Its origin is `process.env.VT_E2E_BASE_URL`, Playwright's
- *   `baseURL`. Its log is `test-results/api.log`.
+ *   `baseURL`. Its log is `test-results/api.log`, at `process.env.VT_E2E_API_LOG`.
  *
  * The api runs from the temporary directory and gets none of the caller's `VT_*` variables, so
  * the developer's `.env` (which `just` also loads) never reaches it: no real key goes to the mock.
@@ -72,6 +72,7 @@ export default async function globalSetup(config: FullConfig): Promise<() => Pro
     const logDir = config.projects[0]?.outputDir ?? path.join(desktopDir, 'test-results')
     await mkdir(logDir, { recursive: true })
     const logFile = path.join(logDir, 'api.log')
+    process.env.VT_E2E_API_LOG = logFile
     const env = apiEnvironment({ port, workDir, wiremockUrl, uiDir: ui })
     const api = await startApi(env, workDir, logFile)
     cleanups.push(() => stopProcess(api))

@@ -379,6 +379,34 @@ const presetOf = (kind: Kind) => PRESETS.find((preset) => preset.kind === kind)
 const needsKey = (kind: Kind) => presetOf(kind)?.api_key === 'required'
 const isTask = (value: string): value is Task => (TASKS as readonly string[]).includes(value)
 
+/**
+ * Unicode's White_Space: what pydantic strips from a name (`strip_whitespace`, Rust's `trim`) and
+ * what `\s` means in a field's pattern (Rust's regex). JavaScript's `trim()` and `\s` differ: they
+ * also take U+FEFF, and leave U+0085.
+ */
+const WHITE_SPACE =
+  '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'
+/** What Python's `str.strip()` takes from a key (`ApiKey`): White_Space and U+001C–U+001F. */
+const PYTHON_SPACE = `${WHITE_SPACE}\\u001c-\\u001f`
+const stripping = (chars: string) => new RegExp(`^[${chars}]+|[${chars}]+$`, 'gu')
+const STRIP_NAME = stripping(WHITE_SPACE)
+const STRIP_KEY = stripping(PYTHON_SPACE)
+/** `ModelName`'s `^\S+$`, with Rust's `\s`. */
+const NO_SPACE = new RegExp(`^[^${WHITE_SPACE}]+$`, 'u')
+const PROVIDER_ID = /^[A-Za-z0-9_-]+$/
+
+/** A length as Python counts it: code points, not UTF-16 units ("🦙" is one). */
+const codePoints = (value: string) => Array.from(value).length
+
+/** Close to Python's `str.casefold()`, which the api compares names with: "Straße" is "STRASSE". */
+const fold = (name: string) => name.toUpperCase().toLowerCase()
+
+/** Pydantic's message for a value outside a `Literal`: "'a', 'b' or 'c'". */
+function literal(values: readonly string[]) {
+  const quoted = values.map((value) => `'${value}'`)
+  return `Input should be ${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1) ?? ''}`
+}
+
 type KeyState = Pick<Provider, 'api_key_set' | 'api_key_hint'>
 
 /** What the view says about a key: never the key itself. */
@@ -399,15 +427,29 @@ function inUseMessage(name: string, tasks: readonly Task[]) {
 
 /**
  * Checks a request body the way the api's Pydantic contracts do (`extra="forbid"`, required
- * fields, the field rules), collecting every issue. A check returns `undefined` when it failed.
+ * fields, the field rules), collecting every issue in pydantic's order: each field's own, in the
+ * contract's field order, then the extra fields. A check returns `undefined` when it failed.
+ *
+ * It is stricter than pydantic in one way: a boolean must be a JSON boolean (pydantic also takes
+ * `"true"` or `1`), as the generated types require.
  */
 class Contract {
-  readonly issues: Issue[] = []
+  private readonly issues: Issue[] = []
+  private readonly extras: Issue[] = []
+  /** The body itself was refused (missing, or not an object): no field is checked. */
+  private readonly refused: boolean = false
   private readonly body: Record<string, unknown>
 
   constructor(raw: unknown, fields: readonly string[]) {
+    if (raw === undefined) {
+      this.body = {}
+      this.refused = true
+      this.issues.push(issue(['body'], 'Field required', 'missing'))
+      return
+    }
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       this.body = {}
+      this.refused = true
       this.issues.push(
         issue(
           ['body'],
@@ -420,20 +462,31 @@ class Contract {
     this.body = raw as Record<string, unknown>
     for (const key of Object.keys(this.body)) {
       if (!fields.includes(key)) {
-        this.issues.push(issue(['body', key], 'Extra inputs are not permitted', 'extra_forbidden'))
+        this.extras.push(issue(['body', key], 'Extra inputs are not permitted', 'extra_forbidden'))
       }
     }
   }
 
+  /** Whether any check failed, or the body has fields the contract does not know. */
+  get failed() {
+    return this.issues.length > 0 || this.extras.length > 0
+  }
+
   /** The 422 for this body, with `rule` (a model-level rule) added when given. */
   refusal(rule?: string) {
-    if (rule) this.issues.push(issue(['body'], `Value error, ${rule}`, 'value_error'))
-    return malformed(this.issues)
+    const issues = [...this.issues, ...this.extras]
+    if (rule) issues.push(issue(['body'], `Value error, ${rule}`, 'value_error'))
+    return malformed(issues)
   }
 
   /** Records why `field` was refused; the check then answers `undefined`. */
   private fail(field: string, msg: string, type: string) {
-    this.issues.push(issue(['body', field], msg, type))
+    if (!this.refused) this.issues.push(issue(['body', field], msg, type))
+  }
+
+  /** Whether the body has `field`, even as `null`. */
+  has(field: string) {
+    return this.body[field] !== undefined
   }
 
   /** `null` when the field is missing or null, otherwise what `check` makes of it. */
@@ -457,19 +510,33 @@ class Contract {
     return undefined
   }
 
-  /** `ProviderName`: trimmed, 1–60 characters. */
-  name(): string | undefined {
-    const value = this.string('name')?.trim()
-    if (value === undefined) return undefined
-    if (value.length < 1) {
-      this.fail('name', 'String should have at least 1 character', 'string_too_short')
+  /** A constrained string, as pydantic checks one: its length in code points, then its pattern. */
+  private constrained(
+    field: string,
+    value: string,
+    { min, max, pattern }: { min: number; max: number; pattern?: [RegExp, string] },
+  ): string | undefined {
+    const size = codePoints(value)
+    if (size < min) {
+      this.fail(field, `String should have at least ${String(min)} character`, 'string_too_short')
       return undefined
     }
-    if (value.length > 60) {
-      this.fail('name', 'String should have at most 60 characters', 'string_too_long')
+    if (size > max) {
+      this.fail(field, `String should have at most ${String(max)} characters`, 'string_too_long')
+      return undefined
+    }
+    if (pattern && !pattern[0].test(value)) {
+      this.fail(field, `String should match pattern '${pattern[1]}'`, 'string_pattern_mismatch')
       return undefined
     }
     return value
+  }
+
+  /** `ProviderName`: White_Space stripped, then 1–60 characters. */
+  name(): string | undefined {
+    const value = this.string('name')
+    if (value === undefined) return undefined
+    return this.constrained('name', value.replace(STRIP_NAME, ''), { min: 1, max: 60 })
   }
 
   kind(): Kind | undefined {
@@ -477,17 +544,24 @@ class Contract {
     if (value === undefined) return undefined
     const preset = PRESETS.find((candidate) => candidate.kind === value)
     if (!preset) {
-      const kinds = PRESETS.map((candidate) => `'${candidate.kind}'`).join(', ')
-      this.fail('kind', `Input should be ${kinds}`, 'enum')
+      this.fail('kind', literal(PRESETS.map((candidate) => candidate.kind)), 'literal_error')
       return undefined
     }
     return preset.kind
   }
 
-  /** `BaseUrl`: an http(s) URL, stored without a trailing slash. */
+  /**
+   * `BaseUrl`: an http(s) URL as the WHATWG URL standard normalizes it (pydantic's `AnyHttpUrl`
+   * follows it too: `HTTP://Host:80/v1/` is `http://host/v1`), stored without a trailing slash.
+   * Every unparsable URL gets one message here; pydantic's names the reason ("empty host"...).
+   */
   baseUrl(): string | undefined {
-    const value = this.string('base_url')?.trim()
+    const value = this.string('base_url')
     if (value === undefined) return undefined
+    if (value === '') {
+      this.fail('base_url', 'Input should be a valid URL, input is empty', 'url_parsing')
+      return undefined
+    }
     if (!URL.canParse(value)) {
       this.fail(
         'base_url',
@@ -496,14 +570,18 @@ class Contract {
       )
       return undefined
     }
-    if (!/^https?:$/.test(new URL(value).protocol)) {
+    const url = new URL(value)
+    if (!/^https?:$/.test(url.protocol)) {
       this.fail('base_url', "URL scheme should be 'http' or 'https'", 'url_scheme')
       return undefined
     }
-    return value.replace(/\/+$/, '')
+    return url.href.replace(/\/+$/, '')
   }
 
-  /** `ApiKey`: `null` keeps (or reuses) the saved key, `""` removes it. Surrounding spaces go. */
+  /**
+   * `ApiKey`: `null` keeps (or reuses) the saved key, `""` removes it. Surrounding whitespace, as
+   * Python's `str.strip()` sees it, goes first.
+   */
   apiKey(): string | null | undefined {
     const value = this.body['api_key']
     if (value === undefined || value === null) return null
@@ -511,9 +589,14 @@ class Contract {
       this.fail('api_key', 'Input should be a valid string', 'string_type')
       return undefined
     }
-    const key = value.trim()
-    if (key.length > 500) {
-      this.fail('api_key', 'String should have at most 500 characters', 'string_too_long')
+    const key = value.replace(STRIP_KEY, '')
+    const size = codePoints(key)
+    if (size > 500) {
+      this.fail(
+        'api_key',
+        `Value should have at most 500 items after validation, not ${String(size)}`,
+        'too_long',
+      )
       return undefined
     }
     // Printable ASCII only: a key goes into an HTTP header.
@@ -532,34 +615,22 @@ class Contract {
   model(): string | undefined {
     const value = this.string('model')
     if (value === undefined) return undefined
-    if (value.length < 1) {
-      this.fail('model', 'String should have at least 1 character', 'string_too_short')
-      return undefined
-    }
-    if (value.length > 200) {
-      this.fail('model', 'String should have at most 200 characters', 'string_too_long')
-      return undefined
-    }
-    if (!/^\S+$/.test(value)) {
-      this.fail('model', "String should match pattern '^\\S+$'", 'string_pattern_mismatch')
-      return undefined
-    }
-    return value
+    return this.constrained('model', value, {
+      min: 1,
+      max: 200,
+      pattern: [NO_SPACE, '^\\S+$'],
+    })
   }
 
-  /** `ProviderId`. */
+  /** `ProviderId`: 1–40 letters, digits, `_` or `-`. */
   providerId(): string | undefined {
     const value = this.string('provider_id')
     if (value === undefined) return undefined
-    if (!/^[A-Za-z0-9_-]{1,40}$/.test(value)) {
-      this.fail(
-        'provider_id',
-        "String should match pattern '^[A-Za-z0-9_-]+$'",
-        'string_pattern_mismatch',
-      )
-      return undefined
-    }
-    return value
+    return this.constrained('provider_id', value, {
+      min: 1,
+      max: 40,
+      pattern: [PROVIDER_ID, '^[A-Za-z0-9_-]+$'],
+    })
   }
 }
 
@@ -572,7 +643,7 @@ function parseProviderCreate(raw: unknown) {
   if (name === undefined || kind === undefined || baseUrl === undefined || apiKey === undefined) {
     return body.refusal()
   }
-  if (body.issues.length > 0) return body.refusal()
+  if (body.failed) return body.refusal()
   return { name, kind, baseUrl, apiKey }
 }
 
@@ -582,7 +653,7 @@ function parseProviderUpdate(raw: unknown) {
   const baseUrl = body.baseUrl()
   const apiKey = body.apiKey()
   if (name === undefined || baseUrl === undefined || apiKey === undefined) return body.refusal()
-  if (body.issues.length > 0) return body.refusal()
+  if (body.failed) return body.refusal()
   return { name, baseUrl, apiKey }
 }
 
@@ -600,7 +671,7 @@ function parseConnection(raw: unknown) {
   ) {
     return body.refusal()
   }
-  if (body.issues.length > 0) return body.refusal()
+  if (body.failed) return body.refusal()
   return { kind, baseUrl, apiKey, providerId }
 }
 
@@ -608,10 +679,11 @@ function parseTaskInput(raw: unknown) {
   const body = new Contract(raw, ['provider_id', 'model', 'same_as_conversation'])
   const providerId = body.optional('provider_id', () => body.providerId())
   const model = body.optional('model', () => body.model())
-  const same = body.optional('same_as_conversation', () => body.boolean('same_as_conversation'))
+  // `bool = False`: it may be left out, but `null` is not a boolean.
+  const same = body.has('same_as_conversation') ? body.boolean('same_as_conversation') : false
   if (providerId === undefined || model === undefined || same === undefined) return body.refusal()
-  if (body.issues.length > 0) return body.refusal()
-  if (same === true) {
+  if (body.failed) return body.refusal()
+  if (same) {
     if (providerId !== null || model !== null) {
       return body.refusal('same_as_conversation takes no provider_id or model')
     }
@@ -628,7 +700,7 @@ function parseTestRequest(raw: unknown) {
   const providerId = body.providerId()
   const model = body.model()
   if (providerId === undefined || model === undefined) return body.refusal()
-  if (body.issues.length > 0) return body.refusal()
+  if (body.failed) return body.refusal()
   return { providerId, model }
 }
 
@@ -709,9 +781,7 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
   const registered = (id: string) => api.settings.providers.find((p) => p.id === id)
   const unknown = (id: string) => problem(404, `No provider with id ${id}.`)
   const duplicate = (name: string, except?: string) =>
-    api.settings.providers.some(
-      (p) => p.id !== except && p.name.toLowerCase() === name.toLowerCase(),
-    )
+    api.settings.providers.some((p) => p.id !== except && fold(p.name) === fold(name))
   const refuseName = (name: string) => problem(422, `A provider named ${name} already exists.`)
   const refuseKey = (kind: Kind) =>
     problem(422, `${presetOf(kind)?.label ?? kind} needs an API key.`)
@@ -801,9 +871,7 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
 
   const assignTask = (task: string, raw: unknown) => {
     if (!isTask(task)) {
-      return malformed([
-        issue(['path', 'task'], "Input should be 'conversation' or 'corrections'", 'enum'),
-      ])
+      return malformed([issue(['path', 'task'], literal(TASKS), 'literal_error')])
     }
     const input = parseTaskInput(raw)
     if (input instanceof Response) return input
@@ -920,6 +988,9 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
           api.settings = structuredClone(ENVIRONMENT)
           return json(api.settings)
         })
+      case 'GET /v1/llm/providers':
+        // The preset catalogue moved to /v1/llm/presets; this path only registers now.
+        return json({ detail: 'Method Not Allowed' }, 405)
       case 'POST /v1/llm/providers':
         return reply(request, body, overrides.addProvider, () => addProvider(body))
       case 'POST /v1/llm/models':

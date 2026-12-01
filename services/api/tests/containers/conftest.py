@@ -11,10 +11,12 @@ no Docker: `@pytest.mark.containers` for `wiremock`, `@pytest.mark.ollama` for `
 Collection stops with an error when a marker is missing.
 
 Without a reachable Docker engine (or a compatible one, such as Podman through `DOCKER_HOST`),
-the tests skip with "Docker is not reachable".
+the tests skip with "Docker is not reachable". Under CI (`CI` set) they fail instead: a job
+whose every test skipped would pass.
 """
 
 import gc
+import os
 import warnings
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack
@@ -71,6 +73,9 @@ def _skip_without_docker() -> None:
             reachable = False
         gc.collect()
     if not reachable:
+        if os.environ.get("CI"):
+            # A CI job that skipped every test would still go green.
+            pytest.fail("Docker is not reachable, and CI runs these tests: they need it there")
         pytest.skip("Docker is not reachable")
 
 

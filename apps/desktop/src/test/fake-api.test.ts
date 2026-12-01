@@ -182,9 +182,9 @@ describe('fakeApi: language model routes', () => {
       model: 'm',
     })
     expect(extra.status).toBe(422)
+    // Pydantic's order: each field's issue in the contract's field order, extra fields last.
     expect(extra.body).toEqual({
       detail: [
-        { loc: ['body', 'model'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
         {
           loc: ['body', 'base_url'],
           msg: "URL scheme should be 'http' or 'https'",
@@ -195,6 +195,7 @@ describe('fakeApi: language model routes', () => {
           msg: 'Value error, An API key has no spaces or special characters inside: paste it again.',
           type: 'value_error',
         },
+        { loc: ['body', 'model'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
       ],
     })
     expect(JSON.stringify(extra.body)).not.toContain(TEST_KEY)
@@ -223,5 +224,225 @@ describe('fakeApi: language model routes', () => {
     expect(
       await call(api, 'PUT', '/v1/llm/tasks/corrections', { provider_id: 'nobody', model: 'm' }),
     ).toEqual({ status: 404, body: { detail: 'No provider with id nobody.' } })
+  })
+})
+
+/**
+ * The api's own words, letter for letter: `services/api/tests/integration/test_llm_api.py` pins
+ * the same answers from the real routes (`test_the_ui_fake_imitates_*`). The UI shows these
+ * messages, so a UI test only proves what the user reads while both agree.
+ */
+describe('fakeApi: answers as the api does, to the letter', () => {
+  const PRESET_KINDS =
+    "Input should be 'ollama', 'ollama_cloud', 'openai', 'anthropic', 'gemini', " +
+    "'openai_compatible' or 'anthropic_compatible'"
+
+  it.each([
+    {
+      what: 'a preset outside the catalogue',
+      method: 'POST',
+      path: '/v1/llm/models',
+      body: { kind: 'openai-ish', base_url: 'http://x.example' },
+      issues: [{ loc: ['body', 'kind'], msg: PRESET_KINDS, type: 'literal_error' }],
+    },
+    {
+      what: 'a task that does not exist',
+      method: 'PUT',
+      path: '/v1/llm/tasks/notes',
+      body: { same_as_conversation: true },
+      issues: [
+        {
+          loc: ['path', 'task'],
+          msg: "Input should be 'conversation' or 'corrections'",
+          type: 'literal_error',
+        },
+      ],
+    },
+    {
+      what: 'same_as_conversation sent as null',
+      method: 'PUT',
+      path: '/v1/llm/tasks/corrections',
+      body: { provider_id: 'environment', model: 'm', same_as_conversation: null },
+      issues: [
+        {
+          loc: ['body', 'same_as_conversation'],
+          msg: 'Input should be a valid boolean',
+          type: 'bool_type',
+        },
+      ],
+    },
+    {
+      what: 'a provider id too long',
+      method: 'POST',
+      path: '/v1/llm/models',
+      body: {
+        kind: 'openai_compatible',
+        base_url: 'http://x.example',
+        provider_id: 'a'.repeat(41),
+      },
+      issues: [
+        {
+          loc: ['body', 'provider_id'],
+          msg: 'String should have at most 40 characters',
+          type: 'string_too_long',
+        },
+      ],
+    },
+    {
+      what: 'an empty provider id',
+      method: 'POST',
+      path: '/v1/llm/models',
+      body: { kind: 'openai_compatible', base_url: 'http://x.example', provider_id: '' },
+      issues: [
+        {
+          loc: ['body', 'provider_id'],
+          msg: 'String should have at least 1 character',
+          type: 'string_too_short',
+        },
+      ],
+    },
+    {
+      what: 'a key over 500 characters',
+      method: 'POST',
+      path: '/v1/llm/providers',
+      body: {
+        name: 'x',
+        kind: 'openai_compatible',
+        base_url: 'http://x.example',
+        api_key: 'k'.repeat(501),
+      },
+      issues: [
+        {
+          loc: ['body', 'api_key'],
+          msg: 'Value should have at most 500 items after validation, not 501',
+          type: 'too_long',
+        },
+      ],
+    },
+    {
+      what: 'a key with a byte-order mark, which Python does not strip',
+      method: 'POST',
+      path: '/v1/llm/providers',
+      body: {
+        name: 'x',
+        kind: 'openai_compatible',
+        base_url: 'http://x.example',
+        api_key: `\ufeff${TEST_KEY}`,
+      },
+      issues: [
+        {
+          loc: ['body', 'api_key'],
+          msg: 'Value error, An API key has no spaces or special characters inside: paste it again.',
+          type: 'value_error',
+        },
+      ],
+    },
+    {
+      what: 'an empty base URL',
+      method: 'POST',
+      path: '/v1/llm/models',
+      body: { kind: 'openai_compatible', base_url: '' },
+      issues: [
+        {
+          loc: ['body', 'base_url'],
+          msg: 'Input should be a valid URL, input is empty',
+          type: 'url_parsing',
+        },
+      ],
+    },
+    {
+      what: 'no body at all',
+      method: 'POST',
+      path: '/v1/llm/providers',
+      body: undefined,
+      issues: [{ loc: ['body'], msg: 'Field required', type: 'missing' }],
+    },
+    {
+      what: 'a list for a body: only the body is refused, not each field',
+      method: 'POST',
+      path: '/v1/llm/models',
+      body: ['http://x.example'],
+      issues: [
+        {
+          loc: ['body'],
+          msg: 'Input should be a valid dictionary or object to extract fields from',
+          type: 'model_attributes_type',
+        },
+      ],
+    },
+    {
+      what: 'several issues: the fields in order, then the extra ones',
+      method: 'PUT',
+      path: '/v1/llm/tasks/corrections',
+      body: { extra: 1, same_as_conversation: null, model: '', provider_id: 'a'.repeat(41) },
+      issues: [
+        {
+          loc: ['body', 'provider_id'],
+          msg: 'String should have at most 40 characters',
+          type: 'string_too_long',
+        },
+        {
+          loc: ['body', 'model'],
+          msg: 'String should have at least 1 character',
+          type: 'string_too_short',
+        },
+        {
+          loc: ['body', 'same_as_conversation'],
+          msg: 'Input should be a valid boolean',
+          type: 'bool_type',
+        },
+        { loc: ['body', 'extra'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
+      ],
+    },
+  ])('refuses $what as the api does', async ({ method, path, body, issues }) => {
+    const api = fakeApi()
+
+    expect(await call(api, method, path, body)).toEqual({ status: 422, body: { detail: issues } })
+    expect(api.settings).toEqual(ENVIRONMENT)
+  })
+
+  it('stores names, URLs and keys as the api reads them', async () => {
+    const api = fakeApi()
+    const add = (name: string, base_url: string, api_key: string | null = null) =>
+      call(api, 'POST', '/v1/llm/providers', { name, kind: 'openai_compatible', base_url, api_key })
+    const last = () => api.settings.providers.at(-1)
+
+    // URLs as the WHATWG URL standard normalizes them, which pydantic's AnyHttpUrl follows.
+    expect((await add('Home', 'HTTP://LocalHost:80/v1/')).status).toBe(200)
+    expect(last()).toMatchObject({ name: 'Home', base_url: 'http://localhost/v1' })
+    expect((await add('Short', 'http:example.com')).status).toBe(200)
+    expect(last()?.base_url).toBe('http://example.com')
+    expect((await add('Spaced', '  http://spaced.example/v1  ')).status).toBe(200)
+    expect(last()?.base_url).toBe('http://spaced.example/v1')
+
+    // Names lose Unicode White_Space at both ends and are compared under casefold.
+    expect((await add('\u00a0Strasse\u3000', 'http://a.example')).status).toBe(200)
+    expect(last()?.name).toBe('Strasse')
+    expect(await add('Straße', 'http://b.example')).toEqual({
+      status: 422,
+      body: { detail: 'A provider named Straße already exists.' },
+    })
+
+    // Lengths count code points: 60 llamas fit, 61 do not.
+    expect((await add('🦙'.repeat(60), 'http://c.example')).status).toBe(200)
+    expect((await add('🦙'.repeat(61), 'http://d.example')).body).toEqual({
+      detail: [
+        {
+          loc: ['body', 'name'],
+          msg: 'String should have at most 60 characters',
+          type: 'string_too_long',
+        },
+      ],
+    })
+
+    // A key loses what Python's str.strip() takes, U+001F and U+0085 included.
+    expect((await add('Keyed', 'http://e.example', `\u001f${TEST_KEY}\u0085`)).status).toBe(200)
+    expect(last()).toMatchObject({ api_key_set: true, api_key_hint: '…3456' })
+
+    // The old catalogue route: the path only registers now.
+    expect(await call(api, 'GET', '/v1/llm/providers')).toEqual({
+      status: 405,
+      body: { detail: 'Method Not Allowed' },
+    })
   })
 })
