@@ -160,7 +160,7 @@ function ModelRow({
             </span>
             {model.default && <Badge variant="secondary">Default</Badge>}
             {model.selected && <Badge>In use</Badge>}
-            <span className="text-muted-foreground text-xs">
+            <span className="text-muted-foreground font-mono text-[11px]">
               {[
                 mb,
                 model.kind === 'recognition' &&
@@ -302,13 +302,13 @@ function Progress({
       >
         <div
           className={cn(
-            'bg-primary h-full rounded-full transition-[width]',
+            'bg-ink-blue h-full rounded-full transition-[width]',
             percent === null && 'w-1/3 animate-pulse',
           )}
           style={percent === null ? undefined : { width: `${String(percent)}%` }}
         />
       </div>
-      <span className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums">
+      <span className="text-muted-foreground flex items-center gap-1 font-mono text-[11px] tabular-nums">
         {percent === null ? (
           <>
             <Loader2 className="size-3 animate-spin" aria-hidden="true" /> Starting…

@@ -183,6 +183,7 @@ export function LanguageModelForm({
               autoComplete="off"
               spellCheck={false}
               placeholder={provider?.default_base_url || 'https://…'}
+              className="font-mono"
               {...control}
               {...form.register('base_url')}
             />

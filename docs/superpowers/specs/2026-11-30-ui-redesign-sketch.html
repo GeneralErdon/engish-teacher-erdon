@@ -1,0 +1,1335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voice-tutor · Pasaporte</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500;600;700&family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/*
+ * PASAPORTE — design tokens (map 1:1 onto apps/desktop/src/styles.css).
+ * World: machine-readable passports and entry stamps. The shell is the oxblood cover with its
+ * gold foil; the work area is a cool security-print page (sage, with a faint iris shift);
+ * corrections and the level are inked rubber stamps.
+ * Light on :root, dark on .dark (the cover becomes the ground). Every text pair is WCAG AA.
+ */
+:root {
+  color-scheme: light;
+  --radius: 0.75rem;
+
+  --background: #E9EEE8;
+  --foreground: #1B1E2B;
+  --card: #F8FAF7;
+  --card-foreground: #1B1E2B;
+  --popover: #F8FAF7;
+  --popover-foreground: #1B1E2B;
+  --primary: #5A1A2B;
+  --primary-foreground: #F8EFE4;
+  --secondary: #DCE4DD;
+  --secondary-foreground: #22302A;
+  --muted: #E0E6E0;
+  --muted-foreground: #4B5751;
+  --accent: #EFE3E3;
+  --accent-foreground: #5A1A2B;
+  --destructive: #B3261E;
+  --destructive-solid: #B3261E;
+  --border: #C9D3CB;
+  --input: #B3C0B6;
+  --ring: #2448A8;
+  --success: #1F7A55;
+  --warning: #8A5A00;
+  --highlight: #7A5A12;
+
+  --sidebar: #5A1A2B;
+  --sidebar-foreground: #E9D8C6;
+  --sidebar-accent: #702A3C;
+  --sidebar-accent-foreground: #F6E6C4;
+  --sidebar-border: #73303F;
+
+  /* World tokens */
+  --foil: #C8A256;
+  --bubble: #5A1A2B;
+  --bubble-foreground: #F8EFE4;
+  --bubble-border: #5A1A2B;
+  --ink-green: #1F7A55;
+  --ink-blue: #2448A8;
+  --ink-violet: #5B3FA0;
+  --ink-red: #B3261E;
+  --ink-ochre: #7A5A12;
+  --ink-black: #1B1E2B;
+  --ink-blend: multiply;
+  --guilloche-ink: rgb(90 26 43 / 0.17);
+  --fold: #AEBCB2;
+  --page-iris: linear-gradient(100deg, #E3EDE8 0%, #E9EEE8 42%, #EEEAEC 100%);
+  --shadow-soft: 0 1px 2px rgb(27 30 43 / 0.05), 0 10px 28px -14px rgb(27 30 43 / 0.22);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #1A0E13;
+  --foreground: #F2E9E1;
+  --card: #25151C;
+  --card-foreground: #F2E9E1;
+  --popover: #25151C;
+  --popover-foreground: #F2E9E1;
+  --primary: #D8B56A;
+  --primary-foreground: #23101A;
+  --secondary: #34212A;
+  --secondary-foreground: #EFE0D6;
+  --muted: #2D1B23;
+  --muted-foreground: #BFAEA7;
+  --accent: #3B2531;
+  --accent-foreground: #F3E1BD;
+  --destructive: #F0806F;
+  --destructive-solid: #B83A2E;
+  --border: #3E2A33;
+  --input: #574049;
+  --ring: #93ABF2;
+  --success: #6FD0A0;
+  --warning: #EBBB5E;
+  --highlight: #D8B56A;
+
+  --sidebar: #13090D;
+  --sidebar-foreground: #DCCBC1;
+  --sidebar-accent: #2F1B24;
+  --sidebar-accent-foreground: #F0D9A4;
+  --sidebar-border: #2C1921;
+
+  --foil: #D8B56A;
+  --bubble: #4E1F2D;
+  --bubble-foreground: #F7EADF;
+  --bubble-border: #6A2C3E;
+  --ink-green: #6FD0A0;
+  --ink-blue: #93ABF2;
+  --ink-violet: #BBA6F0;
+  --ink-red: #F0806F;
+  --ink-ochre: #D8B56A;
+  --ink-black: #DCCBC1;
+  --ink-blend: normal;
+  --guilloche-ink: rgb(216 181 106 / 0.17);
+  --fold: #4A333D;
+  --page-iris: linear-gradient(100deg, #1C0F14 0%, #1A0E13 50%, #1C0F17 100%);
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 30px -14px rgb(0 0 0 / 0.6);
+}
+
+/* ------------------------------------------------------------------ base */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--background) var(--page-iris) fixed;
+  color: var(--foreground);
+  font: 400 0.9375rem/1.55 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  caret-color: var(--primary);
+  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
+}
+::selection { background: color-mix(in srgb, var(--ink-blue) 28%, transparent); }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3 { text-wrap: balance; }
+a { color: inherit; text-underline-offset: 3px; }
+button { font: inherit; color: inherit; }
+code, .mono { font-family: 'Red Hat Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+code { font-size: 0.8125rem; background: var(--muted); border-radius: 6px; padding: 0.125rem 0.4rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 55%, transparent); }
+
+.i { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.i--fill { fill: currentColor; }
+.i--sm { width: 0.875rem; height: 0.875rem; }
+.i--lg { width: 1.25rem; height: 1.25rem; }
+
+/* ------------------------------------------------------------------ controls */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  height: 2.25rem; padding: 0 1rem; border-radius: 9px; border: 1px solid transparent;
+  font-size: 0.875rem; font-weight: 600; white-space: nowrap; text-decoration: none; cursor: pointer;
+  transition: background-color 140ms, border-color 140ms, color 140ms, transform 120ms cubic-bezier(.16,1,.3,1);
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; pointer-events: none; }
+.btn--primary { background: var(--primary); color: var(--primary-foreground); }
+.btn--primary:hover { background: color-mix(in srgb, var(--primary) 86%, black); }
+.dark .btn--primary:hover { background: color-mix(in srgb, var(--primary) 86%, white); }
+.btn--outline { background: var(--card); border-color: var(--input); }
+.btn--outline:hover { background: var(--accent); color: var(--accent-foreground); }
+.btn--secondary { background: var(--secondary); color: var(--secondary-foreground); }
+.btn--secondary:hover { background: color-mix(in srgb, var(--secondary) 80%, var(--foreground)); }
+.btn--ghost { background: transparent; }
+.btn--ghost:hover { background: var(--accent); color: var(--accent-foreground); }
+.btn--ghost[aria-pressed="true"] { color: var(--primary); }
+.dark .btn--ghost[aria-pressed="true"] { color: var(--primary); }
+.btn--destructive { background: var(--destructive-solid); color: #fff; }
+.btn--link { background: none; border: 0; padding: 0; height: auto; color: var(--primary); }
+.btn--link:hover { text-decoration: underline; }
+.btn--sm { height: 2rem; padding: 0 0.75rem; font-size: 0.8125rem; }
+.btn--xs { height: 1.625rem; padding: 0 0.5rem; font-size: 0.75rem; border-radius: 7px; }
+.btn--lg { height: 2.75rem; padding: 0 1.25rem; font-size: 0.9375rem; border-radius: 10px; }
+.btn--icon { width: 2.25rem; padding: 0; }
+.btn--icon-xs { width: 1.625rem; height: 1.625rem; padding: 0; border-radius: 7px; }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 0.3rem; height: 1.375rem; padding: 0 0.5rem;
+  border-radius: 6px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; border: 1px solid transparent;
+}
+.badge--secondary { background: var(--secondary); color: var(--secondary-foreground); }
+.badge--outline { border-color: var(--input); color: var(--foreground); }
+.badge--success { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.badge--primary { background: var(--primary); color: var(--primary-foreground); }
+
+.input {
+  width: 100%; height: 2.375rem; padding: 0 0.75rem; border-radius: 9px; border: 1px solid var(--input);
+  background: var(--card); color: var(--foreground); font: inherit; font-size: 0.875rem;
+}
+.input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
+.input:focus-visible { border-color: var(--ring); }
+.input--mono { font-family: 'Red Hat Mono', ui-monospace, monospace; font-size: 0.8125rem; }
+
+.label { font-size: 0.875rem; font-weight: 600; }
+.hint { font-size: 0.75rem; color: var(--muted-foreground); }
+.data-label {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted-foreground);
+}
+
+.seg { align-self: flex-start; display: inline-flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; border-radius: 11px; background: var(--muted); }
+.seg > button {
+  display: inline-flex; align-items: center; gap: 0.45rem; border: 0; background: none; cursor: pointer;
+  padding: 0.45rem 0.9rem; border-radius: 8px; font-size: 0.8125rem; font-weight: 600; color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums; transition: background-color 160ms, color 160ms;
+}
+.seg > button:hover { color: var(--foreground); }
+.seg > button[aria-checked="true"] { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 3px 8px -4px rgb(0 0 0 / .18); }
+
+/* ------------------------------------------------------------------ stamps: the signature */
+.stamp {
+  --ink: var(--ink-green);
+  --rot: -4deg;
+  display: inline-flex; flex-direction: column; align-items: center; gap: 0.1rem;
+  padding: 0.3rem 0.7rem 0.25rem; border: 3px double var(--ink); border-radius: 7px;
+  color: var(--ink); mix-blend-mode: var(--ink-blend); opacity: 0.94;
+  transform: rotate(var(--rot)); filter: url(#ink-rough);
+  font-weight: 800; font-size: 0.8125rem; letter-spacing: 0.16em; text-transform: uppercase; line-height: 1.1;
+  white-space: nowrap; user-select: none;
+}
+.stamp__date { font-family: 'Red Hat Mono', ui-monospace, monospace; font-size: 0.625rem; font-weight: 600; letter-spacing: 0.08em; }
+.stamp--green { --ink: var(--ink-green); }
+.stamp--blue { --ink: var(--ink-blue); }
+.stamp--violet { --ink: var(--ink-violet); }
+.stamp--round {
+  width: 3.75rem; height: 3.75rem; border-radius: 50%; padding: 0; justify-content: center; gap: 0;
+  --rot: -9deg;
+}
+.stamp--round .stamp__big { font-size: 1.25rem; letter-spacing: 0.02em; line-height: 1; }
+.stamp--round .stamp__small { font-size: 0.5rem; letter-spacing: 0.18em; font-weight: 700; }
+.stamp--pending { border-style: dashed; border-width: 2px; opacity: 0.8; }
+.is-pressing .stamp { animation: stamp-down 170ms cubic-bezier(.16, 1, .3, 1) both; }
+.is-pressing .stamp:nth-of-type(2) { animation-delay: 40ms; }
+@keyframes stamp-down {
+  from { transform: rotate(calc(var(--rot) - 5deg)) scale(1.28); opacity: 0.35; }
+  to { transform: rotate(var(--rot)) scale(1); opacity: 0.94; }
+}
+
+/* ------------------------------------------------------------------ shell */
+.app { min-height: 100dvh; }
+.column { min-width: 0; }
+.sidebar { display: none; }
+.topbar {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
+  gap: 0.75rem; padding: 0.625rem 1rem; background: var(--sidebar); color: var(--sidebar-foreground);
+  border-bottom: 1px solid var(--sidebar-border);
+}
+.tabbar {
+  position: fixed; inset: auto 0 0 0; z-index: 20; display: flex; gap: 0.25rem;
+  padding: 0.375rem 0.75rem max(0.5rem, env(safe-area-inset-bottom));
+  background: var(--sidebar); border-top: 1px solid var(--sidebar-border);
+}
+.tab {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.45rem 0;
+  border-radius: 10px; color: var(--sidebar-foreground); font-size: 0.6875rem; font-weight: 600; text-decoration: none;
+}
+.tab .i { width: 1.25rem; height: 1.25rem; }
+.tab[aria-current="page"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+
+.brand { display: inline-flex; align-items: center; gap: 0.7rem; text-decoration: none; }
+.brand__seal {
+  display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+  border: 3px double var(--foil); color: var(--foil);
+}
+.brand__name { font-size: 1.1875rem; font-weight: 800; letter-spacing: -0.02em; color: var(--foil); }
+
+.main { min-width: 0; padding: 1.5rem 1rem 7rem; overflow-x: clip; }
+.page { width: 100%; max-width: 66rem; margin: 0 auto; }
+
+@media (min-width: 768px) {
+  .app { display: grid; grid-template-columns: 16rem minmax(0, 1fr); }
+  .topbar, .tabbar { display: none; }
+  .sidebar {
+    position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 2.25rem;
+    padding: 1.625rem 1.125rem 1.25rem; background: var(--sidebar); color: var(--sidebar-foreground);
+    border-right: 1px solid var(--sidebar-border);
+  }
+  .main { padding: 2.5rem 2.5rem 2.5rem; }
+}
+.nav { display: flex; flex-direction: column; gap: 0.25rem; }
+.nav a {
+  display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem; border-radius: 10px;
+  font-size: 0.875rem; font-weight: 600; text-decoration: none; color: var(--sidebar-foreground);
+  transition: background-color 160ms, color 160ms;
+}
+.nav a:hover { background: color-mix(in srgb, var(--sidebar-accent) 60%, transparent); }
+.nav a .i { width: 1.125rem; height: 1.125rem; }
+.nav a[aria-current="page"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.nav a[aria-current="page"] .i { color: var(--foil); }
+.sidebar__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.75rem; border-radius: 999px;
+  border: 1px solid currentColor; font-size: 0.75rem; font-variant-numeric: tabular-nums;
+}
+.sidebar .status-pill, .topbar .status-pill { border-color: var(--sidebar-border); }
+.status-pill__dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #74D6A5; box-shadow: 0 0 0 3px rgb(116 214 165 / 0.18); }
+.main .status-pill { border-color: var(--border); color: var(--muted-foreground); }
+.main .status-pill__dot { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 20%, transparent); }
+.theme-btn { color: var(--sidebar-foreground); }
+.theme-btn:hover { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
+.theme-btn .i-sun { display: none; }
+.dark .theme-btn .i-sun { display: block; }
+.dark .theme-btn .i-moon { display: none; }
+
+/* ------------------------------------------------------------------ screens */
+.screen { display: none; }
+body[data-screen="practice"] .screen[data-screen="practice"],
+body[data-screen="home"] .screen[data-screen="home"],
+body[data-screen="settings"] .screen[data-screen="settings"] { display: flex; }
+body[data-screen="call"] .app { display: none; }
+.call { display: none; }
+body[data-screen="call"] .call { display: flex; }
+
+.poster {
+  font-size: clamp(2.75rem, 1.6rem + 3.2vw, 4.5rem); font-weight: 800; letter-spacing: -0.04em; line-height: 0.92;
+}
+.lede { color: var(--muted-foreground); font-size: 1rem; max-width: 60ch; }
+
+/* ------------------------------------------------------------------ practice */
+.practice { flex-direction: column; gap: 1.75rem; min-height: calc(100dvh - 5rem); }
+.practice-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem 1.5rem; }
+.practice-head .session { display: flex; align-items: center; gap: 0.875rem; padding-bottom: 0.2rem; }
+.chip-mono {
+  display: inline-flex; align-items: center; height: 1.625rem; padding: 0 0.625rem; border-radius: 7px;
+  border: 1px solid var(--input); font: 500 0.75rem 'Red Hat Mono', ui-monospace, monospace; color: var(--foreground);
+}
+.head-actions { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+
+.spread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1.75rem; flex: 1; position: relative; }
+.turn { display: flex; flex-direction: column; gap: 0.75rem; }
+.msg { max-width: min(34rem, 100%); padding: 0.7rem 1rem; border-radius: 16px; font-size: 0.9375rem; line-height: 1.5; }
+.msg--learner {
+  align-self: flex-end; max-width: min(34rem, 88%); background: var(--bubble); color: var(--bubble-foreground);
+  border: 1px solid var(--bubble-border); border-bottom-right-radius: 5px;
+}
+.msg--learner .i { display: inline-block; vertical-align: -2px; margin-right: 0.4rem; opacity: 0.8; width: 0.875rem; height: 0.875rem; }
+.reply { align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; max-width: min(34rem, 92%); min-width: 0; }
+.msg--tutor {
+  background: var(--card); color: var(--card-foreground); border: 1px solid var(--border);
+  border-bottom-left-radius: 5px; box-shadow: var(--shadow-soft);
+}
+.cursor {
+  display: inline-block; width: 0.5rem; height: 1.05em; margin-left: 0.15rem; vertical-align: -0.18em;
+  border-radius: 2px; background: var(--primary); animation: blink 1s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+
+.correction {
+  position: relative; align-self: stretch; max-width: 34rem; margin-left: auto; margin-bottom: 0.6rem;
+  padding: 0.95rem 1.1rem 1.9rem; border-radius: 12px; background: var(--card); border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft); font-size: 0.875rem;
+}
+.correction .stamp { position: absolute; bottom: -1.15rem; right: 1rem; --rot: -3deg; }
+.diff { line-height: 1.65; }
+.diff del { color: var(--destructive); text-decoration: line-through 2px color-mix(in srgb, var(--destructive) 75%, transparent); }
+.diff ins { color: var(--success); font-weight: 700; text-decoration: none; }
+.fixes { list-style: none; margin: 0.7rem 0 0; padding: 0.65rem 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.5rem; }
+.fixes li { display: flex; gap: 0.55rem; font-size: 0.8125rem; line-height: 1.5; color: var(--muted-foreground); }
+.fixes li .i { margin-top: 0.2rem; color: var(--warning); width: 0.875rem; height: 0.875rem; }
+.fixes b { color: var(--foreground); font-weight: 700; }
+.verdict { align-self: flex-end; padding: 0.15rem 0.5rem 0 0; }
+
+.timing { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0 0.25rem; width: 100%; }
+.timing__line {
+  font: 500 0.6875rem 'Red Hat Mono', ui-monospace, monospace; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--muted-foreground); font-variant-numeric: tabular-nums; line-height: 1.6;
+}
+.timing__line b { color: var(--foreground); font-weight: 600; }
+.timing__line .mrz { color: color-mix(in srgb, var(--muted-foreground) 55%, transparent); letter-spacing: 0.02em; }
+.timing__bar { position: relative; width: min(100%, 22rem); height: 4px; border-radius: 2px; background: var(--muted); overflow: hidden; }
+.timing__bar span { position: absolute; top: 0; bottom: 0; left: var(--from); width: calc(var(--to) - var(--from)); }
+.timing__bar .heard { background: var(--ink-blue); }
+.timing__bar .think { background: color-mix(in srgb, var(--muted-foreground) 35%, transparent); }
+.timing__bar .word { background: var(--ink-ochre); }
+.timing__bar .voice { background: var(--primary); }
+.timing__bar span + span { box-shadow: inset 1px 0 0 var(--card); }
+.speaking { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--primary); font: 600 0.6875rem 'Red Hat Mono', ui-monospace, monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+.speaking .i { animation: pulse 1.3s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+@media (min-width: 900px) {
+  .spread::before {
+    content: ""; position: absolute; top: -0.5rem; bottom: 0.5rem; left: 50%;
+    border-left: 1.5px dashed var(--fold);
+  }
+  .turn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 3.5rem; row-gap: 0.75rem; align-items: start; }
+  .turn > .msg--learner { grid-column: 2; grid-row: 1; justify-self: start; border-bottom-right-radius: 16px; border-bottom-left-radius: 5px; }
+  .turn > .correction, .turn > .verdict { grid-column: 2; grid-row: 2; margin-left: 0; justify-self: stretch; }
+  .turn > .verdict { justify-self: start; align-self: start; padding: 0.35rem 0 0 0.6rem; }
+  .turn > .msg--learner { max-width: 100%; }
+  .turn > .reply { grid-column: 1; grid-row: 2; justify-self: end; align-items: flex-end; max-width: 100%; }
+  .turn > .reply .msg--tutor { border-bottom-left-radius: 16px; border-bottom-right-radius: 5px; }
+  .timing { align-items: flex-end; text-align: right; }
+  .timing__bar { margin-left: auto; }
+}
+
+.composer {
+  position: sticky; bottom: 5.5rem; display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.5rem;
+  border-radius: 16px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-soft);
+  transition: box-shadow 160ms, border-color 160ms;
+}
+.composer:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent), var(--shadow-soft); }
+.composer textarea {
+  flex: 1; min-height: 2.25rem; max-height: 10rem; resize: none; border: 0; outline: none; background: transparent;
+  padding: 0.5rem 0.5rem; font: inherit; font-size: 0.9375rem; color: var(--foreground); field-sizing: content;
+}
+.composer textarea:focus-visible { box-shadow: none; }
+@media (min-width: 768px) { .composer { bottom: 1.5rem; } }
+
+/* ------------------------------------------------------------------ home */
+.home { flex-direction: column; gap: 2.75rem; }
+.hero { position: relative; padding: 2rem 0 0.5rem; isolation: isolate; }
+.hero__rosette {
+  position: absolute; z-index: -1; width: min(44rem, 120vw); aspect-ratio: 1; right: -12rem; top: 50%; transform: translateY(-50%); pointer-events: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%); mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
+}
+.hero__body { display: flex; flex-direction: column; align-items: flex-start; gap: 1.5rem; max-width: 46rem; }
+.pill {
+  display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border); font-size: 0.8125rem; font-weight: 600;
+}
+.pill .i { color: var(--success); }
+.poster--xl { font-size: clamp(3rem, 1.4rem + 4.6vw, 6rem); max-width: 13ch; }
+.hero .lede { font-size: 1.125rem; max-width: 44ch; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+.datapage {
+  display: grid; grid-template-columns: 1fr; background: var(--card); border: 1px solid var(--border);
+  border-radius: 14px; box-shadow: var(--shadow-soft);
+}
+.field-cell { padding: 1.25rem 1.5rem 1.35rem; display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+.field-cell + .field-cell { border-top: 1px solid var(--border); }
+.field-cell__head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 1.5rem; }
+.field-cell__head .i { color: var(--primary); }
+.field-cell p { font-size: 0.875rem; color: var(--muted-foreground); }
+.field-cell .value { color: var(--foreground); font-weight: 600; }
+.field-cell .btn--link { align-self: flex-start; }
+@media (min-width: 900px) {
+  .datapage { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .field-cell + .field-cell { border-top: 0; border-left: 1px solid var(--border); }
+}
+
+.steps h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 1.25rem; }
+.steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; }
+.step { display: grid; grid-template-columns: auto 1fr; gap: 0.95rem; padding-top: 1.1rem; border-top: 1px solid var(--border); }
+.step h3 { font-size: 0.9375rem; font-weight: 700; margin-bottom: 0.2rem; }
+.step p { font-size: 0.875rem; color: var(--muted-foreground); }
+.step p a { color: var(--primary); font-weight: 600; }
+.seal {
+  display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+  border: 3px double var(--ink-green); color: var(--ink-green); font-weight: 800; font-size: 0.875rem;
+  transform: rotate(-8deg); mix-blend-mode: var(--ink-blend); filter: url(#ink-rough);
+}
+.seal--open { border: 2px dashed var(--input); color: var(--muted-foreground); filter: none; transform: none; }
+@media (min-width: 900px) { .steps ol { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; } }
+
+.guilloche path { fill: none; stroke: var(--guilloche-ink); stroke-width: 0.7; vector-effect: non-scaling-stroke; }
+
+/* ------------------------------------------------------------------ settings */
+.settings { flex-direction: column; gap: 2.25rem; }
+.page--wide { max-width: 74rem; }
+.page-head { display: flex; flex-direction: column; gap: 0.9rem; }
+.settings-layout { display: grid; gap: 1.5rem; }
+.index {
+  display: flex; gap: 0.375rem; overflow-x: auto; padding-bottom: 0.25rem; margin: 0 -1rem; padding-inline: 1rem;
+  scrollbar-width: none;
+}
+.index button {
+  display: inline-flex; align-items: center; gap: 0.6rem; flex-shrink: 0; border: 1px solid var(--border);
+  background: var(--card); padding: 0.45rem 0.75rem; border-radius: 9px; font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+}
+.index__tab { width: 0.625rem; height: 0.875rem; border-radius: 2px 2px 3px 3px; background: var(--ink); flex-shrink: 0; }
+.index button[aria-current="true"] { border-color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, var(--card)); }
+@media (min-width: 1024px) {
+  .settings-layout { grid-template-columns: 12.5rem minmax(0, 1fr); gap: 3rem; align-items: start; }
+  .index { position: sticky; top: 2.5rem; flex-direction: column; overflow: visible; margin: 0; padding: 0; }
+  .index button { border-color: transparent; background: transparent; padding: 0.55rem 0.75rem; justify-content: flex-start; }
+  .index button:hover { background: var(--card); }
+  .index button[aria-current="true"] { border-color: var(--ink); }
+}
+.sections { display: flex; flex-direction: column; min-width: 0; }
+.sect { --ink: var(--ink-blue); display: flex; flex-direction: column; gap: 1.5rem; padding: 2.25rem 0; border-top: 1px solid var(--border); scroll-margin-top: 2rem; }
+.sect:first-child { border-top: 0; padding-top: 0.25rem; }
+.sect__head { display: grid; grid-template-columns: auto 1fr; gap: 1rem; align-items: start; }
+.sect__seal {
+  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%;
+  border: 3px double var(--ink); color: var(--ink); mix-blend-mode: var(--ink-blend);
+}
+.sect__seal .i { width: 1.25rem; height: 1.25rem; }
+.sect__head h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.15; }
+.sect__head p { color: var(--muted-foreground); font-size: 0.875rem; margin-top: 0.3rem; max-width: 62ch; }
+.sect h3 { font-size: 0.9375rem; font-weight: 700; }
+.stack { display: flex; flex-direction: column; gap: 0.6rem; }
+.stack-lg { display: flex; flex-direction: column; gap: 1.75rem; }
+
+.providers { display: grid; gap: 0.75rem; }
+@media (min-width: 640px) { .providers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1180px) { .providers { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.provider {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; text-align: left;
+  padding: 0.95rem 1rem; border-radius: 12px; border: 1px solid var(--border); background: var(--card); cursor: pointer;
+  transition: border-color 140ms, transform 120ms;
+}
+.provider:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.provider:active { transform: scale(0.985); }
+.provider[aria-checked="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.provider__top { display: flex; align-items: center; gap: 0.6rem; width: 100%; }
+.provider__icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; background: var(--secondary); color: var(--primary); }
+.provider[aria-checked="true"] .provider__icon { background: var(--primary); color: var(--primary-foreground); }
+.provider__name { font-weight: 700; font-size: 0.9375rem; }
+.provider__top .badge { margin-left: auto; }
+.provider__desc { font-size: 0.75rem; line-height: 1.5; color: var(--muted-foreground); }
+.provider__key { display: inline-flex; align-items: center; gap: 0.3rem; margin-top: auto; font-size: 0.6875rem; color: var(--muted-foreground); }
+
+.grid-2 { display: grid; gap: 1.25rem; }
+@media (min-width: 900px) { .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.field { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.field__row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2rem; }
+.with-btn { position: relative; }
+.with-btn .input { padding-right: 2.5rem; }
+.with-btn .btn { position: absolute; right: 0.25rem; top: 50%; transform: translateY(-50%); }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.chips button {
+  border: 1px solid var(--input); background: var(--card); border-radius: 999px; padding: 0.3rem 0.8rem; cursor: pointer;
+  font: 500 0.75rem 'Red Hat Mono', ui-monospace, monospace;
+}
+.chips button:hover { border-color: var(--primary); }
+.chips button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+.alert {
+  display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; padding: 0.85rem 1rem; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--card); font-size: 0.875rem;
+}
+.alert > .i { margin-top: 0.15rem; }
+.alert__title { font-weight: 700; }
+.alert__desc { grid-column: 2; color: var(--muted-foreground); }
+.alert--ok > .i { color: var(--success); }
+
+.form-foot { display: flex; flex-direction: column-reverse; gap: 0.75rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.form-foot .end { display: flex; flex-direction: column; gap: 0.75rem; }
+@media (min-width: 640px) {
+  .form-foot { flex-direction: row; align-items: center; }
+  .form-foot .end { flex-direction: row; margin-left: auto; }
+}
+
+.ready { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.ready li { display: flex; gap: 0.6rem; font-size: 0.875rem; }
+.ready li .i { margin-top: 0.2rem; color: var(--success); }
+.ready .sub { color: var(--muted-foreground); font-family: 'Red Hat Mono', ui-monospace, monospace; font-size: 0.75rem; word-break: break-all; }
+.inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+
+.engines { display: grid; gap: 0.5rem; }
+@media (min-width: 640px) { .engines { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.engine { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid var(--border); background: var(--card); text-align: left; cursor: pointer; }
+.engine[aria-checked="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.engine[aria-disabled="true"] { opacity: 0.62; cursor: not-allowed; }
+.engine strong { font-size: 0.875rem; }
+.engine span { font-size: 0.75rem; color: var(--muted-foreground); }
+.engine code { font-size: 0.6875rem; padding: 0.05rem 0.3rem; }
+
+.models { display: flex; flex-direction: column; gap: 0.5rem; }
+.model { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.8rem 0.9rem; border-radius: 10px; border: 1px solid var(--border); background: var(--card); }
+.model.is-selected { border-color: var(--primary); }
+.model__row { display: flex; align-items: flex-start; gap: 0.75rem; }
+.radio { flex-shrink: 0; margin-top: 0.2rem; width: 1rem; height: 1rem; border-radius: 50%; border: 1.5px solid var(--input); display: grid; place-items: center; background: var(--card); padding: 0; cursor: pointer; }
+.radio[aria-checked="true"] { border-color: var(--primary); }
+.radio[aria-checked="true"]::after { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--primary); }
+.radio[aria-disabled="true"] { opacity: 0.5; }
+.model__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.model__title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+.model__title strong { font-size: 0.875rem; }
+.model__meta { font-size: 0.75rem; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.model__actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.progress { display: flex; align-items: center; gap: 0.6rem; }
+.progress__track { flex: 1; height: 0.4rem; border-radius: 999px; background: var(--muted); overflow: hidden; }
+.progress__fill { height: 100%; width: 41%; border-radius: 999px; background: var(--ink-green); }
+.progress__text { font: 500 0.75rem 'Red Hat Mono', ui-monospace, monospace; color: var(--muted-foreground); }
+
+.voices { display: flex; flex-direction: column; gap: 0.9rem; }
+.voices h4 { font-size: 0.875rem; font-weight: 700; margin-bottom: 0.45rem; }
+.voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.voice-row + .voice-row { margin-top: 0.5rem; }
+.voice-row__label { width: 3.5rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.voice { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 9px; background: var(--card); }
+.voice > button:first-child { border: 0; background: none; padding: 0.35rem 0.4rem 0.35rem 0.75rem; font-size: 0.8125rem; cursor: pointer; border-radius: 9px 0 0 9px; }
+.voice.is-selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.voice.is-selected > button:first-child { font-weight: 700; }
+.voice .btn--icon-xs { margin-right: 0.2rem; }
+.voice.is-playing .btn--icon-xs { color: var(--primary); }
+
+/* ------------------------------------------------------------------ call */
+.call {
+  position: fixed; inset: 0; z-index: 50; flex-direction: column; align-items: center; gap: 1.5rem;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(2rem, env(safe-area-inset-bottom));
+  background: var(--background) var(--page-iris); overflow: hidden; isolation: isolate;
+}
+.call__bg {
+  position: absolute; z-index: -1; width: min(58rem, 165vw); aspect-ratio: 1; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  -webkit-mask-image: radial-gradient(closest-side, #000 25%, transparent 78%); mask-image: radial-gradient(closest-side, #000 25%, transparent 78%);
+}
+.call__head { display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 28rem; min-height: 3.75rem; }
+.live { display: inline-flex; align-items: center; gap: 0.55rem; font: 600 0.875rem 'Red Hat Mono', ui-monospace, monospace; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.live__dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--success); animation: pulse 1.6s ease-in-out infinite; }
+.call__center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem; width: 100%; }
+.orb {
+  --level: 0;
+  position: relative; width: min(64vw, 18rem); aspect-ratio: 1; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
+  border: 4px double var(--primary);
+  box-shadow: 0 18px 40px -18px color-mix(in srgb, var(--primary) 55%, transparent);
+  transform: scale(calc(0.94 + var(--level) * 0.12));
+  transition: transform 90ms linear;
+}
+.orb__rosette { position: absolute; inset: 6%; width: 88%; height: 88%; animation: spin 48s linear infinite; }
+.orb__rosette path { stroke: color-mix(in srgb, var(--primary) 55%, transparent); stroke-width: 0.8; }
+.orb__core {
+  position: relative; display: grid; place-items: center; width: 34%; aspect-ratio: 1; border-radius: 50%;
+  background: var(--primary); color: var(--primary-foreground); box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--primary) 70%, transparent);
+}
+.orb__core .i { width: 2rem; height: 2rem; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.call__status { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; text-align: center; min-height: 1.75rem; }
+.captions { display: flex; flex-direction: column; gap: 0.6rem; width: 100%; max-width: 28rem; text-align: center; max-height: 30dvh; overflow-y: auto; }
+.captions .you { font-size: 0.875rem; color: var(--muted-foreground); }
+.captions .you .i { display: inline-block; vertical-align: -2px; margin-right: 0.3rem; width: 0.875rem; height: 0.875rem; }
+.captions .tutor { font-size: 1.0625rem; line-height: 1.55; }
+.captions .note { font: 500 0.6875rem 'Red Hat Mono', ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); margin-top: 0.3rem; }
+.call__controls { display: flex; align-items: center; gap: 1.25rem; }
+.round {
+  display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--card); color: var(--foreground); cursor: pointer; text-decoration: none; box-shadow: var(--shadow-soft);
+  transition: transform 120ms cubic-bezier(.16,1,.3,1), background-color 140ms;
+}
+.round:active { transform: scale(0.94); }
+.round .i { width: 1.5rem; height: 1.5rem; }
+.round[aria-pressed="true"] { background: var(--secondary); border-color: var(--input); }
+.round--end { width: 4rem; height: 4rem; background: var(--destructive-solid); color: #fff; border-color: transparent; box-shadow: 0 10px 24px -10px rgb(179 38 30 / 0.7); }
+.round--end .i { width: 1.75rem; height: 1.75rem; }
+
+/* ------------------------------------------------------------------ mockup switcher (not part of the design) */
+.mock-switch {
+  position: fixed; z-index: 100; top: 0.6rem; right: 0.6rem; display: flex; gap: 0.15rem; padding: 0.2rem;
+  border-radius: 999px; background: rgb(17 17 17 / 0.88); color: #fff; font: 500 0.6875rem/1 system-ui, sans-serif;
+  box-shadow: 0 6px 18px -6px rgb(0 0 0 / 0.45);
+}
+.mock-switch button { border: 0; background: none; color: inherit; padding: 0.4rem 0.6rem; border-radius: 999px; cursor: pointer; font: inherit; }
+.mock-switch button[aria-pressed="true"] { background: #fff; color: #111; }
+.mock-switch .sep { width: 1px; margin: 0.25rem 0.15rem; background: rgb(255 255 255 / 0.25); }
+@media (max-width: 767px) {
+  .mock-switch { top: 0.55rem; right: 3.4rem; }
+  .mock-switch button { padding: 0.4rem 0.45rem; }
+  .mock-switch [data-short] { font-size: 0; }
+  .mock-switch [data-short]::after { content: attr(data-short); font-size: 0.6875rem; }
+  body[data-screen="call"] .mock-switch { right: auto; left: 50%; transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .orb { transform: none; }
+}
+</style>
+</head>
+<body data-screen="practice">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="ink-rough" x="-10%" y="-20%" width="120%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="1.7" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-messages" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+  <symbol id="i-phone-off" viewBox="0 0 24 24"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" x2="2" y1="2" y2="22"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect width="16" height="16" x="4" y="4" rx="2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-captions" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></symbol>
+  <symbol id="i-hdd" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M12.67 19a2 2 0 0 0 1.416-.588l6.154-6.172a6 6 0 0 0-8.49-8.49L5.586 9.914A2 2 0 0 0 5 11.328V18a1 1 0 0 0 1 1z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/></symbol>
+  <symbol id="i-gem" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-plug-zap" viewBox="0 0 24 24"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M21 6H3"/><path d="M7 12H3"/><path d="M7 18H3"/><path d="M12 18a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L11 14"/><path d="M11 10v4h4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="7 4 19 12 7 20 7 4"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+</svg>
+
+<div class="mock-switch" role="toolbar" aria-label="Mockup controls">
+  <button type="button" data-screen-btn="home" data-short="H" title="Home">Home</button>
+  <button type="button" data-screen-btn="practice" data-short="P" title="Practice">Practice</button>
+  <button type="button" data-screen-btn="settings" data-short="S" title="Settings">Settings</button>
+  <button type="button" data-screen-btn="call" data-short="C" title="Call">Call</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button type="button" data-theme-btn title="Theme">Dark</button>
+</div>
+
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="#home" data-go="home" aria-label="voice-tutor, home">
+      <span class="brand__seal" aria-hidden="true"><svg class="i"><use href="#i-audio"/></svg></span>
+      <span class="brand__name">voice-tutor</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="#home" data-go="home"><svg class="i" aria-hidden="true"><use href="#i-house"/></svg>Home</a>
+      <a href="#practice" data-go="practice"><svg class="i" aria-hidden="true"><use href="#i-messages"/></svg>Practice</a>
+      <a href="#settings" data-go="settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+    </nav>
+    <div class="sidebar__foot">
+      <div class="status-pill" role="status"><span class="status-pill__dot" aria-hidden="true"></span>API online · v0.1.0</div>
+      <button type="button" class="btn btn--ghost btn--icon theme-btn" data-theme-toggle aria-label="Switch to dark theme">
+        <svg class="i i-moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="i i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="column">
+    <header class="topbar">
+      <a class="brand" href="#home" data-go="home" aria-label="voice-tutor, home">
+        <span class="brand__seal" aria-hidden="true"><svg class="i"><use href="#i-audio"/></svg></span>
+        <span class="brand__name">voice-tutor</span>
+      </a>
+      <button type="button" class="btn btn--ghost btn--icon theme-btn" data-theme-toggle aria-label="Switch to dark theme">
+        <svg class="i i-moon" aria-hidden="true"><use href="#i-moon"/></svg><svg class="i i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+    </header>
+
+    <main class="main">
+      <!-- ============================================================ PRACTICE -->
+      <section class="screen page practice" data-screen="practice" aria-labelledby="practice-title">
+        <header class="practice-head">
+          <h1 id="practice-title" class="poster">Practice</h1>
+          <div class="session">
+            <span class="stamp stamp--round stamp--blue" role="img" aria-label="Level B1">
+              <span class="stamp__small" aria-hidden="true">Level</span>
+              <span class="stamp__big" aria-hidden="true">B1</span>
+              <span class="stamp__small" aria-hidden="true">CEFR</span>
+            </span>
+            <span class="chip-mono">ollama · llama3.2:3b</span>
+          </div>
+          <div class="head-actions">
+            <a class="btn btn--primary btn--sm" href="#call" data-go="call" title="Talk hands-free, like a phone call"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>Call</a>
+            <button type="button" class="btn btn--ghost btn--sm" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-volume"/></svg>Voice on</button>
+          </div>
+        </header>
+
+        <ol class="spread" aria-label="Conversation" aria-live="polite">
+          <li class="turn">
+            <div class="msg msg--learner"><svg class="i" role="img" aria-label="Spoken"><use href="#i-mic"/></svg>Yesterday I go to the cinema with my friends and we watch a horror movie.</div>
+            <div class="correction" aria-label="Correction">
+              <span class="stamp stamp--violet" role="img" aria-label="2 corrections">
+                <span aria-hidden="true">2 corrections</span>
+                <span class="stamp__date" aria-hidden="true">30 NOV 2026 · 18:42</span>
+              </span>
+              <p class="diff">Yesterday I <del><span class="sr-only">remove: </span>go</del> <ins><span class="sr-only">add: </span>went</ins> to the cinema with my friends and we <del><span class="sr-only">remove: </span>watch</del> <ins><span class="sr-only">add: </span>watched</ins> a horror movie.</p>
+              <ul class="fixes">
+                <li><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span><b>go → went</b> Usa el pasado simple para acciones terminadas: «yesterday» indica que ya pasó.</span></li>
+                <li><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span><b>watch → watched</b> También en pasado: la película ya terminó.</span></li>
+              </ul>
+            </div>
+            <div class="reply">
+              <div class="msg msg--tutor">Oh, a horror movie! Which one did you see? I love a good scare, but I always end up watching through my fingers.</div>
+              <div class="timing" title="Latency: speech recognition, then until the tutor's first word, first sound and whole reply. Voice to voice = heard + first sound">
+                <p class="timing__line">heard <b>0.6</b> s · first word <b>0.9</b> s · first sound <b>1.3</b> s · reply <b>3.8</b> s<span class="mrz" aria-hidden="true"> &lt;&lt;&lt;&lt;</span></p>
+                <div class="timing__bar" aria-hidden="true">
+                  <span class="heard" style="--from:0%;--to:13.6%"></span>
+                  <span class="think" style="--from:13.6%;--to:34.1%"></span>
+                  <span class="word" style="--from:34.1%;--to:43.2%"></span>
+                  <span class="voice" style="--from:43.2%;--to:100%"></span>
+                </div>
+              </div>
+            </div>
+          </li>
+
+          <li class="turn">
+            <div class="msg msg--learner">It was The Conjuring. I was very scared but it was fun.</div>
+            <div class="verdict">
+              <span class="stamp stamp--green" role="img" aria-label="Looks good">
+                <span aria-hidden="true">Looks good</span>
+                <span class="stamp__date" aria-hidden="true">30 NOV 2026 · 18:43</span>
+              </span>
+            </div>
+            <div class="reply">
+              <div class="msg msg--tutor">The Conjuring is a classic! What was the scariest moment for you?<span class="cursor" aria-hidden="true"></span></div>
+              <div class="timing">
+                <span class="speaking"><svg class="i" role="img" aria-label="Speaking"><use href="#i-volume"/></svg><span aria-hidden="true">Speaking</span></span>
+              </div>
+            </div>
+          </li>
+        </ol>
+
+        <form class="composer" onsubmit="return false">
+          <textarea aria-label="Message" rows="1" placeholder="Write in English, or press the mic and speak"></textarea>
+          <button type="button" class="btn btn--secondary btn--icon" aria-label="Speak" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+          <button type="button" class="btn btn--secondary btn--icon" aria-label="Stop"><svg class="i i--fill" aria-hidden="true"><use href="#i-square"/></svg></button>
+        </form>
+      </section>
+
+      <!-- ============================================================ HOME -->
+      <section class="screen page home" data-screen="home">
+        <section class="hero" aria-labelledby="welcome">
+          <svg class="guilloche hero__rosette" data-guilloche="hero" aria-hidden="true"></svg>
+          <div class="hero__body">
+            <p class="pill"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Private · runs on your own machine</p>
+            <h1 id="welcome" class="poster poster--xl">Speak English with confidence.</h1>
+            <p class="lede">Your personal speaking coach: real conversations, gentle corrections and honest pronunciation feedback, at your own pace.</p>
+            <div class="actions">
+              <a class="btn btn--primary btn--lg" href="#practice" data-go="practice"><svg class="i" aria-hidden="true"><use href="#i-messages"/></svg>Start a conversation</a>
+              <a class="btn btn--outline btn--lg" href="#settings" data-go="settings">Choose a language model<svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+            </div>
+          </div>
+        </section>
+
+        <section class="datapage" aria-label="Status">
+          <div class="field-cell">
+            <div class="field-cell__head"><span class="data-label"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>Backend</span><span class="badge badge--success">Online</span></div>
+            <p>Version <span class="value mono">0.1.0</span> at <code>http://localhost:8080</code></p>
+          </div>
+          <div class="field-cell">
+            <div class="field-cell__head"><span class="data-label"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Language model</span><span class="badge badge--secondary">Saved in the app</span></div>
+            <p><span class="value">Ollama</span> · <code>llama3.2:3b</code></p>
+            <a class="btn btn--link btn--sm" href="#settings" data-go="settings">Change</a>
+          </div>
+          <div class="field-cell">
+            <div class="field-cell__head"><span class="data-label"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg>Voice</span><span class="badge badge--outline">Half set up</span></div>
+            <p>You can speak to your tutor; its voice needs a one-time setup.</p>
+            <a class="btn btn--link btn--sm" href="#settings" data-go="settings">Set it up</a>
+          </div>
+        </section>
+
+        <section class="steps" aria-labelledby="getting-started">
+          <h2 id="getting-started">Getting started</h2>
+          <ol aria-labelledby="getting-started">
+            <li class="step"><span class="seal"><svg class="i" role="img" aria-label="Done"><use href="#i-check"/></svg></span><div><h3>Start the backend</h3><p>It runs the tutor on your machine.</p></div></li>
+            <li class="step"><span class="seal"><svg class="i" role="img" aria-label="Done"><use href="#i-check"/></svg></span><div><h3>Pick a language model</h3><p>Ollama, Ollama Cloud, OpenAI, Anthropic, Gemini or any compatible server.</p></div></li>
+            <li class="step"><span class="seal seal--open">3</span><div><h3>Have your first conversation</h3><p>Write or speak to your tutor in <a href="#practice" data-go="practice">Practice</a>.</p></div></li>
+          </ol>
+        </section>
+      </section>
+
+      <!-- ============================================================ SETTINGS -->
+      <section class="screen page page--wide settings" data-screen="settings">
+        <header class="page-head">
+          <h1 class="poster">Settings</h1>
+          <p class="lede">The model your tutor thinks with, its voice, how you learn, and how the app looks.</p>
+        </header>
+
+        <div class="settings-layout">
+          <nav class="index" aria-label="Settings sections">
+            <button type="button" data-jump="s-llm" aria-current="true" style="--ink:var(--ink-blue)"><span class="index__tab" aria-hidden="true"></span>Language model</button>
+            <button type="button" data-jump="s-voice" style="--ink:var(--ink-green)"><span class="index__tab" aria-hidden="true"></span>Voice</button>
+            <button type="button" data-jump="s-learning" style="--ink:var(--ink-violet)"><span class="index__tab" aria-hidden="true"></span>Learning</button>
+            <button type="button" data-jump="s-appearance" style="--ink:var(--ink-ochre)"><span class="index__tab" aria-hidden="true"></span>Appearance</button>
+            <button type="button" data-jump="s-backend" style="--ink:var(--ink-black)"><span class="index__tab" aria-hidden="true"></span>Backend</button>
+          </nav>
+
+          <div class="sections">
+            <!-- Language model -->
+            <section class="sect" id="s-llm" style="--ink:var(--ink-blue)" aria-labelledby="h-llm">
+              <header class="sect__head">
+                <span class="sect__seal" aria-hidden="true"><svg class="i"><use href="#i-bot"/></svg></span>
+                <div>
+                  <h2 id="h-llm">Language model</h2>
+                  <p>Pick who answers: a model on this computer, a free cloud tier, or your own API key. Keys stay in the backend and are never shown again.</p>
+                </div>
+              </header>
+
+              <div class="providers" role="radiogroup" aria-label="Provider">
+                <button type="button" role="radio" aria-checked="true" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-hdd"/></svg></span><span class="provider__name">Ollama</span><span class="badge badge--success">Active</span></span>
+                  <span class="provider__desc">Open models running on this computer with Ollama. Free and private.</span>
+                </button>
+                <button type="button" role="radio" aria-checked="false" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-cloud"/></svg></span><span class="provider__name">Ollama Cloud</span><span class="badge badge--secondary">Saved</span></span>
+                  <span class="provider__desc">Large open models hosted by Ollama. Free tier with usage limits.</span>
+                  <span class="provider__key"><svg class="i i--sm" aria-hidden="true"><use href="#i-key"/></svg>API key</span>
+                </button>
+                <button type="button" role="radio" aria-checked="false" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg></span><span class="provider__name">OpenAI</span></span>
+                  <span class="provider__desc">GPT models through the OpenAI API. Paid per token.</span>
+                  <span class="provider__key"><svg class="i i--sm" aria-hidden="true"><use href="#i-key"/></svg>API key</span>
+                </button>
+                <button type="button" role="radio" aria-checked="false" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-feather"/></svg></span><span class="provider__name">Anthropic</span></span>
+                  <span class="provider__desc">Claude models through the Anthropic API. Paid per token.</span>
+                  <span class="provider__key"><svg class="i i--sm" aria-hidden="true"><use href="#i-key"/></svg>API key</span>
+                </button>
+                <button type="button" role="radio" aria-checked="false" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-gem"/></svg></span><span class="provider__name">Google Gemini</span></span>
+                  <span class="provider__desc">Gemini models through Google AI Studio. Free tier with usage limits.</span>
+                  <span class="provider__key"><svg class="i i--sm" aria-hidden="true"><use href="#i-key"/></svg>API key</span>
+                </button>
+                <button type="button" role="radio" aria-checked="false" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg></span><span class="provider__name">OpenAI-compatible</span></span>
+                  <span class="provider__desc">Any server that speaks the OpenAI Chat Completions API: llama.cpp, LM Studio, vLLM, OpenRouter, Groq...</span>
+                </button>
+                <button type="button" role="radio" aria-checked="false" class="provider">
+                  <span class="provider__top"><span class="provider__icon"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg></span><span class="provider__name">Anthropic-compatible</span></span>
+                  <span class="provider__desc">Any server that speaks the Anthropic Messages API.</span>
+                </button>
+              </div>
+
+              <div class="grid-2">
+                <div class="field">
+                  <div class="field__row"><label class="label" for="f-url">Base URL</label></div>
+                  <input id="f-url" class="input input--mono" value="http://localhost:11434" aria-describedby="f-url-hint" spellcheck="false">
+                  <p id="f-url-hint" class="hint">From the Docker api, use http://host.docker.internal:11434</p>
+                </div>
+                <div class="field">
+                  <div class="field__row"><label class="label" for="f-key">API key (optional)</label></div>
+                  <div class="with-btn">
+                    <input id="f-key" class="input" type="password" placeholder="Paste your key" autocomplete="off">
+                    <button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Show the key"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stack">
+                <div class="field">
+                  <div class="field__row"><label class="label" for="f-model">Model</label><button type="button" class="btn btn--secondary btn--sm"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Load models</button></div>
+                  <input id="f-model" class="input input--mono" value="llama3.2:3b" placeholder="e.g. gpt-oss:120b" aria-describedby="f-model-hint" spellcheck="false">
+                  <p id="f-model-hint" class="hint">5 models available.</p>
+                </div>
+                <ul class="chips" aria-label="Available models">
+                  <li><button type="button" aria-pressed="true">llama3.2:3b</button></li>
+                  <li><button type="button" aria-pressed="false">gemma3:4b</button></li>
+                  <li><button type="button" aria-pressed="false">qwen3:8b</button></li>
+                  <li><button type="button" aria-pressed="false">gpt-oss:20b</button></li>
+                  <li><button type="button" aria-pressed="false">mistral-small3.2:24b</button></li>
+                </ul>
+              </div>
+
+              <div class="alert alert--ok" role="status">
+                <svg class="i" aria-hidden="true"><use href="#i-circle-check"/></svg>
+                <p class="alert__title">Connected in <span class="mono">412</span> ms</p>
+                <p class="alert__desc">“Hello! I’m ready to practise English with you.”</p>
+              </div>
+
+              <div class="form-foot">
+                <button type="button" class="btn btn--ghost"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg>Reset to defaults</button>
+                <div class="end">
+                  <button type="button" class="btn btn--outline"><svg class="i" aria-hidden="true"><use href="#i-plug-zap"/></svg>Test connection</button>
+                  <button type="button" class="btn btn--primary"><svg class="i" aria-hidden="true"><use href="#i-save"/></svg>Save and use</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Voice -->
+            <section class="sect" id="s-voice" style="--ink:var(--ink-green)" aria-labelledby="h-voice">
+              <header class="sect__head">
+                <span class="sect__seal" aria-hidden="true"><svg class="i"><use href="#i-audio"/></svg></span>
+                <div>
+                  <h2 id="h-voice">Voice</h2>
+                  <p>Turns what you say into text, and the tutor's replies into speech, on your own machine: your voice never leaves it.</p>
+                </div>
+              </header>
+
+              <div class="stack">
+                <ul class="ready">
+                  <li><svg class="i" role="img" aria-label="Ready"><use href="#i-circle-check"/></svg><span><strong>Speech recognition</strong><br><span class="sub">Systran/faster-distil-whisper-small.en</span></span></li>
+                  <li><svg class="i" role="img" aria-label="Ready"><use href="#i-circle-check"/></svg><span><strong>Tutor's voice</strong><br><span class="sub">speaches-ai/Kokoro-82M-v1.0-ONNX</span></span></li>
+                </ul>
+                <div class="inline-row"><code>http://localhost:8000</code><button type="button" class="btn btn--outline btn--sm"><svg class="i" aria-hidden="true"><use href="#i-rotate"/></svg>Check again</button></div>
+              </div>
+
+              <div class="stack">
+                <h3>Speech recognition</h3>
+                <div class="engines" role="radiogroup" aria-label="Speech recognition engine">
+                  <button type="button" role="radio" aria-checked="true" class="engine"><strong>Speaches · CPU</strong><span>Uses an NVIDIA GPU with the <code>nvidia</code> profile</span></button>
+                  <button type="button" role="radio" aria-checked="false" aria-disabled="true" class="engine"><strong>whisper.cpp · GPU</strong><span>Start it with <code>just voice gpu</code> (Linux, AMD or Intel GPU)</span></button>
+                </div>
+                <div class="models" role="radiogroup" aria-label="Speech recognition model">
+                  <div class="model">
+                    <div class="model__row">
+                      <button type="button" class="radio" role="radio" aria-checked="false" aria-labelledby="m1"></button>
+                      <div class="model__body"><div class="model__title"><strong id="m1">Whisper base (English)</strong><span class="model__meta">148 MB · English only</span></div><span class="model__meta">Very fast</span></div>
+                      <div class="model__actions"><button type="button" class="btn btn--outline btn--sm">Use</button><button type="button" class="btn btn--ghost btn--sm">Uninstall</button></div>
+                    </div>
+                  </div>
+                  <div class="model is-selected">
+                    <div class="model__row">
+                      <button type="button" class="radio" role="radio" aria-checked="true" aria-labelledby="m2"></button>
+                      <div class="model__body">
+                        <div class="model__title"><strong id="m2">Distil-Whisper small (English)</strong><span class="badge badge--secondary">Default</span><span class="badge badge--primary">In use</span><span class="model__meta">336 MB · English only</span></div>
+                        <span class="model__meta">Fast, good for most accents</span>
+                        <span class="model__meta">Measured here: 182 ms per second of audio</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="model">
+                    <div class="model__row">
+                      <button type="button" class="radio" role="radio" aria-checked="false" aria-disabled="true" aria-labelledby="m3"></button>
+                      <div class="model__body"><div class="model__title"><strong id="m3">Distil-Whisper medium (English)</strong><span class="model__meta">792 MB · English only</span></div><span class="model__meta">More accurate; slower on CPU</span></div>
+                      <div class="model__actions"><button type="button" class="btn btn--outline btn--sm"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg>Cancel</button></div>
+                    </div>
+                    <div class="progress">
+                      <div class="progress__track" role="progressbar" aria-label="Downloading Distil-Whisper medium (English): 41%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="41"><div class="progress__fill"></div></div>
+                      <span class="progress__text">41% · 325 MB</span>
+                    </div>
+                  </div>
+                  <div class="model">
+                    <div class="model__row">
+                      <button type="button" class="radio" role="radio" aria-checked="false" aria-labelledby="m4"></button>
+                      <div class="model__body"><div class="model__title"><strong id="m4">Whisper small (English)</strong><span class="model__meta">486 MB · English only</span></div><span class="model__meta">A bit slower, a bit more accurate</span></div>
+                      <div class="model__actions"><button type="button" class="btn btn--outline btn--sm"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download (486 MB)</button></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stack">
+                <span class="label">Longest turn</span>
+                <div class="seg" role="radiogroup" aria-label="Longest turn">
+                  <button type="button" role="radio" aria-checked="false">30 s</button>
+                  <button type="button" role="radio" aria-checked="true">1 min</button>
+                  <button type="button" role="radio" aria-checked="false">2 min</button>
+                  <button type="button" role="radio" aria-checked="false">3 min</button>
+                  <button type="button" role="radio" aria-checked="false">5 min</button>
+                </div>
+                <p class="hint">With Distil-Whisper small (English), 1 min of speech take about 11 s to transcribe here.</p>
+              </div>
+
+              <div class="stack">
+                <h3>Tutor's voice</h3>
+                <div class="models" role="radiogroup" aria-label="Voice model">
+                  <div class="model is-selected">
+                    <div class="model__row">
+                      <button type="button" class="radio" role="radio" aria-checked="true" aria-labelledby="v1"></button>
+                      <div class="model__body"><div class="model__title"><strong id="v1">Kokoro</strong><span class="badge badge--secondary">Default</span><span class="badge badge--primary">In use</span><span class="model__meta">354 MB</span></div><span class="model__meta">Natural; 28 English voices (American and British, female and male)</span></div>
+                    </div>
+                  </div>
+                  <div class="model">
+                    <div class="model__row">
+                      <button type="button" class="radio" role="radio" aria-checked="false" aria-labelledby="v2"></button>
+                      <div class="model__body"><div class="model__title"><strong id="v2">Kokoro (compact)</strong><span class="model__meta">121 MB</span></div><span class="model__meta">Same voices, smaller and faster on CPU, slightly lower quality</span></div>
+                      <div class="model__actions"><button type="button" class="btn btn--outline btn--sm"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download (121 MB)</button></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="voices" role="radiogroup" aria-label="Voice">
+                <section aria-label="American">
+                  <h4>American</h4>
+                  <div class="voice-row" role="group" aria-label="American Female">
+                    <span class="voice-row__label">Female</span>
+                    <span class="voice is-selected is-playing"><button type="button" role="radio" aria-checked="true">Heart</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Stop preview of Heart"><svg class="i i--fill i--sm" aria-hidden="true"><use href="#i-square"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Bella</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Bella"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Nicole</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Nicole"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Sarah</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Sarah"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                  </div>
+                  <div class="voice-row" role="group" aria-label="American Male">
+                    <span class="voice-row__label">Male</span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Adam</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Adam"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Michael</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Michael"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Eric</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Eric"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                  </div>
+                </section>
+                <section aria-label="British">
+                  <h4>British</h4>
+                  <div class="voice-row" role="group" aria-label="British Female">
+                    <span class="voice-row__label">Female</span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Emma</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Emma"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Isabella</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Isabella"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Alice</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Alice"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                  </div>
+                  <div class="voice-row" role="group" aria-label="British Male">
+                    <span class="voice-row__label">Male</span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">George</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview George"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Lewis</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Lewis"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                    <span class="voice"><button type="button" role="radio" aria-checked="false">Daniel</button><button type="button" class="btn btn--ghost btn--icon-xs" aria-label="Preview Daniel"><svg class="i i--sm" aria-hidden="true"><use href="#i-play"/></svg></button></span>
+                  </div>
+                </section>
+              </div>
+
+              <div class="stack">
+                <span class="label">Speed</span>
+                <div class="seg" role="radiogroup" aria-label="Speed">
+                  <button type="button" role="radio" aria-checked="false">0.7×</button>
+                  <button type="button" role="radio" aria-checked="false">0.8×</button>
+                  <button type="button" role="radio" aria-checked="false">0.9×</button>
+                  <button type="button" role="radio" aria-checked="false">0.95×</button>
+                  <button type="button" role="radio" aria-checked="true">1×</button>
+                  <button type="button" role="radio" aria-checked="false">1.1×</button>
+                  <button type="button" role="radio" aria-checked="false">1.2×</button>
+                  <button type="button" role="radio" aria-checked="false">1.3×</button>
+                </div>
+              </div>
+
+              <div class="hint stack" style="gap:.25rem">
+                <p>Changes apply from your next conversation.</p>
+                <p role="status" style="display:flex;align-items:center;gap:.4rem"><svg class="i i--sm" style="color:var(--success)" aria-hidden="true"><use href="#i-check"/></svg>Saved</p>
+              </div>
+            </section>
+
+            <!-- Learning -->
+            <section class="sect" id="s-learning" style="--ink:var(--ink-violet)" aria-labelledby="h-learning">
+              <header class="sect__head">
+                <span class="sect__seal" aria-hidden="true"><svg class="i"><use href="#i-cap"/></svg></span>
+                <div>
+                  <h2 id="h-learning">Learning</h2>
+                  <p>Your level, and the language your mistakes are explained in.</p>
+                </div>
+              </header>
+              <div class="stack">
+                <span class="label">Your level (CEFR)</span>
+                <div class="seg" role="radiogroup" aria-label="Level">
+                  <button type="button" role="radio" aria-checked="false">A1</button>
+                  <button type="button" role="radio" aria-checked="false">A2</button>
+                  <button type="button" role="radio" aria-checked="true">B1</button>
+                  <button type="button" role="radio" aria-checked="false">B2</button>
+                  <button type="button" role="radio" aria-checked="false">C1</button>
+                  <button type="button" role="radio" aria-checked="false">C2</button>
+                </div>
+                <p class="hint">The tutor adapts its vocabulary and the corrections it points out to this level.</p>
+              </div>
+              <div class="stack">
+                <span class="label">Explain my mistakes in</span>
+                <div class="seg" role="radiogroup" aria-label="Explanations">
+                  <button type="button" role="radio" aria-checked="false">English</button>
+                  <button type="button" role="radio" aria-checked="true">Español</button>
+                </div>
+              </div>
+              <p class="hint" role="status" style="display:flex;align-items:center;gap:.4rem"><svg class="i i--sm" style="color:var(--success)" aria-hidden="true"><use href="#i-check"/></svg>Saved</p>
+            </section>
+
+            <!-- Appearance -->
+            <section class="sect" id="s-appearance" style="--ink:var(--ink-ochre)" aria-labelledby="h-appearance">
+              <header class="sect__head">
+                <span class="sect__seal" aria-hidden="true"><svg class="i"><use href="#i-palette"/></svg></span>
+                <div>
+                  <h2 id="h-appearance">Appearance</h2>
+                  <p>Follow the system, or pick a theme.</p>
+                </div>
+              </header>
+              <div class="seg" role="radiogroup" aria-label="Theme" style="align-self:flex-start">
+                <button type="button" role="radio" aria-checked="true"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg>System</button>
+                <button type="button" role="radio" aria-checked="false"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg>Light</button>
+                <button type="button" role="radio" aria-checked="false"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg>Dark</button>
+              </div>
+            </section>
+
+            <!-- Backend -->
+            <section class="sect" id="s-backend" style="--ink:var(--ink-black)" aria-labelledby="h-backend">
+              <header class="sect__head">
+                <span class="sect__seal" aria-hidden="true"><svg class="i"><use href="#i-server"/></svg></span>
+                <div>
+                  <h2 id="h-backend">Backend</h2>
+                  <p>Where this app finds the tutor.</p>
+                </div>
+              </header>
+              <div class="inline-row"><code>http://localhost:8080</code><div class="status-pill" role="status"><span class="status-pill__dot" aria-hidden="true"></span>API online · v0.1.0</div></div>
+              <form class="stack" onsubmit="return false">
+                <label for="server" class="label">Server address</label>
+                <div class="inline-row" style="gap:.5rem">
+                  <input id="server" class="input input--mono" style="flex:1;min-width:12rem" inputmode="url" placeholder="192.168.0.10:8080" aria-describedby="server-hint" spellcheck="false">
+                  <button type="submit" class="btn btn--primary">Check and use</button>
+                </div>
+                <p id="server-hint" class="hint" style="font-size:.8125rem">Empty means this computer. To use the tutor from your phone, run the api on your computer with just dev-api 0.0.0.0 and enter its address here.</p>
+              </form>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="tabbar" aria-label="Main">
+    <a class="tab" href="#home" data-go="home"><svg class="i" aria-hidden="true"><use href="#i-house"/></svg>Home</a>
+    <a class="tab" href="#practice" data-go="practice"><svg class="i" aria-hidden="true"><use href="#i-messages"/></svg>Practice</a>
+    <a class="tab" href="#settings" data-go="settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+  </nav>
+</div>
+
+<!-- ============================================================ CALL -->
+<div class="call" role="dialog" aria-modal="true" aria-label="Call with your tutor">
+  <svg class="guilloche call__bg" data-guilloche="hero" aria-hidden="true"></svg>
+  <header class="call__head">
+    <span class="live"><span class="live__dot" aria-hidden="true"></span><span>Call <span aria-label="Duration">02:14</span></span></span>
+    <span class="stamp stamp--round stamp--blue" role="img" aria-label="Level B1" style="width:3.25rem;height:3.25rem">
+      <span class="stamp__small" aria-hidden="true">Level</span><span class="stamp__big" aria-hidden="true" style="font-size:1.05rem">B1</span><span class="stamp__small" aria-hidden="true">CEFR</span>
+    </span>
+  </header>
+  <div class="call__center">
+    <div class="orb" data-phase="listening">
+      <svg class="guilloche orb__rosette" data-guilloche="orb" aria-hidden="true"></svg>
+      <span class="orb__core" aria-hidden="true"><svg class="i"><use href="#i-mic"/></svg></span>
+    </div>
+    <p class="call__status" role="status">Go ahead, I’m listening</p>
+  </div>
+  <div class="captions" aria-label="Live captions">
+    <p class="you"><svg class="i" role="img" aria-label="You"><use href="#i-mic"/></svg>It was The Conjuring. I was very scared but it was fun.</p>
+    <p class="tutor">The Conjuring is a classic! What was the scariest moment for you?</p>
+    <p class="note">1 correction to review after the call</p>
+  </div>
+  <footer class="call__controls">
+    <button type="button" class="round" aria-label="Mute" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+    <a class="round round--end" href="#practice" data-go="practice" aria-label="End call"><svg class="i" aria-hidden="true"><use href="#i-phone-off"/></svg></a>
+    <button type="button" class="round" aria-label="Captions" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-captions"/></svg></button>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const SCREENS = ['home', 'practice', 'settings', 'call'];
+  const root = document.documentElement;
+  const state = { screen: 'practice', theme: 'light' };
+
+  function parse() {
+    const [s, t] = location.hash.replace(/^#/, '').split('/');
+    state.screen = SCREENS.includes(s) ? s : 'practice';
+    state.theme = t === 'dark' ? 'dark' : 'light';
+  }
+  function go(screen, theme = state.theme) {
+    const next = '#' + screen + (theme === 'dark' ? '/dark' : '');
+    if (location.hash === next) apply(); else location.hash = next;
+  }
+  function apply() {
+    parse();
+    root.classList.toggle('dark', state.theme === 'dark');
+    document.body.dataset.screen = state.screen;
+    document.querySelectorAll('[data-go]').forEach((a) => {
+      const current = a.closest('.nav, .tabbar') && a.dataset.go === state.screen;
+      if (current) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      a.setAttribute('href', '#' + a.dataset.go + (state.theme === 'dark' ? '/dark' : ''));
+    });
+    document.querySelectorAll('[data-screen-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.screenBtn === state.screen)));
+    const themeBtn = document.querySelector('[data-theme-btn]');
+    themeBtn.textContent = state.theme === 'dark' ? 'Light' : 'Dark';
+    document.querySelectorAll('[data-theme-toggle]').forEach((b) => b.setAttribute('aria-label', 'Switch to ' + (state.theme === 'dark' ? 'light' : 'dark') + ' theme'));
+    // The stamps press in each time the conversation is shown.
+    const practice = document.querySelector('.practice');
+    practice.classList.remove('is-pressing');
+    if (state.screen === 'practice') { void practice.offsetWidth; practice.classList.add('is-pressing'); }
+    window.scrollTo(0, 0);
+  }
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-go]');
+    if (link) { event.preventDefault(); go(link.dataset.go); return; }
+    const screenBtn = event.target.closest('[data-screen-btn]');
+    if (screenBtn) { go(screenBtn.dataset.screenBtn); return; }
+    if (event.target.closest('[data-theme-btn], [data-theme-toggle]')) { go(state.screen, state.theme === 'dark' ? 'light' : 'dark'); return; }
+    const jump = event.target.closest('[data-jump]');
+    if (jump) {
+      document.querySelectorAll('[data-jump]').forEach((b) => b.removeAttribute('aria-current'));
+      jump.setAttribute('aria-current', 'true');
+      document.getElementById(jump.dataset.jump).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      return;
+    }
+    const seg = event.target.closest('.seg > [role="radio"]');
+    if (seg) { seg.parentElement.querySelectorAll('[role="radio"]').forEach((b) => b.setAttribute('aria-checked', String(b === seg))); }
+  });
+  window.addEventListener('hashchange', apply);
+
+  // Guilloché: woven wave rings around a hypotrochoid rosette, drawn once per SVG.
+  const NS = 'http://www.w3.org/2000/svg';
+  function guilloche(svg) {
+    const orb = svg.dataset.guilloche === 'orb';
+    const half = orb ? 150 : 200;
+    svg.setAttribute('viewBox', `${-half} ${-half} ${half * 2} ${half * 2}`);
+    const paths = [];
+    const rings = orb ? 13 : 22;
+    for (let j = 0; j < rings; j++) {
+      const base = (orb ? 72 : 92) + j * (orb ? 4.8 : 4.2);
+      const amp = orb ? 8 : 11;
+      const freq = orb ? 15 : 24;
+      const phase = j * 0.42;
+      let d = '';
+      for (let k = 0; k <= 720; k++) {
+        const t = (k / 720) * Math.PI * 2;
+        const r = base + amp * Math.sin(freq * t + phase);
+        d += (k ? 'L' : 'M') + (r * Math.cos(t)).toFixed(2) + ' ' + (r * Math.sin(t)).toFixed(2);
+      }
+      paths.push(d + 'Z');
+    }
+    const R = 120, r = 45, scale = orb ? 0.5 : 0.62;
+    for (const dd of orb ? [26, 38, 50] : [28, 40, 52, 64]) {
+      let d = '';
+      const steps = 1440, T = Math.PI * 6;
+      for (let k = 0; k <= steps; k++) {
+        const t = (k / steps) * T;
+        const x = (R - r) * Math.cos(t) + dd * Math.cos(((R - r) / r) * t);
+        const y = (R - r) * Math.sin(t) - dd * Math.sin(((R - r) / r) * t);
+        d += (k ? 'L' : 'M') + (x * scale).toFixed(2) + ' ' + (y * scale).toFixed(2);
+      }
+      paths.push(d);
+    }
+    const g = document.createElementNS(NS, 'g');
+    for (const d of paths) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); g.appendChild(p); }
+    svg.appendChild(g);
+  }
+  document.querySelectorAll('[data-guilloche]').forEach(guilloche);
+
+  // The orb follows a simulated voice level (in the app: the mic or the tutor's audio).
+  const orb = document.querySelector('.orb');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let level = 0, t = 0;
+    const tick = () => {
+      t += 0.05;
+      const target = Math.max(0, Math.sin(t * 1.7) * 0.5 + Math.sin(t * 4.3) * 0.3 + 0.2);
+      level += (target - level) * 0.2;
+      orb.style.setProperty('--level', level.toFixed(3));
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  apply();
+})();
+</script>
+</body>
+</html>

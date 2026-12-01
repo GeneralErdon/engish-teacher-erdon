@@ -67,7 +67,7 @@ export function ProviderPicker({
               </span>
               <span className="font-medium">{provider.label}</span>
               {settings.active === provider.kind && (
-                <Badge className="bg-success/15 text-success ml-auto">Active</Badge>
+                <Badge className="bg-success/10 text-success ml-auto">Active</Badge>
               )}
               {settings.active !== provider.kind && saved.has(provider.kind) && (
                 <Badge variant="secondary" className="ml-auto">

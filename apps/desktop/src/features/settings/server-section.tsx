@@ -86,7 +86,7 @@ function ServerForm() {
           }}
           aria-invalid={error !== undefined}
           aria-describedby="server-hint"
-          className="border-input bg-background focus-visible:ring-ring/50 h-9 min-w-0 flex-1 rounded-md border px-3 text-sm outline-none focus-visible:ring-[3px]"
+          className="border-input bg-background focus-visible:ring-ring/50 h-9 min-w-0 flex-1 rounded-md border px-3 font-mono text-sm outline-none focus-visible:ring-[3px]"
         />
         <Button type="submit" disabled={checking}>
           {checking ? 'Checking…' : 'Check and use'}
