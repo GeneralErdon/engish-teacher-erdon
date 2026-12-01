@@ -7,6 +7,17 @@ from collections.abc import Mapping
 import yaml
 
 _FENCE = "---"
+_FastSafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _safe_load(text: str) -> object:
+    """`safe_load`, through libyaml when present: about ten times faster, and every
+    conversation's start reads every session note. libyaml refuses a few characters PyYAML
+    accepts, so a refusal is read again by PyYAML, which also reports the line."""
+    try:
+        return yaml.load(text, Loader=_FastSafeLoader)  # noqa: S506 (a safe loader)
+    except yaml.YAMLError:
+        return yaml.safe_load(text)
 
 
 class FrontMatterError(ValueError):
@@ -40,7 +51,7 @@ def split_front_matter(text: str) -> tuple[dict[str, object], str]:
 
 def _load(source: str) -> dict[str, object]:
     try:
-        loaded = yaml.safe_load(source)
+        loaded = _safe_load(source)
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None) or getattr(error, "context_mark", None)
         problem = getattr(error, "problem", None) or "the YAML could not be read"
@@ -94,7 +105,7 @@ def _blocks(source: str) -> list[tuple[str | None, str, str]] | None:
             tail -= 1
         core = "".join(lines[:tail])
         try:
-            loaded = yaml.safe_load(core)
+            loaded = _safe_load(core)
         except yaml.YAMLError:
             return None
         if not isinstance(loaded, dict) or len(loaded) != 1:
