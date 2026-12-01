@@ -1,6 +1,6 @@
 # Learning folder: saved conversations and a note-taking agent
 
-Status: draft, written on 2026-12-01 from the conversation that approved its parts (see "Decided by the maintainer"). One pull request into `develop` from `feat/learning-folder`, containing this document, the implementation and its tests.
+Status: approved on 2026-12-01 ("si"), including the calls listed at the end. One pull request into `develop` from `feat/learning-folder`, containing this document, the implementation and its tests.
 
 This is project 2 of 3 toward the learning folder:
 - Project 1 gave every AI task its own provider and model. It is merged in PR #51.
