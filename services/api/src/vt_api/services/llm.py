@@ -1,33 +1,64 @@
-"""Use cases behind the `/v1/llm/*` API: read and save the provider settings, list a provider's
-models, and test a connection."""
+"""Use cases behind the `/v1/llm/*` API: the registry of providers, which provider and model each
+task uses, model lists and connection tests; and the chat models a conversation runs on."""
 
 import asyncio
+import logging
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from uuid import uuid4
 
 from vt_api.domain.llm import (
     PROVIDERS,
     ChatMessage,
     LlmConfig,
-    ProviderConfig,
     ProviderError,
-    resolve_connection,
+    ResolvedTask,
+    add_provider,
+    assign_task,
+    listing_connection,
+    merge_saved,
+    provider_config,
+    remove_provider,
+    resolve_task,
     to_view,
-    with_provider,
+    update_provider,
 )
 from vt_api.ports.llm import ChatModel, ChatModelFactory, LlmConfigRepository
 from vt_contracts.llm import (
-    ConnectionTestRequest,
     ConnectionTestResult,
     LlmSettingsView,
+    LlmTask,
     ProviderConnection,
+    ProviderCreate,
     ProviderInfo,
-    ProviderSettingsInput,
+    ProviderUpdate,
+    TaskInput,
+    TaskTestRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 TEST_PROMPT = (ChatMessage("user", "Say hello to an English learner in one short sentence."),)
 TEST_TIMEOUT_S = 60.0
 """Reasoning models can think for a while before the first word; past this, report a failure."""
 MAX_REPLY_CHARS = 300
+
+
+def _new_id() -> str:
+    return uuid4().hex
+
+
+@dataclass(frozen=True, slots=True)
+class SessionModels:
+    """The chat models a conversation runs on, one per task, resolved when it starts."""
+
+    conversation: ChatModel
+    conversation_task: ResolvedTask
+    corrections: ChatModel
+    corrections_task: ResolvedTask
+    corrections_differs: bool
+    """Corrections run on another provider or model than the replies."""
 
 
 class LlmService:
@@ -37,46 +68,79 @@ class LlmService:
         repository: LlmConfigRepository,
         chat_models: ChatModelFactory,
         environment: LlmConfig,
+        new_id: Callable[[], str] = _new_id,
     ) -> None:
         self._repository = repository
         self._chat_models = chat_models
         self._environment = environment
+        self._new_id = new_id
+        self._changes = asyncio.Lock()
+        """One change at a time: each reads the settings, changes them and saves them whole, so
+        two at once would lose one."""
 
     @staticmethod
-    def providers() -> list[ProviderInfo]:
+    def presets() -> list[ProviderInfo]:
         return list(PROVIDERS.values())
 
     async def config(self) -> LlmConfig:
-        """Saved settings if there are any, else the environment's."""
-        return await self._repository.load() or self._environment
-
-    async def active_chat(self) -> tuple[ChatModel, ProviderConfig]:
-        """The model the tutor talks with, and its settings."""
-        provider = (await self.config()).active_provider
-        return self._chat_models(provider), provider
+        """Saved settings on top of the environment's provider, or the environment's alone."""
+        saved = await self._repository.load()
+        if saved is None:
+            return self._environment
+        config, dropped = merge_saved(self._environment, saved)
+        for task in dropped:
+            logger.warning(
+                "The saved %s task used a provider that no longer exists: it follows the "
+                "defaults until you choose another",
+                task,
+            )
+        return config
 
     async def view(self) -> LlmSettingsView:
         return to_view(await self.config())
 
-    async def save(self, update: ProviderSettingsInput) -> LlmSettingsView:
-        """Save `update` and make it the active provider. Raises `InvalidSettingsError`."""
-        config = with_provider(await self.config(), update)
-        await self._repository.save(config)
+    async def _change(self, change: Callable[[LlmConfig], LlmConfig]) -> LlmSettingsView:
+        async with self._changes:
+            config = change(await self.config())
+            await self._repository.save(config.saved())
         return to_view(config)
+
+    async def add_provider(self, create: ProviderCreate) -> LlmSettingsView:
+        """Raises `InvalidSettingsError`."""
+        return await self._change(lambda config: add_provider(config, create, self._new_id()))
+
+    async def update_provider(self, provider_id: str, update: ProviderUpdate) -> LlmSettingsView:
+        """Raises `UnknownProviderError`, `InvalidSettingsError`."""
+        return await self._change(lambda config: update_provider(config, provider_id, update))
+
+    async def remove_provider(self, provider_id: str) -> LlmSettingsView:
+        """Raises `UnknownProviderError`, `ProviderInUseError`, `InvalidSettingsError`."""
+        return await self._change(lambda config: remove_provider(config, provider_id))
+
+    async def assign_task(self, task: LlmTask, update: TaskInput) -> LlmSettingsView:
+        """Raises `UnknownProviderError`, `InvalidSettingsError`."""
+        return await self._change(lambda config: assign_task(config, task, update))
 
     async def reset(self) -> LlmSettingsView:
         """Forget everything saved from the UI, keys included: the environment applies again."""
-        await self._repository.clear()
+        async with self._changes:
+            await self._repository.clear()
         return to_view(self._environment)
 
     async def list_models(self, connection: ProviderConnection) -> list[str]:
-        """Raises `ProviderError`."""
-        provider = resolve_connection(await self.config(), connection)
+        """Models of a connection that may not be saved yet. Raises `ProviderError`."""
+        provider = listing_connection(await self.config(), connection)
         return await self._chat_models(provider).list_models()
 
-    async def test(self, request: ConnectionTestRequest) -> ConnectionTestResult:
-        """Ask for a one-sentence reply and time it. Failures are results, not exceptions."""
-        provider = resolve_connection(await self.config(), request, request.model)
+    async def provider_models(self, provider_id: str) -> list[str]:
+        """Models of a registered provider. Raises `UnknownProviderError`, `ProviderError`."""
+        provider = provider_config(await self.config(), provider_id)
+        return await self._chat_models(provider).list_models()
+
+    async def test(self, request: TaskTestRequest) -> ConnectionTestResult:
+        """Ask for a one-sentence reply and time it. Failures are results, not exceptions.
+        Raises `UnknownProviderError`."""
+        provider = provider_config(await self.config(), request.provider_id, request.model)
         model = self._chat_models(provider)
         started = time.perf_counter()
         try:
@@ -91,4 +155,22 @@ class LlmService:
         latency_ms = round((time.perf_counter() - started) * 1000)
         return ConnectionTestResult(
             ok=True, latency_ms=latency_ms, reply=reply.strip()[:MAX_REPLY_CHARS]
+        )
+
+    async def session_models(self) -> SessionModels:
+        """The models a conversation that starts now uses: changes apply from the next one."""
+        config = await self.config()
+        conversation = resolve_task(config, "conversation")
+        corrections = resolve_task(config, "corrections")
+        differs = (corrections.provider_id, corrections.config.model) != (
+            conversation.provider_id,
+            conversation.config.model,
+        )
+        conversation_model = self._chat_models(conversation.config)
+        return SessionModels(
+            conversation=conversation_model,
+            conversation_task=conversation,
+            corrections=self._chat_models(corrections.config) if differs else conversation_model,
+            corrections_task=corrections,
+            corrections_differs=differs,
         )

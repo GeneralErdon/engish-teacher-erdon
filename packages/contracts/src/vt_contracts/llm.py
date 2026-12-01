@@ -15,6 +15,7 @@ from pydantic import (
     AfterValidator,
     AnyHttpUrl,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -71,12 +72,36 @@ ProviderName = Annotated[str, StringConstraints(strip_whitespace=True, min_lengt
 
 ProviderId = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
 
-ApiKey = Annotated[str | None, Field(max_length=500)]
-"""`None` keeps (or reuses) the saved key, `""` removes it, anything else replaces it."""
+
+def _strip_key(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
+def _header_safe_key(value: str) -> str:
+    # Printable ASCII only: a key goes into an HTTP header, which cannot carry a space, a control
+    # character or a pasted zero-width space or curly quote. The message never repeats the key.
+    if any(not "!" <= char <= "~" for char in value):
+        msg = "An API key has no spaces or special characters inside: paste it again."
+        raise ValueError(msg)
+    return value
+
+
+ApiKey = (
+    Annotated[
+        str,
+        BeforeValidator(_strip_key),
+        Field(max_length=500),
+        AfterValidator(_header_safe_key),
+    ]
+    | None
+)
+"""`None` keeps (or reuses) the saved key, `""` (or only spaces) removes it, anything else
+replaces it. Surrounding whitespace, as a paste brings, is dropped."""
 
 
 class _Frozen(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    # Validation errors never quote the input: a request body may carry an API key.
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
 class ProviderInfo(_Frozen):
@@ -208,6 +233,21 @@ class ProblemDetail(_Frozen):
     """Error body (`{"detail": ...}`), as FastAPI's `HTTPException` renders it."""
 
     detail: str
+
+
+class ValidationIssue(_Frozen):
+    """One reason a request was refused before it reached the settings: where, and why."""
+
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ValidationProblem(_Frozen):
+    """422 body for a request that is malformed. Unlike FastAPI's default, it never repeats the
+    request (no `input`): a body may carry an API key."""
+
+    detail: list[ValidationIssue]
 
 
 class ProviderInUse(_Frozen):

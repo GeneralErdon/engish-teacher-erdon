@@ -256,6 +256,78 @@ def test_api_key_and_provider_default_to_reusing_the_saved_ones() -> None:
     assert ProviderUpdate(name="Home", base_url=URL).api_key is None
 
 
+@pytest.mark.parametrize("read_back", STORED_KEY.values(), ids=STORED_KEY.keys())
+@pytest.mark.parametrize(
+    "given",
+    [" " + KEY, KEY + "\n", "  " + KEY + "\n", "\t" + KEY + "\r\n", KEY + " \u00a0"],
+    ids=["leading space", "trailing newline", "both", "tab and crlf", "trailing nbsp"],
+)
+def test_api_key_surrounding_whitespace_is_stripped(
+    read_back: Callable[[str | None], str | None], given: str
+) -> None:
+    # A pasted key often ends in a newline. Sent as is, it breaks the header, and h11's error
+    # message quotes the whole header value: the key would end up in a log line.
+    assert read_back(given) == KEY
+
+
+@pytest.mark.parametrize("read_back", STORED_KEY.values(), ids=STORED_KEY.keys())
+@pytest.mark.parametrize(
+    "inner",
+    [" ", "\t", "\n", "\r", "\x00", "\x1b", "\x7f", "\u00a0"],
+    ids=["space", "tab", "newline", "cr", "nul", "escape", "del", "nbsp"],
+)
+def test_api_key_rejects_whitespace_or_control_characters_inside(
+    read_back: Callable[[str | None], str | None], inner: str
+) -> None:
+    key = KEY[:8] + inner + KEY[8:]
+
+    with pytest.raises(ValidationError) as caught:
+        read_back(key)
+
+    (error,) = caught.value.errors()
+    assert error["loc"] == ("api_key",)
+    assert KEY[8:] not in error["msg"]  # the message names the problem, not the key
+
+
+@pytest.mark.parametrize("read_back", STORED_KEY.values(), ids=STORED_KEY.keys())
+@pytest.mark.parametrize(
+    "blank",
+    [" ", "   ", "\t", "\n", " \r\n\t "],
+    ids=["space", "spaces", "tab", "newline", "mixed"],
+)
+def test_api_key_of_only_whitespace_means_no_key(
+    read_back: Callable[[str | None], str | None], blank: str
+) -> None:
+    # `""`: the same meaning as an empty field ("remove the key", "send none"), never "keep".
+    assert read_back(blank) == ""
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda key: _create(api_key=key),
+        lambda key: _update(api_key=key),
+        lambda key: ProviderConnection(kind="openai", base_url=URL, api_key=key),
+    ],
+    ids=STORED_KEY.keys(),
+)
+@pytest.mark.parametrize(
+    "key",
+    [KEY + "k" * (501 - len(KEY)), KEY[:8] + " " + KEY[8:]],
+    ids=["too long", "space inside"],
+)
+def test_a_rejected_key_is_not_in_the_error_message(
+    build: Callable[[str], BaseModel], key: str
+) -> None:
+    # Pydantic quotes the input in `str(ValidationError)` unless told not to. That text ends up in
+    # tracebacks, log lines and test reports, all of which must never hold a key.
+    with pytest.raises(ValidationError) as caught:
+        build(key)
+
+    assert KEY[8:] not in str(caught.value)
+    assert KEY[8:] not in repr(caught.value)
+
+
 def test_rejects_unknown_fields_and_kinds() -> None:
     with pytest.raises(ValidationError):
         ProviderConnection.model_validate({"kind": "openai", "base_url": URL, "extra": 1})
