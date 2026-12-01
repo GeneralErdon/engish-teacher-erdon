@@ -3,9 +3,14 @@ import { vi, type Mock } from 'vitest'
 import type { Schemas } from '@/lib/api/client'
 
 type Settings = Schemas['LlmSettingsView']
+type Provider = Schemas['RegisteredProviderView']
 type Kind = Schemas['ProviderKind']
+type Task = Schemas['LlmTask']
+type TaskView = Schemas['TaskView']
+type Issue = Schemas['ValidationIssue']
 
-export const PROVIDERS: Schemas['ProviderInfo'][] = [
+/** Every preset, in display order, as `GET /v1/llm/presets` lists them. */
+export const PRESETS: Schemas['ProviderInfo'][] = [
   {
     kind: 'ollama',
     label: 'Ollama',
@@ -29,6 +34,17 @@ export const PROVIDERS: Schemas['ProviderInfo'][] = [
     suggested_model: '',
   },
   {
+    kind: 'openai',
+    label: 'OpenAI',
+    description: 'GPT models through the OpenAI API. Paid per token.',
+    protocol: 'openai',
+    default_base_url: 'https://api.openai.com/v1',
+    base_url_hint: 'Ends in /v1',
+    api_key: 'required',
+    api_key_url: 'https://platform.openai.com/api-keys',
+    suggested_model: '',
+  },
+  {
     kind: 'anthropic',
     label: 'Anthropic',
     description: 'Claude models through the Anthropic API. Paid per token.',
@@ -40,30 +56,149 @@ export const PROVIDERS: Schemas['ProviderInfo'][] = [
     suggested_model: 'claude-opus-5-5',
   },
   {
+    kind: 'gemini',
+    label: 'Google Gemini',
+    description: 'Gemini models through Google AI Studio. Free tier with usage limits.',
+    protocol: 'openai',
+    default_base_url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    base_url_hint: "Gemini's OpenAI-compatible endpoint",
+    api_key: 'required',
+    api_key_url: 'https://aistudio.google.com/apikey',
+    suggested_model: 'gemini-3.8-flash',
+  },
+  {
     kind: 'openai_compatible',
     label: 'OpenAI-compatible',
-    description: 'Any server that speaks the OpenAI Chat Completions API.',
+    description:
+      'Any server that speaks the OpenAI Chat Completions API: llama.cpp, LM Studio, vLLM, OpenRouter, Groq...',
     protocol: 'openai',
     default_base_url: '',
-    base_url_hint: 'Usually ends in /v1',
+    base_url_hint: 'Usually ends in /v1, e.g. http://localhost:1234/v1 for LM Studio',
+    api_key: 'optional',
+    api_key_url: null,
+    suggested_model: '',
+  },
+  {
+    kind: 'anthropic_compatible',
+    label: 'Anthropic-compatible',
+    description: 'Any server that speaks the Anthropic Messages API.',
+    protocol: 'anthropic',
+    default_base_url: '',
+    base_url_hint: 'The base URL the provider gives for Anthropic clients, without /v1',
     api_key: 'optional',
     api_key_url: null,
     suggested_model: '',
   },
 ]
 
+const TASKS: readonly Task[] = ['conversation', 'corrections']
+const TASK_LABELS: Record<Task, string> = {
+  conversation: 'Conversation',
+  corrections: 'Corrections',
+}
+
+/** The api's exact refusal to edit or delete the environment's provider. */
+export const READ_ONLY_MESSAGE =
+  "The environment's provider comes from the VT_LLM_* variables and cannot be changed here."
+/** What a provider that needs a key answers without one (as `provider_errors.from_status`). */
+export const REJECTED_KEY = 'The provider rejected the API key (HTTP 401).'
+/** Shorter keys get no hint, as in the api. */
+const KEY_HINT_MIN_LENGTH = 12
+
+/** The `VT_LLM_*` provider: built in, read-only, without a key in the Compose defaults. */
+export const ENVIRONMENT_PROVIDER: Provider = {
+  id: 'environment',
+  name: 'OpenAI-compatible (environment)',
+  kind: 'openai_compatible',
+  base_url: 'http://llm:8080/v1',
+  api_key_set: false,
+  api_key_hint: null,
+  from_environment: true,
+}
+
+const followsConversation = (task: Task): TaskView => ({
+  task,
+  provider_id: null,
+  model: null,
+  same_as_conversation: true,
+})
+
+const assigned = (task: Task, providerId: string, model: string): TaskView => ({
+  task,
+  provider_id: providerId,
+  model,
+  same_as_conversation: false,
+})
+
+/** Nothing saved yet: the environment's provider runs the conversation, corrections follow it. */
 export const ENVIRONMENT: Settings = {
-  active: 'openai_compatible',
   source: 'environment',
-  providers: [
-    {
-      kind: 'openai_compatible',
-      base_url: 'http://llm:8080/v1',
-      model: 'gemma-3-4b-it-q4',
-      api_key_set: false,
-      api_key_hint: null,
-    },
+  providers: [ENVIRONMENT_PROVIDER],
+  tasks: [
+    assigned('conversation', 'environment', 'gemma-3-4b-it-q4'),
+    followsConversation('corrections'),
   ],
+}
+
+/** A registered hosted provider with a saved key. */
+export const ANTHROPIC_AT_WORK: Provider = {
+  id: 'anthropic-work',
+  name: 'Anthropic at work',
+  kind: 'anthropic',
+  base_url: 'https://api.anthropic.com',
+  api_key_set: true,
+  api_key_hint: '…a1b2',
+  from_environment: false,
+}
+
+/** A registered local server, without a key. */
+export const LLAMA_AT_HOME: Provider = {
+  id: 'llama-home',
+  name: 'llama.cpp at home',
+  kind: 'openai_compatible',
+  base_url: 'http://localhost:8080/v1',
+  api_key_set: false,
+  api_key_hint: null,
+  from_environment: false,
+}
+
+type Assignment = readonly [providerId: string, model: string]
+
+/**
+ * Settings saved from the UI: the environment's provider first, then `providers` in creation
+ * order. Corrections follow the conversation unless they are given their own assignment.
+ */
+export function savedSettings(
+  providers: Provider[],
+  tasks: { conversation: Assignment; corrections?: Assignment },
+): Settings {
+  return {
+    source: 'saved',
+    providers: [ENVIRONMENT_PROVIDER, ...providers].map((provider) => ({ ...provider })),
+    tasks: [
+      assigned('conversation', ...tasks.conversation),
+      tasks.corrections
+        ? assigned('corrections', ...tasks.corrections)
+        : followsConversation('corrections'),
+    ],
+  }
+}
+
+/** What a server lists when `SERVER_MODELS` does not name it. */
+export const MODELS = ['gemma4:31b', 'gpt-oss:120b', 'qwen3:8b']
+
+/** What each server lists, by base URL. */
+export const SERVER_MODELS: Record<string, string[]> = {
+  'http://llm:8080/v1': ['gemma-3-4b-it-q4', 'qwen3:8b'],
+  'https://api.anthropic.com': ['claude-haiku-4-5', 'claude-opus-5-5', 'claude-sonnet-4-5'],
+}
+
+/** The answer to every connection test the fake runs. */
+export const TEST_REPLY: Schemas['ConnectionTestResult'] = {
+  ok: true,
+  latency_ms: 842,
+  reply: 'Hello! Ready to practise?',
+  error: null,
 }
 
 const STT_DEFAULT = 'Systran/faster-distil-whisper-small.en'
@@ -170,22 +305,38 @@ export const VOICES: Schemas['Voice'][] = [
 ]
 
 /**
- * What a route answers instead of the fake's own answer. A function gets the request; returning
- * `undefined` lets the fake answer after all (say, once the api is back).
+ * What a route answers instead of the fake's own answer. A function gets the request and the
+ * JSON body the UI sent (if any); returning `undefined` lets the fake answer after all (say, once
+ * the api is back, or for every other provider).
  */
-type Reply = Response | ((request: Request) => Response | Promise<Response> | undefined)
+type Reply =
+  Response | ((request: Request, body: unknown) => Response | Promise<Response> | undefined)
 
 interface Overrides {
   health?: Reply
   speech?: Reply
   learner?: Reply
   saveLearner?: Reply
-  providers?: Reply
+  /** `GET /v1/llm/presets` */
+  presets?: Reply
+  /** `GET /v1/llm/settings` */
   settings?: Reply
-  models?: Reply
-  test?: Reply
-  save?: Reply
+  /** `DELETE /v1/llm/settings` */
   reset?: Reply
+  /** `POST /v1/llm/providers` */
+  addProvider?: Reply
+  /** `PUT /v1/llm/providers/{id}` */
+  updateProvider?: Reply
+  /** `DELETE /v1/llm/providers/{id}` */
+  removeProvider?: Reply
+  /** `GET /v1/llm/providers/{id}/models` */
+  providerModels?: Reply
+  /** `POST /v1/llm/models` (an unsaved connection) */
+  models?: Reply
+  /** `PUT /v1/llm/tasks/{task}` */
+  assignTask?: Reply
+  /** `POST /v1/llm/test` */
+  test?: Reply
   speechSettings?: Reply
   speechModels?: Reply
   voices?: Reply
@@ -198,7 +349,13 @@ export interface FakeApi {
   speech: Schemas['SpeechStatus']
   /** Bodies the UI sent, by "METHOD /path". */
   sent: Map<string, unknown[]>
+  /** Every request, reads included, as "METHOD /path", in order. */
+  requests: string[]
+  /** How many requests went to `route` ("METHOD /path"). */
+  calls: (route: string) => number
   settings: Settings
+  /** The models each server lists, by base URL; any other server lists `MODELS`. */
+  models: Record<string, string[]>
   speechSettings: Schemas['SpeechSettingsView']
   speechModels: Schemas['SpeechModels']
   voices: Schemas['Voice'][]
@@ -208,13 +365,293 @@ export interface FakeApi {
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 
-/** A stand-in for the api: `fetch` answers like the real routes, with state for the settings. */
+/** `{"detail": "..."}`, as the api's `HTTPException`s render. */
+const problem = (status: number, detail: string) =>
+  json({ detail } satisfies Schemas['ProblemDetail'], status)
+
+/** The api's 422 for a malformed request: where and why, never the input. */
+const malformed = (issues: Issue[]) =>
+  json({ detail: issues } satisfies Schemas['ValidationProblem'], 422)
+
+const issue = (loc: (string | number)[], msg: string, type: string): Issue => ({ loc, msg, type })
+
+const presetOf = (kind: Kind) => PRESETS.find((preset) => preset.kind === kind)
+const needsKey = (kind: Kind) => presetOf(kind)?.api_key === 'required'
+const isTask = (value: string): value is Task => (TASKS as readonly string[]).includes(value)
+
+type KeyState = Pick<Provider, 'api_key_set' | 'api_key_hint'>
+
+/** What the view says about a key: never the key itself. */
+const keyState = (key: string): KeyState => ({
+  api_key_set: key !== '',
+  api_key_hint: key.length >= KEY_HINT_MIN_LENGTH ? `…${key.slice(-4)}` : null,
+})
+
+/** `ProviderInUseError`'s message: the tasks in display order. */
+function inUseMessage(name: string, tasks: readonly Task[]) {
+  const labels = tasks.map((task) => TASK_LABELS[task])
+  const listed =
+    labels.length === 1
+      ? labels.join('')
+      : `${labels.slice(0, -1).join(', ')} and ${labels.slice(-1).join('')}`
+  return `${name} is used by ${listed}: choose another provider for ${labels.length === 1 ? 'it' : 'them'} first.`
+}
+
+/**
+ * Checks a request body the way the api's Pydantic contracts do (`extra="forbid"`, required
+ * fields, the field rules), collecting every issue. A check returns `undefined` when it failed.
+ */
+class Contract {
+  readonly issues: Issue[] = []
+  private readonly body: Record<string, unknown>
+
+  constructor(raw: unknown, fields: readonly string[]) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      this.body = {}
+      this.issues.push(
+        issue(
+          ['body'],
+          'Input should be a valid dictionary or object to extract fields from',
+          'model_attributes_type',
+        ),
+      )
+      return
+    }
+    this.body = raw as Record<string, unknown>
+    for (const key of Object.keys(this.body)) {
+      if (!fields.includes(key)) {
+        this.issues.push(issue(['body', key], 'Extra inputs are not permitted', 'extra_forbidden'))
+      }
+    }
+  }
+
+  /** The 422 for this body, with `rule` (a model-level rule) added when given. */
+  refusal(rule?: string) {
+    if (rule) this.issues.push(issue(['body'], `Value error, ${rule}`, 'value_error'))
+    return malformed(this.issues)
+  }
+
+  /** Records why `field` was refused; the check then answers `undefined`. */
+  private fail(field: string, msg: string, type: string) {
+    this.issues.push(issue(['body', field], msg, type))
+  }
+
+  /** `null` when the field is missing or null, otherwise what `check` makes of it. */
+  optional<T>(field: string, check: () => T | undefined): T | null | undefined {
+    const value = this.body[field]
+    return value === undefined || value === null ? null : check()
+  }
+
+  string(field: string): string | undefined {
+    const value = this.body[field]
+    if (typeof value === 'string') return value
+    if (value === undefined) this.fail(field, 'Field required', 'missing')
+    else this.fail(field, 'Input should be a valid string', 'string_type')
+    return undefined
+  }
+
+  boolean(field: string): boolean | undefined {
+    const value = this.body[field]
+    if (typeof value === 'boolean') return value
+    this.fail(field, 'Input should be a valid boolean', 'bool_type')
+    return undefined
+  }
+
+  /** `ProviderName`: trimmed, 1–60 characters. */
+  name(): string | undefined {
+    const value = this.string('name')?.trim()
+    if (value === undefined) return undefined
+    if (value.length < 1) {
+      this.fail('name', 'String should have at least 1 character', 'string_too_short')
+      return undefined
+    }
+    if (value.length > 60) {
+      this.fail('name', 'String should have at most 60 characters', 'string_too_long')
+      return undefined
+    }
+    return value
+  }
+
+  kind(): Kind | undefined {
+    const value = this.string('kind')
+    if (value === undefined) return undefined
+    const preset = PRESETS.find((candidate) => candidate.kind === value)
+    if (!preset) {
+      const kinds = PRESETS.map((candidate) => `'${candidate.kind}'`).join(', ')
+      this.fail('kind', `Input should be ${kinds}`, 'enum')
+      return undefined
+    }
+    return preset.kind
+  }
+
+  /** `BaseUrl`: an http(s) URL, stored without a trailing slash. */
+  baseUrl(): string | undefined {
+    const value = this.string('base_url')?.trim()
+    if (value === undefined) return undefined
+    if (!URL.canParse(value)) {
+      this.fail(
+        'base_url',
+        'Input should be a valid URL, relative URL without a base',
+        'url_parsing',
+      )
+      return undefined
+    }
+    if (!/^https?:$/.test(new URL(value).protocol)) {
+      this.fail('base_url', "URL scheme should be 'http' or 'https'", 'url_scheme')
+      return undefined
+    }
+    return value.replace(/\/+$/, '')
+  }
+
+  /** `ApiKey`: `null` keeps (or reuses) the saved key, `""` removes it. Surrounding spaces go. */
+  apiKey(): string | null | undefined {
+    const value = this.body['api_key']
+    if (value === undefined || value === null) return null
+    if (typeof value !== 'string') {
+      this.fail('api_key', 'Input should be a valid string', 'string_type')
+      return undefined
+    }
+    const key = value.trim()
+    if (key.length > 500) {
+      this.fail('api_key', 'String should have at most 500 characters', 'string_too_long')
+      return undefined
+    }
+    // Printable ASCII only: a key goes into an HTTP header.
+    if (/[^!-~]/.test(key)) {
+      this.fail(
+        'api_key',
+        'Value error, An API key has no spaces or special characters inside: paste it again.',
+        'value_error',
+      )
+      return undefined
+    }
+    return key
+  }
+
+  /** `ModelName`: 1–200 characters, no whitespace. */
+  model(): string | undefined {
+    const value = this.string('model')
+    if (value === undefined) return undefined
+    if (value.length < 1) {
+      this.fail('model', 'String should have at least 1 character', 'string_too_short')
+      return undefined
+    }
+    if (value.length > 200) {
+      this.fail('model', 'String should have at most 200 characters', 'string_too_long')
+      return undefined
+    }
+    if (!/^\S+$/.test(value)) {
+      this.fail('model', "String should match pattern '^\\S+$'", 'string_pattern_mismatch')
+      return undefined
+    }
+    return value
+  }
+
+  /** `ProviderId`. */
+  providerId(): string | undefined {
+    const value = this.string('provider_id')
+    if (value === undefined) return undefined
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(value)) {
+      this.fail(
+        'provider_id',
+        "String should match pattern '^[A-Za-z0-9_-]+$'",
+        'string_pattern_mismatch',
+      )
+      return undefined
+    }
+    return value
+  }
+}
+
+function parseProviderCreate(raw: unknown) {
+  const body = new Contract(raw, ['name', 'kind', 'base_url', 'api_key'])
+  const name = body.name()
+  const kind = body.kind()
+  const baseUrl = body.baseUrl()
+  const apiKey = body.apiKey()
+  if (name === undefined || kind === undefined || baseUrl === undefined || apiKey === undefined) {
+    return body.refusal()
+  }
+  if (body.issues.length > 0) return body.refusal()
+  return { name, kind, baseUrl, apiKey }
+}
+
+function parseProviderUpdate(raw: unknown) {
+  const body = new Contract(raw, ['name', 'base_url', 'api_key'])
+  const name = body.name()
+  const baseUrl = body.baseUrl()
+  const apiKey = body.apiKey()
+  if (name === undefined || baseUrl === undefined || apiKey === undefined) return body.refusal()
+  if (body.issues.length > 0) return body.refusal()
+  return { name, baseUrl, apiKey }
+}
+
+function parseConnection(raw: unknown) {
+  const body = new Contract(raw, ['kind', 'base_url', 'api_key', 'provider_id'])
+  const kind = body.kind()
+  const baseUrl = body.baseUrl()
+  const apiKey = body.apiKey()
+  const providerId = body.optional('provider_id', () => body.providerId())
+  if (
+    kind === undefined ||
+    baseUrl === undefined ||
+    apiKey === undefined ||
+    providerId === undefined
+  ) {
+    return body.refusal()
+  }
+  if (body.issues.length > 0) return body.refusal()
+  return { kind, baseUrl, apiKey, providerId }
+}
+
+function parseTaskInput(raw: unknown) {
+  const body = new Contract(raw, ['provider_id', 'model', 'same_as_conversation'])
+  const providerId = body.optional('provider_id', () => body.providerId())
+  const model = body.optional('model', () => body.model())
+  const same = body.optional('same_as_conversation', () => body.boolean('same_as_conversation'))
+  if (providerId === undefined || model === undefined || same === undefined) return body.refusal()
+  if (body.issues.length > 0) return body.refusal()
+  if (same === true) {
+    if (providerId !== null || model !== null) {
+      return body.refusal('same_as_conversation takes no provider_id or model')
+    }
+    return { same: true } as const
+  }
+  if (providerId === null || model === null) {
+    return body.refusal('give both provider_id and model, or same_as_conversation')
+  }
+  return { same: false, providerId, model } as const
+}
+
+function parseTestRequest(raw: unknown) {
+  const body = new Contract(raw, ['provider_id', 'model'])
+  const providerId = body.providerId()
+  const model = body.model()
+  if (providerId === undefined || model === undefined) return body.refusal()
+  if (body.issues.length > 0) return body.refusal()
+  return { providerId, model }
+}
+
+/**
+ * A stand-in for the api: `fetch` answers like the real routes, with state for the settings.
+ *
+ * The language model routes follow the api's rules (`vt_api.domain.llm`): provider names are
+ * unique without regard to case, the environment's provider is read-only, a provider in use
+ * cannot be deleted (409 `ProviderInUse`), a preset that requires a key gets one, a key is only
+ * reused by the same provider at the same URL, and a new URL without a new key drops the key.
+ * Malformed bodies get the api's 422 `ValidationProblem`; refused settings a `ProblemDetail`.
+ */
 export function fakeApi(overrides: Overrides = {}): FakeApi {
   const sent = new Map<string, unknown[]>()
+  const requests: string[] = []
+  let created = 0
   const api: FakeApi = {
     fetch: vi.fn<(request: Request) => Promise<Response>>(),
     sent,
+    requests,
+    calls: (route) => requests.filter((request) => request === route).length,
     settings: structuredClone(ENVIRONMENT),
+    models: structuredClone(SERVER_MODELS),
     speechSettings: {
       stt_model: STT_DEFAULT,
       stt_engine: 'openai',
@@ -252,12 +689,159 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
 
   const reply = (
     request: Request,
+    body: unknown,
     override: Reply | undefined,
     fallback: () => Response | Promise<Response>,
   ) => {
     if (override === undefined) return fallback()
-    return typeof override === 'function' ? (override(request) ?? fallback()) : override.clone()
+    return typeof override === 'function'
+      ? (override(request, body) ?? fallback())
+      : override.clone()
   }
+
+  // ------------------------------------------------------------ language model
+
+  /** Every change answers with the whole view, now saved. */
+  const store = (change: Partial<Pick<Settings, 'providers' | 'tasks'>>) => {
+    api.settings = { ...api.settings, ...change, source: 'saved' }
+    return json(api.settings)
+  }
+  const registered = (id: string) => api.settings.providers.find((p) => p.id === id)
+  const unknown = (id: string) => problem(404, `No provider with id ${id}.`)
+  const duplicate = (name: string, except?: string) =>
+    api.settings.providers.some(
+      (p) => p.id !== except && p.name.toLowerCase() === name.toLowerCase(),
+    )
+  const refuseName = (name: string) => problem(422, `A provider named ${name} already exists.`)
+  const refuseKey = (kind: Kind) =>
+    problem(422, `${presetOf(kind)?.label ?? kind} needs an API key.`)
+
+  /** A server's model list; one that needs a key and gets none rejects the request. */
+  const listing = (kind: Kind, baseUrl: string, hasKey: boolean) =>
+    needsKey(kind) && !hasKey
+      ? problem(502, REJECTED_KEY)
+      : json({ models: api.models[baseUrl] ?? MODELS } satisfies Schemas['ModelList'])
+
+  const addProvider = (raw: unknown) => {
+    const create = parseProviderCreate(raw)
+    if (create instanceof Response) return create
+    if (duplicate(create.name)) return refuseName(create.name)
+    const key = keyState(create.apiKey ?? '')
+    if (needsKey(create.kind) && !key.api_key_set) return refuseKey(create.kind)
+    created += 1
+    const provider: Provider = {
+      id: `provider-${String(created)}`,
+      name: create.name,
+      kind: create.kind,
+      base_url: create.baseUrl,
+      ...key,
+      from_environment: false,
+    }
+    return store({ providers: [...api.settings.providers, provider] })
+  }
+
+  const updateProvider = (id: string, raw: unknown) => {
+    const update = parseProviderUpdate(raw)
+    if (update instanceof Response) return update
+    const current = registered(id)
+    if (!current) return unknown(id)
+    if (current.from_environment) return problem(422, READ_ONLY_MESSAGE)
+    if (duplicate(update.name, id)) return refuseName(update.name)
+    // A key is never sent to a server it was not entered for.
+    const key: KeyState =
+      update.apiKey !== null
+        ? keyState(update.apiKey)
+        : update.baseUrl === current.base_url
+          ? { api_key_set: current.api_key_set, api_key_hint: current.api_key_hint }
+          : keyState('')
+    if (needsKey(current.kind) && !key.api_key_set) return refuseKey(current.kind)
+    const changed: Provider = { ...current, name: update.name, base_url: update.baseUrl, ...key }
+    return store({ providers: api.settings.providers.map((p) => (p.id === id ? changed : p)) })
+  }
+
+  const removeProvider = (id: string) => {
+    const current = registered(id)
+    if (!current) return unknown(id)
+    // Read-only comes before in use: deleting the environment's provider is never a 409.
+    if (current.from_environment) return problem(422, READ_ONLY_MESSAGE)
+    // Only tasks assigned to it directly use it; "Same as conversation" does not count.
+    const users = TASKS.filter((task) =>
+      api.settings.tasks.some((view) => view.task === task && view.provider_id === id),
+    )
+    if (users.length > 0) {
+      const body: Schemas['ProviderInUse'] = {
+        detail: inUseMessage(current.name, users),
+        tasks: users,
+      }
+      return json(body, 409)
+    }
+    return store({ providers: api.settings.providers.filter((p) => p.id !== id) })
+  }
+
+  const providerModels = (id: string) => {
+    const current = registered(id)
+    if (!current) return unknown(id)
+    return listing(current.kind, current.base_url, current.api_key_set)
+  }
+
+  const connectionModels = (raw: unknown) => {
+    const connection = parseConnection(raw)
+    if (connection instanceof Response) return connection
+    // With no key, only the same provider, preset and URL lend their saved key; an unknown
+    // provider id lends nothing and is not an error.
+    const saved = connection.providerId === null ? undefined : registered(connection.providerId)
+    const hasKey =
+      connection.apiKey !== null
+        ? connection.apiKey !== ''
+        : saved?.kind === connection.kind &&
+          saved.base_url === connection.baseUrl &&
+          saved.api_key_set
+    return listing(connection.kind, connection.baseUrl, hasKey)
+  }
+
+  const assignTask = (task: string, raw: unknown) => {
+    if (!isTask(task)) {
+      return malformed([
+        issue(['path', 'task'], "Input should be 'conversation' or 'corrections'", 'enum'),
+      ])
+    }
+    const input = parseTaskInput(raw)
+    if (input instanceof Response) return input
+    if (input.same) {
+      if (task === 'conversation') {
+        return problem(422, 'Conversation needs its own provider and model.')
+      }
+      return store({
+        tasks: api.settings.tasks.map((view) =>
+          view.task === task ? followsConversation(task) : view,
+        ),
+      })
+    }
+    if (!registered(input.providerId)) return unknown(input.providerId)
+    return store({
+      tasks: api.settings.tasks.map((view) =>
+        view.task === task ? assigned(task, input.providerId, input.model) : view,
+      ),
+    })
+  }
+
+  const runTest = (raw: unknown) => {
+    const test = parseTestRequest(raw)
+    if (test instanceof Response) return test
+    const current = registered(test.providerId)
+    if (!current) return unknown(test.providerId)
+    if (needsKey(current.kind) && !current.api_key_set) {
+      return json({
+        ok: false,
+        latency_ms: null,
+        reply: null,
+        error: REJECTED_KEY,
+      } satisfies Schemas['ConnectionTestResult'])
+    }
+    return json(TEST_REPLY)
+  }
+
+  // ------------------------------------------------------------ speech
 
   const setModel = (key: string, change: Partial<Schemas['SpeechModel']>) => {
     api.speechModels.models = api.speechModels.models.map((m) =>
@@ -303,103 +887,100 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
   api.fetch.mockImplementation(async (request: Request) => {
     const { pathname } = new URL(request.url)
     const route = `${request.method} ${pathname}`
+    requests.push(route)
+    let body: unknown = undefined
     if (request.method !== 'GET') {
-      const body: unknown = await request.json().catch(() => undefined)
+      // A clone, so an override can still read the request.
+      body = await request
+        .clone()
+        .json()
+        .catch(() => undefined)
       sent.set(route, [...(sent.get(route) ?? []), body])
     }
     switch (route) {
       case 'GET /healthz':
-        return reply(request, overrides.health, () =>
+        return reply(request, body, overrides.health, () =>
           json({ status: 'ok', service: 'api', version: '0.1.0' }),
         )
       case 'GET /v1/speech/status':
-        return reply(request, overrides.speech, () => json(api.speech))
+        return reply(request, body, overrides.speech, () => json(api.speech))
       case 'GET /v1/learner':
-        return reply(request, overrides.learner, () => json(api.learner))
+        return reply(request, body, overrides.learner, () => json(api.learner))
       case 'PUT /v1/learner':
-        return reply(request, overrides.saveLearner, () => {
-          const body = sent.get(route)?.at(-1) as Schemas['LearnerProfile']
-          api.learner = { ...api.learner, ...body, source: 'saved' }
+        return reply(request, body, overrides.saveLearner, () => {
+          api.learner = { ...api.learner, ...(body as Schemas['LearnerProfile']), source: 'saved' }
           return json(api.learner)
         })
-      case 'GET /v1/llm/providers':
-        return reply(request, overrides.providers, () => json(PROVIDERS))
+      case 'GET /v1/llm/presets':
+        return reply(request, body, overrides.presets, () => json(PRESETS))
       case 'GET /v1/llm/settings':
-        return reply(request, overrides.settings, () => json(api.settings))
-      case 'POST /v1/llm/models':
-        return reply(request, overrides.models, () =>
-          json({ models: ['gemma4:31b', 'gpt-oss:120b', 'qwen3:8b'] }),
-        )
-      case 'POST /v1/llm/test':
-        return reply(request, overrides.test, () =>
-          json({ ok: true, latency_ms: 842, reply: 'Hello! Ready to practise?', error: null }),
-        )
-      case 'PUT /v1/llm/settings':
-        return reply(request, overrides.save, () => {
-          const body = sent.get(route)?.at(-1) as {
-            kind: Kind
-            base_url: string
-            model: string
-            api_key: string | null
-          }
-          const others = api.settings.source === 'saved' ? api.settings.providers : []
-          api.settings = {
-            active: body.kind,
-            source: 'saved',
-            providers: [
-              ...others.filter((p) => p.kind !== body.kind),
-              {
-                kind: body.kind,
-                base_url: body.base_url,
-                model: body.model,
-                api_key_set: body.api_key !== null && body.api_key !== '',
-                api_key_hint: body.api_key ? `…${body.api_key.slice(-4)}` : null,
-              },
-            ],
-          }
-          return json(api.settings)
-        })
+        return reply(request, body, overrides.settings, () => json(api.settings))
       case 'DELETE /v1/llm/settings':
-        return reply(request, overrides.reset, () => {
+        return reply(request, body, overrides.reset, () => {
           api.settings = structuredClone(ENVIRONMENT)
           return json(api.settings)
         })
+      case 'POST /v1/llm/providers':
+        return reply(request, body, overrides.addProvider, () => addProvider(body))
+      case 'POST /v1/llm/models':
+        return reply(request, body, overrides.models, () => connectionModels(body))
+      case 'POST /v1/llm/test':
+        return reply(request, body, overrides.test, () => runTest(body))
       case 'GET /v1/speech/settings':
-        return reply(request, overrides.speechSettings, () => json(api.speechSettings))
+        return reply(request, body, overrides.speechSettings, () => json(api.speechSettings))
       case 'PUT /v1/speech/settings': {
-        const body = sent.get(route)?.at(-1) as Schemas['SpeechSettings']
-        api.speechSettings = { ...api.speechSettings, ...body, source: 'saved' }
-        select('recognition', body.stt_model)
-        select('recognition', body.stt_gpu_model)
-        select('voice', body.tts_model)
+        const settings = body as Schemas['SpeechSettings']
+        api.speechSettings = { ...api.speechSettings, ...settings, source: 'saved' }
+        select('recognition', settings.stt_model)
+        select('recognition', settings.stt_gpu_model)
+        select('voice', settings.tts_model)
         return json(api.speechSettings)
       }
       case 'GET /v1/speech/models':
-        return reply(request, overrides.speechModels, () => {
+        return reply(request, body, overrides.speechModels, () => {
           advanceDownloads()
           return json(api.speechModels)
         })
       case 'GET /v1/speech/voices':
-        return reply(request, overrides.voices, () => json(api.voices))
+        return reply(request, body, overrides.voices, () => json(api.voices))
       case 'POST /v1/speech/preview':
         return reply(
           request,
+          body,
           overrides.preview,
           () => new Response(new Blob(['RIFF']), { headers: { 'Content-Type': 'audio/wav' } }),
         )
       default: {
+        const provider = /^\/v1\/llm\/providers\/([^/]+)$/.exec(pathname)
+        const models = /^\/v1\/llm\/providers\/([^/]+)\/models$/.exec(pathname)
+        const task = /^\/v1\/llm\/tasks\/([^/]+)$/.exec(pathname)
+        const id = decodeURIComponent(provider?.[1] ?? models?.[1] ?? '')
+        if (provider && request.method === 'PUT') {
+          return reply(request, body, overrides.updateProvider, () => updateProvider(id, body))
+        }
+        if (provider && request.method === 'DELETE') {
+          return reply(request, body, overrides.removeProvider, () => removeProvider(id))
+        }
+        if (models && request.method === 'GET') {
+          return reply(request, body, overrides.providerModels, () => providerModels(id))
+        }
+        if (task && request.method === 'PUT') {
+          const name = decodeURIComponent(task[1] ?? '')
+          return reply(request, body, overrides.assignTask, () => assignTask(name, body))
+        }
+
         const download = /^\/v1\/speech\/models\/([^/]+)\/download$/.exec(pathname)
         const uninstall = /^\/v1\/speech\/models\/([^/]+)$/.exec(pathname)
         if (download && request.method === 'POST') {
           const model = api.speechModels.models.find((m) => m.key === download[1])
           if (!model) return json({ detail: 'Unknown model' }, 404)
-          const body = sent.get(route)?.at(-1) as { activate: boolean }
+          const { activate } = body as { activate: boolean }
           setModel(model.key, {
             state: 'downloading',
             download: { done_bytes: 0, total_bytes: 100 },
           })
           api.advancing.add(model.key)
-          if (body.activate) api.speechSettings.pending = [model.model_id]
+          if (activate) api.speechSettings.pending = [model.model_id]
           return json(api.speechModels, 202)
         }
         if (download && request.method === 'DELETE') {

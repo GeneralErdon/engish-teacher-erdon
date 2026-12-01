@@ -11,10 +11,9 @@ import {
 } from 'lucide-react'
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
-import type { LlmSettings, ProviderInfo, ProviderKind } from './use-llm'
+import type { Preset, ProviderKind } from './use-llm'
 
 const ICONS: Record<ProviderKind, LucideIcon> = {
   ollama: HardDrive,
@@ -26,30 +25,26 @@ const ICONS: Record<ProviderKind, LucideIcon> = {
   anthropic_compatible: Plug,
 }
 
-/** The providers as selectable cards (a radio group: arrow keys move between them). */
+/** The presets as selectable cards (a radio group: arrow keys move between them). */
 export function ProviderPicker({
-  providers,
-  settings,
+  presets,
   value,
   onChange,
 }: {
-  providers: readonly ProviderInfo[]
-  settings: LlmSettings
-  value: ProviderKind
+  presets: readonly Preset[]
+  value: ProviderKind | undefined
   onChange: (kind: ProviderKind) => void
 }) {
-  const saved = new Set(settings.providers.map((p) => p.kind))
-
   return (
     <RadioGroupPrimitive.Root
-      aria-label="Provider"
-      value={value}
+      aria-label="Preset"
+      value={value ?? ''}
       onValueChange={(kind) => {
         onChange(kind as ProviderKind)
       }}
       className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
     >
-      {providers.map((provider) => {
+      {presets.map((provider) => {
         const Icon = ICONS[provider.kind]
         return (
           <RadioGroupPrimitive.Item
@@ -66,14 +61,6 @@ export function ProviderPicker({
                 <Icon className="size-4" aria-hidden="true" />
               </span>
               <span className="font-medium">{provider.label}</span>
-              {settings.active === provider.kind && (
-                <Badge className="bg-success/10 text-success ml-auto">Active</Badge>
-              )}
-              {settings.active !== provider.kind && saved.has(provider.kind) && (
-                <Badge variant="secondary" className="ml-auto">
-                  Saved
-                </Badge>
-              )}
             </span>
             <span className="text-muted-foreground text-xs leading-relaxed">
               {provider.description}

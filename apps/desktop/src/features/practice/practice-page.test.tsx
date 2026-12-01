@@ -161,6 +161,51 @@ describe('Practice', () => {
     expect(screen.getByText('Bad event.')).toBeInTheDocument()
   })
 
+  it('shows corrections_failed as a session alert', async () => {
+    const { socket } = await openPractice()
+    const message =
+      'Corrections are unavailable: The provider rejected the API key (HTTP 401). ' +
+      'Check the Corrections task in Settings → Language model.'
+
+    // Corrections run beside the reply, so their failure may arrive while it streams.
+    socket.emit(turn(), { type: 'assistant.text.delta', v: 1, turn_id: 't1', text: 'Nice!' })
+    socket.emit({ type: 'error', v: 1, code: 'corrections_failed', message, retryable: true })
+    socket.emit({
+      type: 'assistant.text.done',
+      v: 1,
+      turn_id: 't1',
+      text: 'Nice! What did you do?',
+      interrupted: false,
+    })
+
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain(message)
+    // The reply did not fail: it still arrives on its turn.
+    const conversation = screen.getByRole('list', { name: 'Conversation' })
+    expect(within(conversation).getByText('Nice! What did you do?')).toBeInTheDocument()
+    expect(within(conversation).queryByText(message)).not.toBeInTheDocument()
+  })
+
+  it('a new session replaces the corrections_failed alert', async () => {
+    const { socket, user } = await openPractice()
+    const message =
+      'Corrections are unavailable: The provider rejected the API key (HTTP 401). ' +
+      'Check the Corrections task in Settings → Language model.'
+    socket.emit({ type: 'error', v: 1, code: 'corrections_failed', message, retryable: true })
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain(message)
+
+    // The learner fixes the task in Settings, comes back and reconnects: a new session starts.
+    socket.drop()
+    await user.click(screen.getByRole('button', { name: /reconnect/i }))
+    const next = FakeSocket.last
+    expect(next).not.toBe(socket)
+    next.open()
+    next.emit({ ...READY, provider: 'Anthropic at work', model: 'claude-haiku-4-5' })
+
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    expect(screen.getByText('Anthropic at work · claude-haiku-4-5')).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeEnabled()
+  })
+
   it('sends with the button too, and corrects messages with missing words', async () => {
     const { socket, user } = await openPractice()
 

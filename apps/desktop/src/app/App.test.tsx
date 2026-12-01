@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { fakeApi, pending, unreachable } from '@/test/fake-api'
@@ -14,8 +14,10 @@ describe('Home', () => {
       await screen.findByRole('heading', { name: /speak english with confidence/i }),
     ).toBeInTheDocument()
     expect(await screen.findByText('Version 0.1.0 at')).toBeInTheDocument()
-    expect(await screen.findByText('OpenAI-compatible')).toBeInTheDocument()
-    expect(screen.getByText('gemma-3-4b-it-q4')).toBeInTheDocument()
+    const status = screen.getByRole('region', { name: 'Status' })
+    await waitFor(() => {
+      expect(status).toHaveTextContent('OpenAI-compatible (environment) · gemma-3-4b-it-q4')
+    })
     expect(screen.getByText('From .env')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /start a conversation/i })).toHaveAttribute(
       'href',

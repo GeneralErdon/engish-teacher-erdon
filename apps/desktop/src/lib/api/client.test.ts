@@ -67,7 +67,7 @@ describe('fetchClient', () => {
     vi.stubGlobal('fetch', silentApi())
 
     const test = fetchClient.POST('/v1/llm/test', {
-      body: { kind: 'ollama', base_url: 'http://localhost:11434', model: 'm' },
+      body: { provider_id: 'environment', model: 'm' },
     })
     const failure = expect(test).rejects.toThrow('The api did not answer within 90 s.')
     await vi.advanceTimersByTimeAsync(89_999)
