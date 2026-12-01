@@ -4,10 +4,10 @@ code validates every answer and does the filing; the model never chooses a path.
 
 from collections.abc import Sequence
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from vt_api.domain.llm import ChatMessage
 from vt_api.domain.notebook.exercises import FilledItem
@@ -41,7 +41,7 @@ class VerdictAnswer(BaseModel):
 class NotesAnswer(BaseModel):
     """What the Notes pass returns for one conversation."""
 
-    title: str = Field(min_length=1, max_length=120)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     summary: str = Field(max_length=600)
     topic: str
     mistakes: list[MistakeAnswer] = Field([], max_length=10)

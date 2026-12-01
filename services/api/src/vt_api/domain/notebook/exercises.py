@@ -63,15 +63,15 @@ def append_set(
         meta: dict[str, object] = {
             "type": "exercises",
             "key": key,
-            "title": exercises.title,
+            "title": exercises.title,  # a YAML value: any text is safe there
             "created": today.isoformat(),
         }
-        text = join_front_matter(meta, f"\n# {exercises.title}\n")
+        text = join_front_matter(meta, f"\n# {_one_line(exercises.title)}\n")
     block = [f"\n## Set {set_number} · {today.isoformat()}\n\n"]
     for number, item in enumerate(exercises.items, start=1):
-        block.append(
-            f"{number}. {item.prompt}\n   > [!success]- Solution\n   > {' / '.join(item.answers)}\n"
-        )
+        # Model text stays on its line: a line break could add a heading or an item.
+        answers = " / ".join(_one_line(answer) for answer in item.answers)
+        block.append(f"{number}. {item.prompt}\n   > [!success]- Solution\n   > {answers}\n")
     path = str(exercises_path(key))
     records = [
         ExerciseItemRecord(
@@ -85,6 +85,10 @@ def append_set(
         for number, item in enumerate(exercises.items, start=1)
     ]
     return text + "".join(block), records
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
 
 
 def _normal(text: str) -> str:

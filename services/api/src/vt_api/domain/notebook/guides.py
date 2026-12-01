@@ -24,11 +24,12 @@ def _without_front_matter(body: str) -> str:
 def render_guide(
     *, title: str, category: str, body: str, request: str | None, created: date
 ) -> str:
+    heading = " ".join(title.split())  # one line: a line break could add a heading
     content = _without_front_matter(body.lstrip("\n")).lstrip("\n")
     if len(content) > GUIDE_MAX_CHARS:
         content = content[:GUIDE_MAX_CHARS] + _SHORTENED
     if not content.startswith("# "):
-        content = f"# {title}\n\n{content}"
+        content = f"# {heading}\n\n{content}"
     if not content.endswith("\n"):
         content += "\n"
     meta: dict[str, object] = {
