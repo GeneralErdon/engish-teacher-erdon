@@ -4,8 +4,8 @@ Every change reaches `develop` (and later `master`) through a pull request whose
 
 Two levels, so a pull request into `develop` is not held up by checks that only matter before a release:
 
-- **Pull requests into `develop`** (features, fixes, Dependabot, the back-merge): commit messages, hygiene, Python, UI, Desktop on Ubuntu, compose config and Dependency review. About three minutes.
-- **Release pull requests (into `master`)** and pushes to `master`: all of the above plus Desktop on Windows, the image builds, Trivy, Audit and CodeQL (its Rust analysis alone takes about half an hour). Trivy, Audit and CodeQL also run weekly, for new CVEs and queries over unchanged code. Pushes to `develop` run the full `ci.yml` too, so a Windows or Docker break shows up right after the merge instead of at release time.
+- **Pull requests into `develop`** (features, fixes, Dependabot, the back-merge): commit messages, hygiene, Python, UI, Desktop on Ubuntu, compose config, the container integration tests, the end-to-end tests and Dependency review. They run in parallel; the end-to-end job is the longest, a few minutes.
+- **Release pull requests (into `master`)** and pushes to `master`: all of the above plus Desktop on Windows, the image builds, the real-Ollama test, Trivy, Audit and CodeQL (its Rust analysis alone takes about half an hour). Trivy, Audit and CodeQL also run weekly, for new CVEs and queries over unchanged code. Pushes to `develop` run the full `ci.yml` too, so a Windows or Docker break shows up right after the merge instead of at release time.
 
 ## Workflows
 
@@ -17,6 +17,9 @@ Two levels, so a pull request into `develop` is not held up by checks that only 
 | | | **UI** | ESLint (type-aware), `tsc`, Prettier, Vitest with **≥ 97 %** coverage, production build; generated code up to date (`just types` and the route tree must not change) |
 | | | **Desktop** (Ubuntu; + Windows on release PRs and pushes) | `cargo fmt`, clippy pedantic `-D warnings`, `cargo test` under cargo-llvm-cov with **≥ 97 %** coverage |
 | | | **Docker** | `compose.yaml` valid for every profile; on release PRs and pushes, the `api` and `pron` images build |
+| | | **Containers** | `just test-containers`: the real api against a recording WireMock started with testcontainers. Each AI task reaches its own provider and model, each key only its own URL, provider errors map to the right reasons, and no key leaks into a response, frame or log |
+| | | **E2E** | `just e2e`: Playwright (headless Chromium) on the built UI served by the real api, providers mocked in a container. The key flows: upgrading saved settings, two providers on two tasks, deleting a provider in use, failing corrections, reset. On failure, the report, traces and api log are uploaded |
+| | | **Containers · real Ollama** (release PRs and pushes) | `just test-ollama`: one round trip with a real Ollama and the smallest chat model (a large image and a model download) |
 | | | **Dependency review** | blocks PRs that add a dependency with a known HIGH vulnerability (PRs only) |
 | | | **CI ok** | aggregate: fails if any job above failed or was cancelled. **The check branch protection requires** |
 | `security.yml` | release PRs; push to `master`; weekly | **Trivy** | HIGH/CRITICAL fixable CVEs in `Cargo.lock`; secrets; Dockerfile misconfigurations. Policy in `trivy.yaml`; results in the Security tab |

@@ -18,7 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useLlmSettings, useProviders } from '@/features/settings/use-llm'
+import { conversationOf, useLlmSettings } from '@/features/settings/use-llm'
 import { useSpeechStatus } from '@/features/settings/use-speech'
 import { useHealth } from '@/features/status/use-health'
 import { backendUrl } from '@/lib/platform'
@@ -34,11 +34,8 @@ export function HomePage() {
   const health = useHealth()
   const online = health.isSuccess
   const settings = useLlmSettings({ enabled: online })
-  const providers = useProviders({ enabled: online })
   const speech = useSpeechStatus({ enabled: online })
-  const active = settings.data?.active
-  const provider = providers.data?.find((p) => p.kind === active)
-  const model = settings.data?.providers.find((p) => p.kind === active)?.model
+  const { provider, model } = settings.data ? conversationOf(settings.data) : {}
   const modelChosen = settings.data?.source === 'saved'
   const hearing = speech.data?.recognition.model_ready
   const speaking = speech.data?.synthesis.model_ready
@@ -134,11 +131,19 @@ export function HomePage() {
             }
           >
             {!online && <p>Waiting for the backend.</p>}
-            {online && !provider && <Skeleton className="h-4 w-40" />}
+            {online && !settings.data && <Skeleton className="h-4 w-40" />}
+            {settings.data && !provider && (
+              <div className="flex flex-col items-start gap-2">
+                <p>No model chosen for the conversation yet.</p>
+                <Button size="sm" variant="link" className="h-auto px-0" asChild>
+                  <Link to="/settings">Choose one</Link>
+                </Button>
+              </div>
+            )}
             {provider && (
               <div className="flex flex-col items-start gap-2">
                 <p>
-                  <span className="text-foreground font-medium">{provider.label}</span>
+                  <span className="text-foreground font-medium">{provider.name}</span>
                   {model && (
                     <>
                       {' · '}

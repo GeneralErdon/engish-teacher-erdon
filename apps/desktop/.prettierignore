@@ -6,3 +6,5 @@ src/generated
 openapi.json
 # Impeccable design-tool state: written by the tool, not hand-formatted
 .impeccable
+playwright-report
+test-results

@@ -96,6 +96,25 @@ test-rust:
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --summary-only --fail-under-lines {{ COVERAGE_MIN }} --fail-under-functions {{ COVERAGE_MIN }} --fail-under-regions {{ COVERAGE_MIN }}
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --lcov --output-path apps/desktop/src-tauri/target/lcov.info
 
+# Integration tests against containers (testcontainers; needs Docker): a recording mock stands in
+# for the chat providers. Not part of `just test`.
+[group('quality')]
+test-containers:
+    uv run pytest -m "containers and not ollama"
+
+# The real Ollama round trip (needs Docker; downloads the smallest chat model the first time)
+[group('quality')]
+test-ollama:
+    uv run pytest -m ollama
+
+# Playwright end-to-end tests: the built UI served by the real api, providers mocked in a
+# container (needs Docker). Installs Chromium for Playwright the first time.
+[group('quality')]
+e2e:
+    pnpm --filter {{ desktop }} build
+    pnpm --filter {{ desktop }} exec playwright install chromium
+    pnpm --filter {{ desktop }} e2e
+
 # Fast test run without coverage (used by the pre-push hook)
 [group('quality')]
 test-fast:

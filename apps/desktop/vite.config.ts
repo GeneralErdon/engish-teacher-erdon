@@ -96,6 +96,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Unit and component tests only: `e2e/` belongs to Playwright (`just e2e`).
+    include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     restoreMocks: true,

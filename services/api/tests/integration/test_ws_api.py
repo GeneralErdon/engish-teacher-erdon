@@ -1,7 +1,10 @@
 """`/ws/session` end to end: real session, service and adapters; the providers are faked at the
 HTTP transport (OpenAI-compatible servers answering with SSE streams, JSON and raw PCM)."""
 
+import asyncio
 import json
+import logging
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from unittest.mock import create_autospec
 
@@ -24,14 +27,28 @@ from vt_api.adapters.sql.speech_settings import SqlSpeechSettingsRepository
 from vt_api.adapters.whispercpp import WhisperCppSpeechToText
 from vt_api.config import Settings
 from vt_api.container import Container
-from vt_api.domain.llm import environment_config
+from vt_api.domain.llm import (
+    RegisteredProvider,
+    SavedLlmSettings,
+    TaskAssignment,
+    environment_config,
+)
 from vt_api.main import create_app
 from vt_api.ports.speech import ModelFiles
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService
 from vt_api.services.speech import SpeechService
+from vt_contracts.llm import ENVIRONMENT_PROVIDER_ID, LlmTask
 from vt_contracts.speech import SpeechSettings, SttEngine
-from vt_contracts.ws import SERVER_EVENT, ServerEvent, TurnMetrics
+from vt_contracts.ws import (
+    SERVER_EVENT,
+    AssistantTextDone,
+    Correction,
+    ErrorEvent,
+    ServerEvent,
+    SessionReady,
+    TurnMetrics,
+)
 
 VOICE = b"\x01\x00" * 2_400  # 0.1 s of PCM16 at 24 kHz
 HALF_A_SECOND = bytes(16_000)  # PCM16 at 16 kHz
@@ -83,14 +100,24 @@ def _refused(request: httpx2.Request) -> httpx2.Response:
     raise httpx2.ConnectError("Connection refused", request=request)
 
 
+type Handler = (
+    Callable[[httpx2.Request], httpx2.Response]
+    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
+)
+"""What `httpx2.MockTransport` takes: a plain or an async function."""
+
+
 def _client(
     database: Database,
     learner_service: LearnerService,
     *,
     stt_engine: SttEngine = "openai",
     files: ModelFiles | None = None,
+    handler: Handler = _provider,
 ) -> TestClient:
-    transport = httpx2.MockTransport(_provider)
+    """The real app. Every provider (chat, speech) answers through `handler`; the
+    environment's chat provider is `http://llm/v1` with model "m" and no key."""
+    transport = httpx2.MockTransport(handler)
     chat_models = SdkChatModelFactory(
         openai_http=httpx2.AsyncClient(transport=transport),
         anthropic_http=httpx2.AsyncClient(transport=transport),
@@ -258,6 +285,278 @@ def test_the_tutor_speaks(client: TestClient) -> None:
     metrics = frames[-1]
     assert isinstance(metrics, TurnMetrics)
     assert metrics.first_audio_ms is not None
+
+
+def _text_turn(ws: WebSocketTestSession, text: str) -> list[str]:
+    """Send a typed turn; the raw text frames up to its `turn.metrics`, or up to `llm_failed`
+    if the reply fails (so a wrong reply fails the test instead of hanging it)."""
+    ws.send_text(json.dumps({"type": "input.text", "v": 1, "text": text}))
+    frames: list[str] = []
+    while True:
+        frames.append(ws.receive_text())
+        event = SERVER_EVENT.validate_json(frames[-1])
+        if isinstance(event, TurnMetrics) or (
+            isinstance(event, ErrorEvent) and event.code == "llm_failed"
+        ):
+            return frames
+
+
+def test_ws_reports_corrections_failed_once(
+    database: Database, learner_service: LearnerService, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review Focus 5 through the real adapters: Corrections is on its own registered provider,
+    which answers 401 and echoes the key back, as some servers do. The conversation replies on
+    every turn, the learner is told once, and no frame or log line carries the key."""
+    key = "fake" * 3 + "4010"
+    grader = RegisteredProvider(
+        "grader", "Grader", "openai_compatible", "http://grader/v1", SecretStr(key)
+    )
+    saved = SavedLlmSettings(
+        providers=(grader,),
+        tasks={
+            "conversation": TaskAssignment(ENVIRONMENT_PROVIDER_ID, "m"),
+            "corrections": TaskAssignment("grader", "small"),
+        },
+    )
+    asyncio.run(SqlLlmConfigRepository(database).save(saved))
+    served: list[tuple[str, str]] = []
+    """The host and model of each chat request."""
+    refused = 0
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal refused
+        if not request.url.path.endswith("/chat/completions"):
+            return _provider(request)
+        served.append((request.url.host, json.loads(request.content)["model"]))
+        if request.url.host == "grader":
+            refused += 1
+            error = {
+                "message": f"Incorrect API key provided: {key}",
+                "type": "invalid_request_error",
+                "code": "invalid_api_key",
+            }
+            return httpx2.Response(401, json={"error": error})
+        # A reply waits until its turn's correction was refused, and a little longer: an error
+        # sent for that correction reaches the socket before the reply's events, so a second
+        # `corrections_failed` cannot slip in after the last frame the test reads.
+        turn = sum(host == "llm" for host, _ in served)
+        for _ in range(200):
+            if refused >= turn:
+                break
+            await asyncio.sleep(0.005)
+        await asyncio.sleep(0.05)
+        return _provider(request)
+
+    client = _client(database, learner_service, handler=handler)
+    caplog.set_level(logging.INFO)
+    with client.websocket_connect("/ws/session") as ws:
+        ws.send_text(json.dumps({"type": "session.start", "v": 1}))
+        frames = [ws.receive_text()]
+        frames += _text_turn(ws, "I have went to the beach")
+        first_turn = len(frames)
+        frames += _text_turn(ws, "I have saw a dolphin")
+        ws.send_text(json.dumps({"type": "session.end", "v": 1}))
+
+    events = [SERVER_EVENT.validate_json(frame) for frame in frames]
+    # The Practice header names the conversation's provider and model.
+    assert events[0] == SessionReady(
+        level="B1", provider="OpenAI-compatible (environment)", model="m"
+    )
+    reported = ErrorEvent(
+        code="corrections_failed",
+        message=(
+            "Corrections are unavailable: The provider rejected the API key (HTTP 401). Check "
+            "the Corrections task in Settings → Language model."
+        ),
+        retryable=True,
+    )
+    assert [e for e in events if isinstance(e, ErrorEvent)] == [reported]
+    assert reported in events[:first_turn]  # on the first refused correction
+    assert [(e.turn_id, e.text) for e in events if isinstance(e, AssistantTextDone)] == [
+        ("t1", "Nice! What did you do?"),
+        ("t2", "Nice! What did you do?"),
+    ]
+    assert [e for e in events if isinstance(e, Correction)] == []
+    # Each task reached its own provider with its own model, on every turn.
+    assert sorted(served) == [("grader", "small")] * 2 + [("llm", "m")] * 2
+    leaked = any(key in frame for frame in frames) or key in caplog.text
+    assert not leaked
+
+
+def _failing_grader(key: str, status: int) -> tuple[Handler, list[tuple[str, str]]]:
+    """Chat requests to the host "grader" fail with `status`, and the error body repeats the key,
+    as some servers do; everything else answers as `_provider`. Also returns the host and model
+    of each chat request.
+
+    A reply waits until its turn's correction was refused, and a little longer, so an error
+    sent for that correction reaches the socket before the reply's last event."""
+    served: list[tuple[str, str]] = []
+    counts = {"replies": 0, "refused": 0}
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        if not request.url.path.endswith("/chat/completions"):
+            return _provider(request)
+        body = json.loads(request.content)
+        served.append((request.url.host, body["model"]))
+        correcting = "corrections as JSON" in body["messages"][0]["content"]
+        if not correcting:
+            counts["replies"] += 1
+            turn = counts["replies"]
+            for _ in range(200):
+                if counts["refused"] >= turn:
+                    break
+                await asyncio.sleep(0.005)
+            await asyncio.sleep(0.05)
+        if request.url.host != "grader":
+            return _provider(request)
+        if correcting:
+            counts["refused"] += 1
+        error = {
+            "message": f"Incorrect API key provided: {key}",
+            "type": "invalid_request_error",
+            "code": "invalid_api_key",
+        }
+        return httpx2.Response(status, json={"error": error})
+
+    return handler, served
+
+
+def _save_grader(database: Database, key: str, *, conversation: bool) -> None:
+    """Registers "Grader" (`http://grader/v1`) with `key`, for Corrections with the model
+    "small", or for the conversation too (Corrections then follow it)."""
+    grader = RegisteredProvider(
+        "grader", "Grader", "openai_compatible", "http://grader/v1", SecretStr(key)
+    )
+    tasks: dict[LlmTask, TaskAssignment] = (
+        {"conversation": TaskAssignment("grader", "small")}
+        if conversation
+        else {
+            "conversation": TaskAssignment(ENVIRONMENT_PROVIDER_ID, "m"),
+            "corrections": TaskAssignment("grader", "small"),
+        }
+    )
+    asyncio.run(
+        SqlLlmConfigRepository(database).save(SavedLlmSettings(providers=(grader,), tasks=tasks))
+    )
+
+
+def _one_turn(client: TestClient, text: str) -> list[str]:
+    """A whole session of one typed turn: its raw frames, `session.ready` first."""
+    with client.websocket_connect("/ws/session") as ws:
+        ws.send_text(json.dumps({"type": "session.start", "v": 1}))
+        frames = [ws.receive_text()]
+        frames += _text_turn(ws, text)
+        ws.send_text(json.dumps({"type": "session.end", "v": 1}))
+    return frames
+
+
+def _error_codes(frames: list[str]) -> list[str]:
+    events = [SERVER_EVENT.validate_json(frame) for frame in frames]
+    return [event.code for event in events if isinstance(event, ErrorEvent)]
+
+
+@pytest.mark.parametrize("status", [400, 422, 500, 503])
+@pytest.mark.parametrize(
+    ("conversation", "reported"),
+    [
+        pytest.param(False, "corrections_failed", id="corrections"),
+        pytest.param(True, "llm_failed", id="conversation"),
+    ],
+)
+def test_ws_no_key_when_the_provider_repeats_it_in_an_error(
+    database: Database,
+    learner_service: LearnerService,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    conversation: bool,
+    reported: str,
+) -> None:
+    """The provider answers a 4xx (not 401/403/404/429) or a 5xx whose body repeats the key.
+    The adapters keep that body as the error's detail (`bad_request`, `unavailable`), and the
+    session sends the detail on: no frame and no log line may carry the key, neither
+    `corrections_failed` nor the conversation's `llm_failed`."""
+    key = "fake" * 3 + "echo"
+    _save_grader(database, key, conversation=conversation)
+    handler, served = _failing_grader(key, status)
+    client = _client(database, learner_service, handler=handler)
+    caplog.set_level(logging.INFO)
+
+    frames = _one_turn(client, "I have went to the beach")
+
+    assert _error_codes(frames) == [reported]
+    assert ("grader", "small") in served
+    # Where the key leaked, without printing it.
+    leaks = [f"frame {n}" for n, frame in enumerate(frames) if key in frame] + [
+        f"log {record.name}" for record in caplog.records if key in caplog.handler.format(record)
+    ]
+    assert leaks == []
+
+
+def test_ws_a_reconnect_reports_corrections_failed_again(
+    database: Database, learner_service: LearnerService
+) -> None:
+    """The once-per-session flag lives with the socket: the app reconnects with a new one, so
+    a failure that goes on is reported again, once per connection."""
+    _save_grader(database, "fake" * 3 + "4011", conversation=False)
+    handler, served = _failing_grader("fake" * 3 + "4011", 401)
+    client = _client(database, learner_service, handler=handler)
+
+    first = _one_turn(client, "I have went to the beach")
+    second = _one_turn(client, "I have saw a dolphin")
+
+    assert _error_codes(first) == ["corrections_failed"]
+    assert _error_codes(second) == ["corrections_failed"]
+    assert sorted(served) == [("grader", "small")] * 2 + [("llm", "m")] * 2
+
+
+def test_ws_settings_changed_mid_session_apply_from_the_next_one(
+    database: Database, learner_service: LearnerService
+) -> None:
+    """While a conversation runs on the environment's provider, the learner registers "Grader
+    at Home" in Settings (the name typed with stray spaces) and moves the conversation to it.
+    The running conversation keeps its model; the next one starts on the new one, and its
+    header names the provider as registered."""
+    served: list[tuple[str, str]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/chat/completions"):
+            served.append((request.url.host, json.loads(request.content)["model"]))
+        return _provider(request)
+
+    client = _client(database, learner_service, handler=handler)
+    with client.websocket_connect("/ws/session") as ws:
+        ws.send_text(json.dumps({"type": "session.start", "v": 1}))
+        [first_ready] = _receive(ws, 1)
+        added = client.post(
+            "/v1/llm/providers",
+            json={
+                "name": "  Grader at Home ",
+                "kind": "openai_compatible",
+                "base_url": "http://grader/v1",
+                "api_key": "fake" * 3 + "home",
+            },
+        )
+        assert added.status_code == 200, added.text
+        [grader] = [p for p in added.json()["providers"] if not p["from_environment"]]
+        moved = client.put(
+            "/v1/llm/tasks/conversation", json={"provider_id": grader["id"], "model": "big"}
+        )
+        assert moved.status_code == 200, moved.text
+        _text_turn(ws, "I have went to the beach")
+        ws.send_text(json.dumps({"type": "session.end", "v": 1}))
+    during = set(served)
+    served.clear()
+
+    second = _one_turn(client, "I have saw a dolphin")
+
+    assert first_ready == SessionReady(
+        level="B1", provider="OpenAI-compatible (environment)", model="m"
+    )
+    assert during == {("llm", "m")}
+    assert SERVER_EVENT.validate_json(second[0]) == SessionReady(
+        level="B1", provider="Grader at Home", model="big"
+    )
+    assert set(served) == {("grader", "big")}
 
 
 def test_invalid_events_get_an_error_and_the_session_goes_on(client: TestClient) -> None:

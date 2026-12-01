@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator, Sequence
 from typing import Protocol
 
-from vt_api.domain.llm import ChatMessage, LlmConfig, ProviderConfig
+from vt_api.domain.llm import ChatMessage, ProviderConfig, SavedLlmSettings
 
 
 class ChatModel(Protocol):
@@ -28,12 +28,13 @@ class ChatModelFactory(Protocol):
 
 
 class LlmConfigRepository(Protocol):
-    """Settings saved from the UI. Keys are stored here, so the store must not be world-readable."""
+    """Registered providers and task assignments saved from the UI. Keys are stored here, so the
+    store must not be world-readable. The environment's provider is never stored."""
 
-    async def load(self) -> LlmConfig | None:
-        """The saved settings, or `None` if nothing usable is saved."""
+    async def load(self) -> SavedLlmSettings | None:
+        """The saved settings, or `None` if nothing is saved (no provider and no task)."""
         ...
 
-    async def save(self, config: LlmConfig) -> None: ...
+    async def save(self, settings: SavedLlmSettings) -> None: ...
 
     async def clear(self) -> None: ...

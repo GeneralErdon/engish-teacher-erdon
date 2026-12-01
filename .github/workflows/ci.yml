@@ -174,6 +174,56 @@ jobs:
           cache-to: type=gha,mode=max,scope=pron
       # TODO(Phase 2): fail if the README results block is out of date with eval/results/latest.json.
 
+  # Integration tests against containers (testcontainers): a recording WireMock stands in for the
+  # chat providers, so each task is proven to reach its own provider and model, and each key only
+  # its own URL. Docker is on every Ubuntu runner.
+  containers:
+    name: Containers · per-task routing (testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - run: just test-containers
+
+  # The key flows in a real browser: the built UI served by the real api, providers mocked in a
+  # container. Browsers are installed each run (no cache a release build could inherit).
+  e2e:
+    name: E2E · Playwright
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-node
+      - uses: $/.github/actions/setup-python
+      - name: Chromium and the system libraries it needs
+        run: pnpm --filter @voice-tutor/desktop exec playwright install --with-deps chromium
+      - run: just e2e
+      - name: Report, traces and the api log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/test-results
+          retention-days: 7
+
+  # A real Ollama with the smallest chat model: one round trip over the Ollama protocol. It
+  # downloads a large image and a model, so it runs where the slow jobs run.
+  ollama:
+    name: Containers · real Ollama
+    if: github.event_name != 'pull_request' || github.base_ref == 'master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - run: just test-ollama
+
   # The security check that is about the pull request itself; the repository-wide scans
   # (security.yml, codeql.yml) run on release pull requests, pushes to master and weekly.
   dependencies:
@@ -195,11 +245,11 @@ jobs:
   # The one check branch protection requires. GitHub counts a skipped required check as passing,
   # so requiring each job separately is fragile; this job fails if any job above failed or was
   # cancelled (skipped is fine: `commits` and `dependencies` only run on pull requests, `commits`
-  # not on back-merges).
+  # not on back-merges, `ollama` only on release pull requests and pushes).
   ci-ok:
     name: CI ok
     if: ${{ always() }}
-    needs: [commits, hygiene, python, ui, desktop, docker, dependencies]
+    needs: [commits, hygiene, python, ui, desktop, docker, containers, e2e, ollama, dependencies]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

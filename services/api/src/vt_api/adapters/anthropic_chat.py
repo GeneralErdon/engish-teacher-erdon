@@ -12,10 +12,11 @@ DEFAULT_MAX_TOKENS = 1024
 """The Messages API requires a limit. Thinking counts towards it, so keep some headroom."""
 
 
-def _provider_error(error: anthropic.APIError, base_url: str) -> ProviderError:
+def _provider_error(error: anthropic.APIError, base_url: str, api_key: str | None) -> ProviderError:
+    """`api_key`: the key the request carried, kept out of the message."""
     match error:
         case anthropic.APIStatusError():
-            return from_status(error.status_code, error.message)
+            return from_status(error.status_code, error.message, api_key)
         case anthropic.APITimeoutError():
             return timed_out(base_url)
         case _:
@@ -51,10 +52,10 @@ class AnthropicChatModel:
                 if event.type == "content_block_delta" and event.delta.type == "text_delta":
                     yield event.delta.text
         except anthropic.APIError as error:
-            raise _provider_error(error, self._base_url) from error
+            raise _provider_error(error, self._base_url, self._client.api_key) from error
 
     async def list_models(self) -> list[str]:
         try:
             return sorted([model.id async for model in self._client.models.list()])
         except anthropic.APIError as error:
-            raise _provider_error(error, self._base_url) from error
+            raise _provider_error(error, self._base_url, self._client.api_key) from error

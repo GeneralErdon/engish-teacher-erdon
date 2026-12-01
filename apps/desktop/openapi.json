@@ -193,48 +193,6 @@
           }
         ]
       },
-      "ConnectionTestRequest": {
-        "additionalProperties": false,
-        "description": "Body of `POST /v1/llm/test`.",
-        "properties": {
-          "api_key": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "base_url": {
-            "format": "uri",
-            "maxLength": 2083,
-            "minLength": 1,
-            "title": "Base Url",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ProviderKind"
-          },
-          "model": {
-            "maxLength": 200,
-            "minLength": 1,
-            "pattern": "^\\S+$",
-            "title": "Model",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "base_url",
-          "model"
-        ],
-        "title": "ConnectionTestRequest",
-        "type": "object"
-      },
       "ConnectionTestResult": {
         "additionalProperties": false,
         "description": "Body of `POST /v1/llm/test`. A failed test is a normal result (`ok=False`), not an error.",
@@ -415,7 +373,8 @@
           "no_speech",
           "audio_too_short",
           "speech_model_missing",
-          "speech_engine_unavailable"
+          "speech_engine_unavailable",
+          "corrections_failed"
         ],
         "type": "string"
       },
@@ -637,14 +596,11 @@
       },
       "LlmSettingsView": {
         "additionalProperties": false,
-        "description": "Body of `GET`/`PUT /v1/llm/settings`.",
+        "description": "Body of `GET`/`DELETE /v1/llm/settings` and of every settings change.",
         "properties": {
-          "active": {
-            "$ref": "#/components/schemas/ProviderKind"
-          },
           "providers": {
             "items": {
-              "$ref": "#/components/schemas/ProviderSettingsView"
+              "$ref": "#/components/schemas/RegisteredProviderView"
             },
             "title": "Providers",
             "type": "array"
@@ -656,19 +612,33 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskView"
+            },
+            "title": "Tasks",
+            "type": "array"
           }
         },
         "required": [
-          "active",
           "source",
-          "providers"
+          "providers",
+          "tasks"
         ],
         "title": "LlmSettingsView",
         "type": "object"
       },
+      "LlmTask": {
+        "enum": [
+          "conversation",
+          "corrections"
+        ],
+        "type": "string"
+      },
       "ModelList": {
         "additionalProperties": false,
-        "description": "Body of `POST /v1/llm/models`: model ids exactly as the provider expects them, sorted.",
+        "description": "A provider's model ids exactly as it expects them, sorted.",
         "properties": {
           "models": {
             "items": {
@@ -750,7 +720,7 @@
       },
       "ProviderConnection": {
         "additionalProperties": false,
-        "description": "Enough to reach a provider: body of `POST /v1/llm/models`.",
+        "description": "Enough to reach a provider that may not be saved yet: body of `POST /v1/llm/models`.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -773,6 +743,20 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ProviderKind"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
           }
         },
         "required": [
@@ -782,9 +766,73 @@
         "title": "ProviderConnection",
         "type": "object"
       },
+      "ProviderCreate": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/llm/providers`: register a provider.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProviderKind"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "base_url"
+        ],
+        "title": "ProviderCreate",
+        "type": "object"
+      },
+      "ProviderInUse": {
+        "additionalProperties": false,
+        "description": "409 body of `DELETE /v1/llm/providers/{id}`: the provider is used by these tasks.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/LlmTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "tasks"
+        ],
+        "title": "ProviderInUse",
+        "type": "object"
+      },
       "ProviderInfo": {
         "additionalProperties": false,
-        "description": "One entry of `GET /v1/llm/providers`: what the settings form needs to render a preset.",
+        "description": "One entry of `GET /v1/llm/presets`: what the settings form needs to render a preset.",
         "properties": {
           "api_key": {
             "$ref": "#/components/schemas/ApiKeyPolicy"
@@ -853,9 +901,9 @@
         ],
         "type": "string"
       },
-      "ProviderSettingsInput": {
+      "ProviderUpdate": {
         "additionalProperties": false,
-        "description": "Body of `PUT /v1/llm/settings`: save this provider and make it the active one.\n\n`api_key`: `None` keeps the saved key, `\"\"` removes it, anything else replaces it.",
+        "description": "Body of `PUT /v1/llm/providers/{id}`: the whole provider again; its preset never changes.\n\nA new `base_url` without a new key drops the saved key: a key is never sent to a server it\nwas not entered for.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -876,28 +924,23 @@
             "title": "Base Url",
             "type": "string"
           },
-          "kind": {
-            "$ref": "#/components/schemas/ProviderKind"
-          },
-          "model": {
-            "maxLength": 200,
+          "name": {
+            "maxLength": 60,
             "minLength": 1,
-            "pattern": "^\\S+$",
-            "title": "Model",
+            "title": "Name",
             "type": "string"
           }
         },
         "required": [
-          "kind",
-          "base_url",
-          "model"
+          "name",
+          "base_url"
         ],
-        "title": "ProviderSettingsInput",
+        "title": "ProviderUpdate",
         "type": "object"
       },
-      "ProviderSettingsView": {
+      "RegisteredProviderView": {
         "additionalProperties": false,
-        "description": "A provider's saved settings, without the key.",
+        "description": "A registered provider, without its key.",
         "properties": {
           "api_key_hint": {
             "anyOf": [
@@ -918,22 +961,32 @@
             "title": "Base Url",
             "type": "string"
           },
+          "from_environment": {
+            "title": "From Environment",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/components/schemas/ProviderKind"
           },
-          "model": {
-            "title": "Model",
+          "name": {
+            "title": "Name",
             "type": "string"
           }
         },
         "required": [
+          "id",
+          "name",
           "kind",
           "base_url",
-          "model",
           "api_key_set",
-          "api_key_hint"
+          "api_key_hint",
+          "from_environment"
         ],
-        "title": "ProviderSettingsView",
+        "title": "RegisteredProviderView",
         "type": "object"
       },
       "ServerEvent": {
@@ -1429,6 +1482,116 @@
         ],
         "type": "string"
       },
+      "TaskInput": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/llm/tasks/{task}`: a provider and a model, or follow the conversation.",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "same_as_conversation": {
+            "default": false,
+            "title": "Same As Conversation",
+            "type": "boolean"
+          }
+        },
+        "title": "TaskInput",
+        "type": "object"
+      },
+      "TaskTestRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/llm/test`: try a registered provider with a model, before saving.",
+        "properties": {
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider_id": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "model"
+        ],
+        "title": "TaskTestRequest",
+        "type": "object"
+      },
+      "TaskView": {
+        "additionalProperties": false,
+        "description": "Which provider and model a task uses, or that it follows the conversation.",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "same_as_conversation": {
+            "title": "Same As Conversation",
+            "type": "boolean"
+          },
+          "task": {
+            "$ref": "#/components/schemas/LlmTask"
+          }
+        },
+        "required": [
+          "task",
+          "provider_id",
+          "model",
+          "same_as_conversation"
+        ],
+        "title": "TaskView",
+        "type": "object"
+      },
       "TranscriptFinal": {
         "additionalProperties": false,
         "description": "What the learner said (or typed) in this turn, as the server will use it.",
@@ -1588,6 +1751,59 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationIssue": {
+        "additionalProperties": false,
+        "description": "One reason a request was refused before it reached the settings: where, and why.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationIssue",
+        "type": "object"
+      },
+      "ValidationProblem": {
+        "additionalProperties": false,
+        "description": "422 body for a request that is malformed. Unlike FastAPI's default, it never repeats the\nrequest (no `input`): a body may carry an API key.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ValidationProblem",
         "type": "object"
       },
       "Voice": {
@@ -1767,7 +1983,7 @@
     },
     "/v1/llm/models": {
       "post": {
-        "description": "The provider's models. POST because the body may carry an API key.",
+        "description": "The models of a connection that may not be saved yet, to check a key before saving.\nPOST because the body may carry an API key.",
         "operationId": "list_models_v1_llm_models_post",
         "requestBody": {
           "content": {
@@ -1794,11 +2010,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           },
           "502": {
             "content": {
@@ -1817,10 +2033,10 @@
         ]
       }
     },
-    "/v1/llm/providers": {
+    "/v1/llm/presets": {
       "get": {
-        "description": "Every supported provider, in display order.",
-        "operationId": "list_providers_v1_llm_providers_get",
+        "description": "Every provider preset, in display order.",
+        "operationId": "list_presets_v1_llm_presets_get",
         "responses": {
           "200": {
             "content": {
@@ -1829,7 +2045,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ProviderInfo"
                   },
-                  "title": "Response List Providers V1 Llm Providers Get",
+                  "title": "Response List Presets V1 Llm Presets Get",
                   "type": "array"
                 }
               }
@@ -1837,7 +2053,260 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List Providers",
+        "summary": "List Presets",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers": {
+      "post": {
+        "description": "Register a provider; its key is entered once and used by every task that picks it.",
+        "operationId": "add_provider_v1_llm_providers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Add Provider V1 Llm Providers Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Add Provider",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers/{provider_id}": {
+      "delete": {
+        "description": "Delete a provider and its key. Refused (409) while a task uses it.",
+        "operationId": "remove_provider_v1_llm_providers__provider_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderInUse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Remove Provider V1 Llm Providers  Provider Id  Delete"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Remove Provider",
+        "tags": [
+          "llm"
+        ]
+      },
+      "put": {
+        "description": "Change a provider's name, URL or key. A new URL without a new key drops the saved key.",
+        "operationId": "update_provider_v1_llm_providers__provider_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Update Provider V1 Llm Providers  Provider Id  Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Update Provider",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers/{provider_id}/models": {
+      "get": {
+        "description": "A registered provider's models, asked with its saved key.",
+        "operationId": "provider_models_v1_llm_providers__provider_id__models_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Provider Models",
         "tags": [
           "llm"
         ]
@@ -1845,7 +2314,7 @@
     },
     "/v1/llm/settings": {
       "delete": {
-        "description": "Forget the settings saved from the UI, API keys included; the environment applies.",
+        "description": "Forget every saved provider, key and task: the environment applies again.",
         "operationId": "reset_settings_v1_llm_settings_delete",
         "responses": {
           "200": {
@@ -1882,15 +2351,32 @@
         "tags": [
           "llm"
         ]
-      },
+      }
+    },
+    "/v1/llm/tasks/{task}": {
       "put": {
-        "description": "Save a provider's settings and make it the active one.",
-        "operationId": "save_settings_v1_llm_settings_put",
+        "description": "Give a task a provider and a model, or make it follow the conversation.",
+        "operationId": "assign_task_v1_llm_tasks__task__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "enum": [
+                "conversation",
+                "corrections"
+              ],
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProviderSettingsInput"
+                "$ref": "#/components/schemas/TaskInput"
               }
             }
           },
@@ -1907,11 +2393,36 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "422": {
-            "description": "Incomplete settings"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Assign Task V1 Llm Tasks  Task  Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           }
         },
-        "summary": "Save Settings",
+        "summary": "Assign Task",
         "tags": [
           "llm"
         ]
@@ -1919,13 +2430,13 @@
     },
     "/v1/llm/test": {
       "post": {
-        "description": "Ask the model for one short sentence and time it.",
+        "description": "Ask a registered provider's model for one short sentence and time it.",
         "operationId": "test_connection_v1_llm_test_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConnectionTestRequest"
+                "$ref": "#/components/schemas/TaskTestRequest"
               }
             }
           },
@@ -1942,15 +2453,25 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           }
         },
         "summary": "Test Connection",

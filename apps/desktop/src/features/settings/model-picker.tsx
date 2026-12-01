@@ -54,7 +54,7 @@ export function ModelPicker({
         action={
           <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={onLoad}>
             {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            Load models
+            {models ? 'Reload' : 'Load models'}
           </Button>
         }
         hint={hintFor(models, visible.length, loadError)}

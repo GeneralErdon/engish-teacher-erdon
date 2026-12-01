@@ -53,9 +53,30 @@ export interface paths {
         put?: never;
         /**
          * List Models
-         * @description The provider's models. POST because the body may carry an API key.
+         * @description The models of a connection that may not be saved yet, to check a key before saving.
+         *     POST because the body may carry an API key.
          */
         post: operations["list_models_v1_llm_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Presets
+         * @description Every provider preset, in display order.
+         */
+        get: operations["list_presets_v1_llm_presets_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -69,11 +90,55 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
-         * List Providers
-         * @description Every supported provider, in display order.
+         * Add Provider
+         * @description Register a provider; its key is entered once and used by every task that picks it.
          */
-        get: operations["list_providers_v1_llm_providers_get"];
+        post: operations["add_provider_v1_llm_providers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Provider
+         * @description Change a provider's name, URL or key. A new URL without a new key drops the saved key.
+         */
+        put: operations["update_provider_v1_llm_providers__provider_id__put"];
+        post?: never;
+        /**
+         * Remove Provider
+         * @description Delete a provider and its key. Refused (409) while a task uses it.
+         */
+        delete: operations["remove_provider_v1_llm_providers__provider_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/providers/{provider_id}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Provider Models
+         * @description A registered provider's models, asked with its saved key.
+         */
+        get: operations["provider_models_v1_llm_providers__provider_id__models_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -91,17 +156,33 @@ export interface paths {
         };
         /** Get Settings */
         get: operations["get_settings_v1_llm_settings_get"];
-        /**
-         * Save Settings
-         * @description Save a provider's settings and make it the active one.
-         */
-        put: operations["save_settings_v1_llm_settings_put"];
+        put?: never;
         post?: never;
         /**
          * Reset Settings
-         * @description Forget the settings saved from the UI, API keys included; the environment applies.
+         * @description Forget every saved provider, key and task: the environment applies again.
          */
         delete: operations["reset_settings_v1_llm_settings_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/tasks/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assign Task
+         * @description Give a task a provider and a model, or make it follow the conversation.
+         */
+        put: operations["assign_task_v1_llm_tasks__task__put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -118,7 +199,7 @@ export interface paths {
         put?: never;
         /**
          * Test Connection
-         * @description Ask the model for one short sentence and time it.
+         * @description Ask a registered provider's model for one short sentence and time it.
          */
         post: operations["test_connection_v1_llm_test_post"];
         delete?: never;
@@ -360,22 +441,6 @@ export interface components {
         CefrLevel: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
         ClientEvent: components["schemas"]["SessionStart"] | components["schemas"]["SessionUpdate"] | components["schemas"]["InputText"] | components["schemas"]["InputCommit"] | components["schemas"]["InputInterrupt"] | components["schemas"]["SessionEnd"];
         /**
-         * ConnectionTestRequest
-         * @description Body of `POST /v1/llm/test`.
-         */
-        ConnectionTestRequest: {
-            /** Api Key */
-            api_key?: string | null;
-            /**
-             * Base Url
-             * Format: uri
-             */
-            base_url: string;
-            kind: components["schemas"]["ProviderKind"];
-            /** Model */
-            model: string;
-        };
-        /**
          * ConnectionTestResult
          * @description Body of `POST /v1/llm/test`. A failed test is a normal result (`ok=False`), not an error.
          */
@@ -442,7 +507,7 @@ export interface components {
             activate: boolean;
         };
         /** @enum {string} */
-        ErrorCode: "bad_event" | "not_started" | "llm_failed" | "stt_failed" | "tts_failed" | "no_speech" | "audio_too_short" | "speech_model_missing" | "speech_engine_unavailable";
+        ErrorCode: "bad_event" | "not_started" | "llm_failed" | "stt_failed" | "tts_failed" | "no_speech" | "audio_too_short" | "speech_model_missing" | "speech_engine_unavailable" | "corrections_failed";
         /** ErrorEvent */
         ErrorEvent: {
             code: components["schemas"]["ErrorCode"];
@@ -568,21 +633,24 @@ export interface components {
         };
         /**
          * LlmSettingsView
-         * @description Body of `GET`/`PUT /v1/llm/settings`.
+         * @description Body of `GET`/`DELETE /v1/llm/settings` and of every settings change.
          */
         LlmSettingsView: {
-            active: components["schemas"]["ProviderKind"];
             /** Providers */
-            providers: components["schemas"]["ProviderSettingsView"][];
+            providers: components["schemas"]["RegisteredProviderView"][];
             /**
              * Source
              * @enum {string}
              */
             source: "environment" | "saved";
+            /** Tasks */
+            tasks: components["schemas"]["TaskView"][];
         };
+        /** @enum {string} */
+        LlmTask: "conversation" | "corrections";
         /**
          * ModelList
-         * @description Body of `POST /v1/llm/models`: model ids exactly as the provider expects them, sorted.
+         * @description A provider's model ids exactly as it expects them, sorted.
          */
         ModelList: {
             /** Models */
@@ -616,7 +684,7 @@ export interface components {
         };
         /**
          * ProviderConnection
-         * @description Enough to reach a provider: body of `POST /v1/llm/models`.
+         * @description Enough to reach a provider that may not be saved yet: body of `POST /v1/llm/models`.
          */
         ProviderConnection: {
             /** Api Key */
@@ -627,10 +695,38 @@ export interface components {
              */
             base_url: string;
             kind: components["schemas"]["ProviderKind"];
+            /** Provider Id */
+            provider_id?: string | null;
+        };
+        /**
+         * ProviderCreate
+         * @description Body of `POST /v1/llm/providers`: register a provider.
+         */
+        ProviderCreate: {
+            /** Api Key */
+            api_key?: string | null;
+            /**
+             * Base Url
+             * Format: uri
+             */
+            base_url: string;
+            kind: components["schemas"]["ProviderKind"];
+            /** Name */
+            name: string;
+        };
+        /**
+         * ProviderInUse
+         * @description 409 body of `DELETE /v1/llm/providers/{id}`: the provider is used by these tasks.
+         */
+        ProviderInUse: {
+            /** Detail */
+            detail: string;
+            /** Tasks */
+            tasks: components["schemas"]["LlmTask"][];
         };
         /**
          * ProviderInfo
-         * @description One entry of `GET /v1/llm/providers`: what the settings form needs to render a preset.
+         * @description One entry of `GET /v1/llm/presets`: what the settings form needs to render a preset.
          */
         ProviderInfo: {
             api_key: components["schemas"]["ApiKeyPolicy"];
@@ -652,12 +748,13 @@ export interface components {
         /** @enum {string} */
         ProviderKind: "ollama" | "ollama_cloud" | "openai" | "anthropic" | "gemini" | "openai_compatible" | "anthropic_compatible";
         /**
-         * ProviderSettingsInput
-         * @description Body of `PUT /v1/llm/settings`: save this provider and make it the active one.
+         * ProviderUpdate
+         * @description Body of `PUT /v1/llm/providers/{id}`: the whole provider again; its preset never changes.
          *
-         *     `api_key`: `None` keeps the saved key, `""` removes it, anything else replaces it.
+         *     A new `base_url` without a new key drops the saved key: a key is never sent to a server it
+         *     was not entered for.
          */
-        ProviderSettingsInput: {
+        ProviderUpdate: {
             /** Api Key */
             api_key?: string | null;
             /**
@@ -665,24 +762,27 @@ export interface components {
              * Format: uri
              */
             base_url: string;
-            kind: components["schemas"]["ProviderKind"];
-            /** Model */
-            model: string;
+            /** Name */
+            name: string;
         };
         /**
-         * ProviderSettingsView
-         * @description A provider's saved settings, without the key.
+         * RegisteredProviderView
+         * @description A registered provider, without its key.
          */
-        ProviderSettingsView: {
+        RegisteredProviderView: {
             /** Api Key Hint */
             api_key_hint: string | null;
             /** Api Key Set */
             api_key_set: boolean;
             /** Base Url */
             base_url: string;
+            /** From Environment */
+            from_environment: boolean;
+            /** Id */
+            id: string;
             kind: components["schemas"]["ProviderKind"];
-            /** Model */
-            model: string;
+            /** Name */
+            name: string;
         };
         ServerEvent: components["schemas"]["SessionReady"] | components["schemas"]["TranscriptFinal"] | components["schemas"]["AssistantTextDelta"] | components["schemas"]["AssistantTextDone"] | components["schemas"]["AssistantAudioStarted"] | components["schemas"]["AssistantAudioDone"] | components["schemas"]["Correction"] | components["schemas"]["TurnMetrics"] | components["schemas"]["ErrorEvent"];
         /** SessionEnd */
@@ -877,6 +977,44 @@ export interface components {
         /** @enum {string} */
         SttEngine: "openai" | "whispercpp";
         /**
+         * TaskInput
+         * @description Body of `PUT /v1/llm/tasks/{task}`: a provider and a model, or follow the conversation.
+         */
+        TaskInput: {
+            /** Model */
+            model?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
+            /**
+             * Same As Conversation
+             * @default false
+             */
+            same_as_conversation: boolean;
+        };
+        /**
+         * TaskTestRequest
+         * @description Body of `POST /v1/llm/test`: try a registered provider with a model, before saving.
+         */
+        TaskTestRequest: {
+            /** Model */
+            model: string;
+            /** Provider Id */
+            provider_id: string;
+        };
+        /**
+         * TaskView
+         * @description Which provider and model a task uses, or that it follows the conversation.
+         */
+        TaskView: {
+            /** Model */
+            model: string | null;
+            /** Provider Id */
+            provider_id: string | null;
+            /** Same As Conversation */
+            same_as_conversation: boolean;
+            task: components["schemas"]["LlmTask"];
+        };
+        /**
          * TranscriptFinal
          * @description What the learner said (or typed) in this turn, as the server will use it.
          */
@@ -955,6 +1093,27 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * ValidationIssue
+         * @description One reason a request was refused before it reached the settings: where, and why.
+         */
+        ValidationIssue: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * ValidationProblem
+         * @description 422 body for a request that is malformed. Unlike FastAPI's default, it never repeats the
+         *     request (no `input`): a body may carry an API key.
+         */
+        ValidationProblem: {
+            /** Detail */
+            detail: components["schemas"]["ValidationIssue"][];
         };
         /** Voice */
         Voice: {
@@ -1082,13 +1241,13 @@ export interface operations {
                     "application/json": components["schemas"]["ModelList"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Bad Gateway */
@@ -1102,7 +1261,7 @@ export interface operations {
             };
         };
     };
-    list_providers_v1_llm_providers_get: {
+    list_presets_v1_llm_presets_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1118,6 +1277,181 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderInfo"][];
+                };
+            };
+        };
+    };
+    add_provider_v1_llm_providers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    update_provider_v1_llm_providers__provider_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    remove_provider_v1_llm_providers__provider_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderInUse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    provider_models_v1_llm_providers__provider_id__models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
                 };
             };
         };
@@ -1142,37 +1476,6 @@ export interface operations {
             };
         };
     };
-    save_settings_v1_llm_settings_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProviderSettingsInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LlmSettingsView"];
-                };
-            };
-            /** @description Incomplete settings */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     reset_settings_v1_llm_settings_delete: {
         parameters: {
             query?: never;
@@ -1193,6 +1496,50 @@ export interface operations {
             };
         };
     };
+    assign_task_v1_llm_tasks__task__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: "conversation" | "corrections";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
     test_connection_v1_llm_test_post: {
         parameters: {
             query?: never;
@@ -1202,7 +1549,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConnectionTestRequest"];
+                "application/json": components["schemas"]["TaskTestRequest"];
             };
         };
         responses: {
@@ -1215,13 +1562,22 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectionTestResult"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
         };

@@ -10,13 +10,13 @@ import { errorMessage } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 
 import { AppearanceSection } from './appearance-section'
-import { LanguageModelForm } from './language-model-form'
+import { LanguageModelSettings } from './language-model-section'
 import { LearningSection } from './learning-section'
 import { SectionIndex } from './section-index'
 import { SETTINGS_SECTIONS } from './sections'
 import { ServerSection } from './server-section'
 import { SpeechSection } from './speech-section'
-import { useLlmSettings, useProviders } from './use-llm'
+import { useLlmSettings, usePresets } from './use-llm'
 
 export function SettingsPage() {
   return (
@@ -73,21 +73,21 @@ export function SettingsPage() {
 }
 
 function LanguageModelSection() {
-  const providers = useProviders()
+  const presets = usePresets()
   const settings = useLlmSettings()
 
-  if (providers.isError || settings.isError) {
+  if (presets.isError || settings.isError) {
     return (
       <Alert variant="destructive">
         <AlertTriangle />
         <AlertTitle>Could not load the model settings</AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-3">
-          {errorMessage(providers.isError ? providers.error : settings.error)}
+          {errorMessage(presets.isError ? presets.error : settings.error)}
           <Button
             size="sm"
             variant="outline"
             onClick={() => {
-              void providers.refetch()
+              void presets.refetch()
               void settings.refetch()
             }}
           >
@@ -98,7 +98,7 @@ function LanguageModelSection() {
     )
   }
 
-  if (!providers.data || !settings.data) {
+  if (!presets.data || !settings.data) {
     return (
       <div aria-label="Loading" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }, (_, index) => (
@@ -108,7 +108,7 @@ function LanguageModelSection() {
     )
   }
 
-  return <LanguageModelForm providers={providers.data} settings={settings.data} />
+  return <LanguageModelSettings presets={presets.data} settings={settings.data} />
 }
 
 /**

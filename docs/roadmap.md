@@ -28,6 +28,7 @@ Each phase ends with something usable and measured. Time boxes are deliberate: i
 - [x] Teacher: level-aware conversation + structured corrections (2026-10-22)
 - [x] UI (desktop + browser): talk screen, live transcript, corrections panel
 - [x] Speech settings: Settings → Voice picks the speech-recognition model, the tutor's voice and speed, and the turn length; models download, cancel and uninstall from the UI into a folder shared with Speaches (2026-10-26)
+- [x] A model per AI task: providers are registered once (credentials included, any preset more than once, the `VT_LLM_*` one built in) and each task (conversation, corrections) picks a provider and a model, local or API; a failing corrections provider is reported once per conversation. Container integration tests (testcontainers + WireMock, a real Ollama) and Playwright end-to-end tests run in CI ([design](superpowers/specs/2026-11-30-model-per-task-design.md), 2026-12-01)
 - [x] UI redesign, "Pasaporte": a passport-and-entry-stamps visual world for every screen in light and dark (oxblood cover shell, security-sage page, stamped corrections and level, guilloché rosettes, Schibsted Grotesk and Red Hat Mono), responsive from phones up, with no change in behaviour ([design](superpowers/specs/2026-11-30-ui-redesign-design.md), 2026-11-30)
 - [ ] Session note (Markdown) + notes viewer
 - [ ] `compose.yaml` with `cpu`, `amd`, `external` profiles; README quick start verified on a clean machine

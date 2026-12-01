@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -11,6 +12,7 @@ from vt_api import __version__
 from vt_api.config import Settings
 from vt_api.container import Container, build_container
 from vt_api.http import health, learner, llm, speech, ws
+from vt_api.http.errors import validation_problem
 from vt_api.http.schema import openapi_with_events
 
 
@@ -35,6 +37,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+    app.add_exception_handler(RequestValidationError, validation_problem)
     app.include_router(health.router)
     app.include_router(llm.router)
     app.include_router(learner.router)

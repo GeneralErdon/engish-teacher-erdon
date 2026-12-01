@@ -3,5 +3,10 @@ packages:
 
 # Install scripts run only where listed as true. protobufjs (via onnxruntime-web) ships a
 # postinstall that checks its optional CLI's dependencies: not needed to load ONNX models.
+# ssh2 (via testcontainers, e2e only) compiles an optional native crypto binding, and
+# cpu-features is its optional helper: testcontainers reaches Docker through the local socket,
+# not SSH, and ssh2 falls back to pure JS anyway.
 allowBuilds:
   protobufjs: false
+  ssh2: false
+  cpu-features: false

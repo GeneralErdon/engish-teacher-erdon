@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from vt_api.domain.audio import duration_s, to_wav
-from vt_api.domain.llm import PROVIDERS, ChatMessage, ProviderError
+from vt_api.domain.llm import ChatMessage, ProviderError
 from vt_api.domain.speech import (
     EngineUnreachable,
     GpuProblem,
@@ -78,6 +78,11 @@ _GPU_STOPPED = (
 @dataclass(frozen=True, slots=True)
 class _Started:
     model: ChatModel
+    """The conversation's: it writes the replies."""
+    corrections_model: ChatModel
+    report_corrections: bool
+    """Corrections run on another provider or model than the replies, so their failures are
+    reported on their own (once): the replies' errors would not show them."""
     profile: LearnerProfile
     topic: str | None
     speech: SessionSpeech
@@ -111,6 +116,7 @@ class ConversationSession:
         """Corrections and transcriptions: they outlive interruptions, not the session."""
         self._audio = bytearray()
         self._audio_cut = False
+        self._corrections_reported = False
 
     async def handle(self, event: ClientEvent) -> bool:
         """Apply one client event. `False` once the session is over."""
@@ -134,14 +140,24 @@ class ConversationSession:
         return True
 
     async def _start(self, topic: str | None) -> None:
-        model, provider = await self._llm.active_chat()
+        models = await self._llm.session_models()
         profile = await self._learner.profile()
         speech = await self._speech.for_session()
-        self._started = _Started(model, profile, topic, speech)
+        self._started = _Started(
+            model=models.conversation,
+            corrections_model=models.corrections,
+            report_corrections=models.corrections_differs,
+            profile=profile,
+            topic=topic,
+            speech=speech,
+        )
         self._recognition = speech.recognition
+        conversation = models.conversation_task
         await self._send(
             SessionReady(
-                level=profile.level, provider=PROVIDERS[provider.kind].label, model=provider.model
+                level=profile.level,
+                provider=conversation.provider_name,
+                model=conversation.config.model,
             )
         )
         if speech.gpu_problem is not None:
@@ -326,10 +342,15 @@ class ConversationSession:
     ) -> None:
         messages = correction_messages(text, started.profile, self._learner.native_language)
         try:
-            raw = "".join([chunk async for chunk in started.model.stream(messages)])
+            raw = "".join([chunk async for chunk in started.corrections_model.stream(messages)])
             corrected, items = parse_correction(raw, text)
-        except (ProviderError, CorrectionParseError) as error:
+        except ProviderError as error:
             # The conversation goes on without feedback for this message.
+            logger.warning("No correction for turn %s: %s", turn_id, error)
+            await self._corrections_failed(started, error)
+            return
+        except CorrectionParseError as error:
+            # The model's answer, not the settings: nothing for the learner to fix.
             logger.warning("No correction for turn %s: %s", turn_id, error)
             return
         await self._send(
@@ -339,6 +360,18 @@ class ConversationSession:
                 items=items,
                 latency_ms=self._elapsed_ms(since),
             )
+        )
+
+    async def _corrections_failed(self, started: _Started, error: ProviderError) -> None:
+        """Tell the learner once per conversation that corrections are off, and where to fix
+        it, when they run on their own provider or model."""
+        if not started.report_corrections or self._corrections_reported:
+            return
+        self._corrections_reported = True  # before sending: two failures at once report once
+        await self._error(
+            "corrections_failed",
+            f"Corrections are unavailable: {error.message} Check the Corrections task in "
+            "Settings → Language model.",
         )
 
 

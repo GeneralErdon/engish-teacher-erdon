@@ -1,5 +1,7 @@
+import importlib.util
 import os
 import secrets
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,6 +17,23 @@ from vt_contracts.speech import SpeechSettings
 
 # Never touch the developer's real keyring: with this backend, there is none.
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
+
+
+def _register_helper(name: str) -> None:
+    """Make a plain module next to this file importable as `import <name>` from any test.
+
+    pytest's importlib mode puts no test folder on `sys.path`, and a helper that is also run as
+    a script (`uv run python services/api/tests/<name>.py`) cannot live in this conftest.
+    """
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # before running it: dataclasses look their module up there
+    spec.loader.exec_module(module)
+
+
+_register_helper("v0003_db")  # the v0003 database builder (migration tests, e2e upgrade seed)
 
 
 @pytest.fixture(autouse=True)
