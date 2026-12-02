@@ -16,7 +16,7 @@ import { blurOnDisable } from '@/test/focus-fixup'
 import { fullText } from '@/test/language-model'
 import { renderApp } from '@/test/render-app'
 
-import { notebookQuery } from './use-notebook'
+import { NOTEBOOK_POLL_MS, notebookQuery } from './use-notebook'
 
 const HINT =
   'Where conversations, notes and study material are saved, on the machine that runs the api.'
@@ -831,6 +831,83 @@ describe('Learning folder: 390 px and dark mode', () => {
       expect(automatic().firstElementChild).toHaveClass('bg-background')
     } finally {
       setThemePreference('system')
+    }
+  })
+})
+
+describe('Learning folder: a status that keeps up with the note-taker', () => {
+  // The note-taker works after a conversation, while Settings may be open or cached: what the
+  // block says must not be the view of whenever it was last read.
+  const gets = (api: FakeApi) => api.calls('GET /v1/notebook')
+
+  it('reads the status again when Settings opens, even right after a save', async () => {
+    const api = fakeApi()
+    const { user, router } = await openFolder(api)
+    await user.type(folderField(), '/tmp/x')
+    await user.click(save())
+    await screen.findByRole('button', { name: 'Use default' })
+    expect(gets(api)).toBe(1) // the PUT answered with the view: nothing read since
+
+    // Elsewhere, a conversation whose notes failed; then back to Settings, seconds later (the
+    // app's queries count as fresh for 30 s).
+    await act(() => router.navigate({ to: '/' }))
+    await screen.findByRole('heading', { name: 'Speak English with confidence.' })
+    const before = gets(api)
+    const error = 'Notes for sessions/2026-12-02-1015.md could not be taken: HTTP 500.'
+    api.notebook = { ...api.notebook, pending_notes: 1, last_error: error }
+    await act(() => router.navigate({ to: '/settings' }))
+
+    await announced('1 conversation waiting for notes.')
+    expect(screen.getByText(ERROR_TITLE).closest('[role="alert"]')).toHaveTextContent(error)
+    expect(gets(api)).toBe(before + 1)
+  })
+
+  it('reads it again every few seconds while something waits, until nothing does', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const api = withNotebook({ pending_notes: 2, pending_requests: 1 })
+      await openFolder(api)
+      const status = within(region()).getByRole('status')
+      expect(status).toHaveTextContent('2 conversations waiting for notes. 1 request waiting.')
+      expect(gets(api)).toBe(1)
+
+      // One note done.
+      api.notebook = { ...api.notebook, pending_notes: 1 }
+      await act(() => vi.advanceTimersByTimeAsync(NOTEBOOK_POLL_MS))
+      await waitFor(() => {
+        expect(status).toHaveTextContent('1 conversation waiting for notes. 1 request waiting.')
+      })
+      expect(gets(api)).toBe(2)
+
+      // Everything done: the counts go, and the status says nothing.
+      api.notebook = { ...api.notebook, pending_notes: 0, pending_requests: 0 }
+      await act(() => vi.advanceTimersByTimeAsync(NOTEBOOK_POLL_MS))
+      await waitFor(() => {
+        expect(status).toHaveTextContent(/^$/)
+      })
+      expect(gets(api)).toBe(3)
+
+      // Nothing waits any more: it stops asking.
+      await act(() => vi.advanceTimersByTimeAsync(NOTEBOOK_POLL_MS * 4))
+      expect(gets(api)).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not ask again while nothing waits', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      // A failure on its own is not something waiting: it stays until the next change.
+      const api = withNotebook({ last_error: 'The Material model did not answer in JSON.' })
+      await openFolder(api)
+      expect(within(region()).getByRole('status')).toHaveTextContent(/^$/)
+
+      await act(() => vi.advanceTimersByTimeAsync(NOTEBOOK_POLL_MS * 4))
+
+      expect(gets(api)).toBe(1)
+    } finally {
+      vi.useRealTimers()
     }
   })
 })
