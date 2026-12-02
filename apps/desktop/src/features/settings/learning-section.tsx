@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api, type Schemas } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
 
+import { LearningFolderBlock } from './learning-folder-block'
 import { LoadError } from './load-error'
 import { languageName, learnerQuery } from './use-learner'
 
@@ -86,6 +87,8 @@ export function LearningSection() {
         )}
         {save.isError && <span className="text-destructive">{errorMessage(save.error)}</span>}
       </p>
+
+      <LearningFolderBlock />
     </div>
   )
 }

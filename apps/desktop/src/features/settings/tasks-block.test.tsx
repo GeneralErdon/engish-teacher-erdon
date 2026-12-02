@@ -16,6 +16,7 @@ import {
   openLanguageModel,
   optionsOf,
   precedes,
+  providerForm,
   providerSelect,
   providersBlock,
   taskRow,
@@ -505,7 +506,7 @@ describe('Tasks: audit', () => {
     await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
     await user.clear(field('Base URL'))
     await user.type(field('Base URL'), 'http://gpu-box:8080/v1')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(await providersBlock().findByText('http://gpu-box:8080/v1')).toBeInTheDocument()
 
     // The conversation's list now comes from the new server, without a Reload.

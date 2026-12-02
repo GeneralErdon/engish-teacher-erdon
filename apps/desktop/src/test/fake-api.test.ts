@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import {
   ANTHROPIC_AT_WORK,
+  API_HOME,
   ENVIRONMENT,
   LLAMA_AT_HOME,
+  NOTEBOOK,
   READ_ONLY_MESSAGE,
   REJECTED_KEY,
   fakeApi,
   savedSettings,
+  unusableFolder,
   type FakeApi,
 } from './fake-api'
 import { TEST_KEY } from './language-model'
@@ -469,5 +472,130 @@ describe('fakeApi: answers as the api does, to the letter', () => {
       status: 405,
       body: { detail: 'Method Not Allowed' },
     })
+  })
+})
+
+/** The notebook routes keep to `vt_api.http.notebook` and `NotebookService`. */
+describe('fakeApi: notebook routes', () => {
+  it('starts from the environment folder, saves one, and null goes back to it', async () => {
+    const api = fakeApi()
+    expect(await call(api, 'GET', '/v1/notebook')).toEqual({ status: 200, body: NOTEBOOK })
+
+    // `~` is the api user's home; repeated and trailing slashes go, as pathlib drops them.
+    const saved = await call(api, 'PUT', '/v1/notebook', {
+      folder: ' ~/notes//english/ ',
+      auto_material: true,
+    })
+    expect(saved).toEqual({
+      status: 200,
+      body: {
+        ...NOTEBOOK,
+        folder: `${API_HOME}/notes/english`,
+        folder_source: 'saved',
+        auto_material: true,
+      },
+    })
+    expect(api.notebook).toEqual(saved.body)
+
+    // A blank folder is null, and `auto_material` may be left out.
+    expect((await call(api, 'PUT', '/v1/notebook', { folder: '   ' })).body).toEqual(NOTEBOOK)
+    expect((await call(api, 'PUT', '/v1/notebook', { folder: null })).body).toEqual(NOTEBOOK)
+  })
+
+  it('refuses a relative folder, an unknown home and a folder it cannot write', async () => {
+    const api = fakeApi()
+    api.unusableFolders.add('/root/notes')
+    const save = (folder: string) =>
+      call(api, 'PUT', '/v1/notebook', { folder, auto_material: false })
+
+    expect(await save('notes')).toEqual({
+      status: 422,
+      body: { detail: 'The folder must be an absolute path.' },
+    })
+    expect(await save('~nobody/notes')).toEqual({
+      status: 422,
+      body: { detail: 'The folder cannot be used: Could not determine home directory.' },
+    })
+    expect(await save('/root/notes/')).toEqual({
+      status: 422,
+      body: { detail: unusableFolder() },
+    })
+    expect(await save('/tmp/a\0b')).toEqual({
+      status: 422,
+      body: { detail: 'The learning folder could not be used: embedded null byte.' },
+    })
+    // Nothing was saved.
+    expect(api.notebook).toEqual(NOTEBOOK)
+  })
+
+  it("answers malformed settings with the api's ValidationProblem", async () => {
+    const api = fakeApi()
+
+    expect(
+      await call(api, 'PUT', '/v1/notebook', {
+        folder: '/x'.repeat(513),
+        auto_material: null,
+        color: 'red',
+      }),
+    ).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          {
+            loc: ['body', 'folder'],
+            msg: 'String should have at most 1024 characters',
+            type: 'string_too_long',
+          },
+          {
+            loc: ['body', 'auto_material'],
+            msg: 'Input should be a valid boolean',
+            type: 'bool_type',
+          },
+          {
+            loc: ['body', 'color'],
+            msg: 'Extra inputs are not permitted',
+            type: 'extra_forbidden',
+          },
+        ],
+      },
+    })
+    expect(api.notebook).toEqual(NOTEBOOK)
+  })
+
+  it('queues a request with 202, and refuses a blank or long one', async () => {
+    const api = fakeApi()
+
+    const queued = await call(api, 'POST', '/v1/notebook/requests', { text: ' Phrasal verbs ' })
+    expect(queued).toEqual({ status: 202, body: { ...NOTEBOOK, pending_requests: 1 } })
+
+    for (const [text, msg, type] of [
+      ['  ', 'String should have at least 1 character', 'string_too_short'],
+      ['a'.repeat(501), 'String should have at most 500 characters', 'string_too_long'],
+    ]) {
+      expect(await call(api, 'POST', '/v1/notebook/requests', { text })).toEqual({
+        status: 422,
+        body: { detail: [{ loc: ['body', 'text'], msg, type }] },
+      })
+    }
+    expect(api.notebook.pending_requests).toBe(1)
+  })
+
+  it('dismisses a failed request, and answers 404 for one it does not know', async () => {
+    const api = fakeApi()
+    const kept = { id: 'r2', text: 'A guide to phrasal verbs', error: 'Timed out.' }
+    api.notebook.failed_requests = [
+      { id: 'r1', text: 'Exercises on the past simple', error: 'Timed out.' },
+      kept,
+    ]
+
+    expect(await call(api, 'DELETE', '/v1/notebook/requests/r1')).toEqual({
+      status: 200,
+      body: { ...NOTEBOOK, failed_requests: [kept] },
+    })
+    expect(await call(api, 'DELETE', '/v1/notebook/requests/r1')).toEqual({
+      status: 404,
+      body: { detail: 'No failed request with id r1.' },
+    })
+    expect(api.calls('DELETE /v1/notebook/requests/r1')).toBe(2)
   })
 })

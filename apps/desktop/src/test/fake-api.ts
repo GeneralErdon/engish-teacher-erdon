@@ -8,6 +8,7 @@ type Kind = Schemas['ProviderKind']
 type Task = Schemas['LlmTask']
 type TaskView = Schemas['TaskView']
 type Issue = Schemas['ValidationIssue']
+type Notebook = Schemas['NotebookView']
 
 /** Every preset, in display order, as `GET /v1/llm/presets` lists them. */
 export const PRESETS: Schemas['ProviderInfo'][] = [
@@ -306,6 +307,28 @@ export const VOICES: Schemas['Voice'][] = [
   { id: 'bm_george', name: 'George', accent: 'british', gender: 'male' },
 ]
 
+/** `VT_NOTES_DIR` in the Compose defaults: the learning folder until another one is saved. */
+export const NOTES_DIR = '/data/notes'
+
+/** The home of the user the api runs as: where `~` in a saved folder points. */
+export const API_HOME = '/home/learner'
+
+/** A fresh install: the environment's folder, nothing waiting, nothing failed. */
+export const NOTEBOOK: Notebook = {
+  folder: NOTES_DIR,
+  folder_source: 'environment',
+  auto_material: false,
+  pending_notes: 0,
+  pending_requests: 0,
+  failed_requests: [],
+  last_error: null,
+  state_rebuilt: false,
+}
+
+/** The api's 422 for a folder it cannot create or write (`LocalFolderStore.ensure`). */
+export const unusableFolder = (reason = 'Permission denied') =>
+  `The learning folder could not be used: ${reason}.`
+
 /**
  * What a route answers instead of the fake's own answer. A function gets the request and the
  * JSON body the UI sent (if any); returning `undefined` lets the fake answer after all (say, once
@@ -343,6 +366,14 @@ interface Overrides {
   speechModels?: Reply
   voices?: Reply
   preview?: Reply
+  /** `GET /v1/notebook` */
+  notebook?: Reply
+  /** `PUT /v1/notebook` */
+  saveNotebook?: Reply
+  /** `POST /v1/notebook/requests` */
+  requestMaterial?: Reply
+  /** `DELETE /v1/notebook/requests/{id}` */
+  dismissRequest?: Reply
 }
 
 export interface FakeApi {
@@ -363,6 +394,10 @@ export interface FakeApi {
   voices: Schemas['Voice'][]
   /** Keys of downloads the fake moves on with every poll of the catalogue. */
   advancing: Set<string>
+  /** What `GET /v1/notebook` answers; saving and dismissing change it as the api would. */
+  notebook: Notebook
+  /** Absolute folders the api cannot create or write: saving one answers `unusableFolder()`. */
+  unusableFolders: Set<string>
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
@@ -634,6 +669,25 @@ class Contract {
       pattern: [PROVIDER_ID, '^[A-Za-z0-9_-]+$'],
     })
   }
+
+  /**
+   * `NotebookSettings.folder`: stripped as Python's `str.strip()` does (`_blank_is_none`), blank
+   * is `null`, then at most 1024 characters.
+   */
+  folder(): string | null | undefined {
+    const value = this.string('folder')
+    if (value === undefined) return undefined
+    const folder = value.replace(STRIP_KEY, '')
+    if (folder === '') return null
+    return this.constrained('folder', folder, { min: 0, max: 1024 })
+  }
+
+  /** `MaterialRequest.text`: White_Space stripped (`strip_whitespace`), then 1–500 characters. */
+  text(): string | undefined {
+    const value = this.string('text')
+    if (value === undefined) return undefined
+    return this.constrained('text', value.replace(STRIP_NAME, ''), { min: 1, max: 500 })
+  }
 }
 
 function parseProviderCreate(raw: unknown) {
@@ -706,6 +760,46 @@ function parseTestRequest(raw: unknown) {
   return { providerId, model }
 }
 
+function parseNotebookSettings(raw: unknown) {
+  const body = new Contract(raw, ['folder', 'auto_material'])
+  const folder = body.optional('folder', () => body.folder())
+  // `bool = False`: it may be left out, but `null` is not a boolean.
+  const autoMaterial = body.has('auto_material') ? body.boolean('auto_material') : false
+  if (folder === undefined || autoMaterial === undefined) return body.refusal()
+  if (body.failed) return body.refusal()
+  return { folder, autoMaterial }
+}
+
+function parseMaterialRequest(raw: unknown) {
+  const body = new Contract(raw, ['text'])
+  const text = body.text()
+  if (text === undefined || body.failed) return body.refusal()
+  return { text }
+}
+
+/**
+ * A saved folder as the api resolves it (`_absolute_folder`, `Path(folder).expanduser()`): `~` is
+ * the api user's home, repeated `/`, `.` parts and a trailing `/` go, and anything still relative
+ * is refused. Unlike the api, every `~name` is an unknown user here.
+ */
+function absoluteFolder(folder: string): string | Response {
+  let path = folder
+  if (path === '~' || path.startsWith('~/')) path = API_HOME + path.slice(1)
+  else if (path.startsWith('~')) {
+    return problem(422, 'The folder cannot be used: Could not determine home directory.')
+  }
+  if (!path.startsWith('/')) return problem(422, 'The folder must be an absolute path.')
+  // POSIX keeps exactly two leading slashes, as `pathlib` does.
+  const root = /^\/\/(?!\/)/.test(path) ? '//' : '/'
+  return (
+    root +
+    path
+      .split('/')
+      .filter((part) => part !== '' && part !== '.')
+      .join('/')
+  )
+}
+
 /**
  * A stand-in for the api: `fetch` answers like the real routes, with state for the settings.
  *
@@ -741,6 +835,8 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     speechModels: structuredClone(SPEECH_MODELS),
     voices: structuredClone(VOICES),
     advancing: new Set(),
+    notebook: structuredClone(NOTEBOOK),
+    unusableFolders: new Set(),
     learner: { level: 'B1', explanations: 'native', native_language: 'es', source: 'environment' },
     speech: {
       recognition: {
@@ -911,6 +1007,53 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     return json(TEST_REPLY)
   }
 
+  // ------------------------------------------------------------ notebook
+
+  /**
+   * `PUT /v1/notebook`: the folder must be absolute and usable, `null` goes back to `NOTES_DIR`.
+   * Changing the folder moves nothing, so the counts stay as they are.
+   */
+  const saveNotebook = (raw: unknown) => {
+    const settings = parseNotebookSettings(raw)
+    if (settings instanceof Response) return settings
+    let folder: string | null = null
+    if (settings.folder !== null) {
+      const path = absoluteFolder(settings.folder)
+      if (path instanceof Response) return path
+      if (path.includes('\0')) return problem(422, unusableFolder('embedded null byte'))
+      if (api.unusableFolders.has(path)) return problem(422, unusableFolder())
+      folder = path
+    }
+    api.notebook = {
+      ...api.notebook,
+      folder: folder ?? NOTES_DIR,
+      folder_source: folder === null ? 'environment' : 'saved',
+      auto_material: settings.autoMaterial,
+    }
+    return json(api.notebook)
+  }
+
+  /** `POST /v1/notebook/requests`: queued for the note-taker, `202` with the view. */
+  const requestMaterial = (raw: unknown) => {
+    const request = parseMaterialRequest(raw)
+    if (request instanceof Response) return request
+    api.notebook = { ...api.notebook, pending_requests: api.notebook.pending_requests + 1 }
+    return json(api.notebook, 202)
+  }
+
+  /** `DELETE /v1/notebook/requests/{id}`: forgets a failed request. */
+  const dismissRequest = (id: string) => {
+    const failed = api.notebook.failed_requests
+    if (!failed.some((request) => request.id === id)) {
+      return problem(404, `No failed request with id ${id}.`)
+    }
+    api.notebook = {
+      ...api.notebook,
+      failed_requests: failed.filter((request) => request.id !== id),
+    }
+    return json(api.notebook)
+  }
+
   // ------------------------------------------------------------ speech
 
   const setModel = (key: string, change: Partial<Schemas['SpeechModel']>) => {
@@ -1023,7 +1166,19 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
           overrides.preview,
           () => new Response(new Blob(['RIFF']), { headers: { 'Content-Type': 'audio/wav' } }),
         )
+      case 'GET /v1/notebook':
+        return reply(request, body, overrides.notebook, () => json(api.notebook))
+      case 'PUT /v1/notebook':
+        return reply(request, body, overrides.saveNotebook, () => saveNotebook(body))
+      case 'POST /v1/notebook/requests':
+        return reply(request, body, overrides.requestMaterial, () => requestMaterial(body))
       default: {
+        const failedRequest = /^\/v1\/notebook\/requests\/([^/]+)$/.exec(pathname)
+        if (failedRequest && request.method === 'DELETE') {
+          const id = decodeURIComponent(failedRequest[1] ?? '')
+          return reply(request, body, overrides.dismissRequest, () => dismissRequest(id))
+        }
+
         const provider = /^\/v1\/llm\/providers\/([^/]+)$/.exec(pathname)
         const models = /^\/v1\/llm\/providers\/([^/]+)\/models$/.exec(pathname)
         const task = /^\/v1\/llm\/tasks\/([^/]+)$/.exec(pathname)

@@ -19,6 +19,7 @@ import {
   modelField,
   openLanguageModel,
   precedes,
+  providerForm,
   providerSelect,
   providersBlock,
   taskRow,
@@ -81,7 +82,7 @@ describe('Providers', () => {
     await user.clear(field('Name'))
     await user.type(field('Name'), 'llama.cpp at home')
     await user.type(field('Base URL'), 'http://localhost:8080/v1')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     const providers = providersBlock()
     expect(
@@ -138,12 +139,12 @@ describe('Providers', () => {
     expect(
       screen.getByText('The URL changed: enter the key again for this server.'),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('This provider needs an API key.')).toBeInTheDocument()
     expect(api.sent.has('PUT /v1/llm/providers/anthropic-work')).toBe(false)
 
     await user.type(field(/^API key/), TEST_KEY)
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     const providers = providersBlock()
     expect(await providers.findByText('https://proxy.example')).toBeInTheDocument()
@@ -201,7 +202,7 @@ describe('Providers', () => {
     await user.clear(field('Name'))
     await user.type(field('Name'), ' ANTHROPIC at Work ')
     await user.type(field(/^API key/), TEST_KEY)
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     expect(
       await screen.findByText('A provider named ANTHROPIC at Work already exists.'),
@@ -212,7 +213,7 @@ describe('Providers', () => {
     // The form stays open: another name goes through.
     await user.clear(field('Name'))
     await user.type(field('Name'), 'Anthropic personal')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(
       await providersBlock().findByRole('button', { name: 'Edit Anthropic personal' }),
     ).toBeInTheDocument()
@@ -256,9 +257,6 @@ describe('Providers', () => {
 /** A second test key, built at runtime like `TEST_KEY`. Its hint is `…7890`. */
 const OTHER_KEY = 'spare'.repeat(2) + '7890'
 
-/** The provider form, by its accessible name ("Add a provider", "Edit <name>"). */
-const providerForm = (name: string) => within(screen.getByRole('form', { name }))
-
 describe('Providers: audit', () => {
   it("says 'key saved' for a key too short for a hint, and keeps it when only the name changes", async () => {
     const api = fakeApi()
@@ -277,7 +275,7 @@ describe('Providers: audit', () => {
     ).toBeInTheDocument()
     await user.clear(field('Name'))
     await user.type(field('Name'), 'Claude at work')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     expect(
       await providersBlock().findByRole('button', { name: 'Edit Claude at work' }),
@@ -449,7 +447,7 @@ describe('Providers: as the api stores them', () => {
     await user.type(field('Name'), 'LM Studio')
     await user.type(field('Base URL'), 'HTTP://LocalHost:1234/v1/')
     await user.type(field(/^API key/), TEST_KEY)
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     // The api normalizes the URL (scheme and host in lower case, no trailing slash).
     const providers = providersBlock()
@@ -465,7 +463,7 @@ describe('Providers: as the api stores them', () => {
     ).toBeInTheDocument()
     await user.clear(field('Name'))
     await user.type(field('Name'), 'LM Studio at home')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     expect(
       await providers.findByRole('button', { name: 'Edit LM Studio at home' }),
@@ -500,7 +498,7 @@ describe('Providers: API keys', () => {
     expect(field(/^API key/)).toHaveValue('')
     expect(field(/^API key/)).toHaveAttribute('type', 'password')
     await user.type(field(/^API key/), OTHER_KEY)
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(await providersBlock().findByText(/…7890/)).toBeInTheDocument()
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
     expect(document.body.innerHTML).not.toContain(OTHER_KEY)
@@ -695,7 +693,7 @@ describe('Providers: focus and announcements', () => {
     await user.clear(field('Name'))
     await user.type(field('Name'), 'llama.cpp at home')
     await user.type(field('Base URL'), 'http://localhost:8080/v1')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
       expect(announced(providersRegion())).toContain('Added llama.cpp at home.')
@@ -711,7 +709,7 @@ describe('Providers: focus and announcements', () => {
     await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
     await user.clear(field('Name'))
     await user.type(field('Name'), 'llama.cpp in the attic')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
       expect(announced(providersRegion())).toContain('Saved llama.cpp in the attic.')
@@ -744,7 +742,7 @@ describe('Providers: focus and announcements', () => {
     await user.clear(field('Name'))
     await user.type(field('Name'), 'llama.cpp   at home')
     await user.type(field('Base URL'), 'http://localhost:8080/v1')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
       expect(announced(providersRegion())).toContain('Added llama.cpp at home.')
@@ -757,7 +755,7 @@ describe('Providers: focus and announcements', () => {
     await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
     await user.clear(field('Name'))
     await user.type(field('Name'), 'llama.cpp   in the attic')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
       expect(announced(providersRegion())).toContain('Saved llama.cpp in the attic.')

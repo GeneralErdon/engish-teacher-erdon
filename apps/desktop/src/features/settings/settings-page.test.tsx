@@ -9,6 +9,7 @@ import {
   fullText,
   modelField,
   openLanguageModel,
+  providerForm,
   providerSelect,
   providersBlock,
   taskRow,
@@ -70,7 +71,7 @@ describe('Language model settings', () => {
       }),
     ])
 
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     const providers = providersBlock()
     expect(await providers.findByRole('button', { name: 'Edit Ollama Cloud' })).toBeInTheDocument()
     expect(providers.getByText(/…3456/)).toBeInTheDocument()
@@ -116,7 +117,7 @@ describe('Language model settings', () => {
     await user.click(screen.getByRole('radio', { name: /^OpenAI-compatible/ }))
     await user.clear(field('Name'))
     await user.type(field('Base URL'), 'ftp://example.com')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByText('Enter a name.')).toBeInTheDocument()
     expect(screen.getByText('Enter an http:// or https:// URL.')).toBeInTheDocument()
@@ -124,7 +125,7 @@ describe('Language model settings', () => {
 
     await user.type(field('Name'), 'x'.repeat(61))
     await user.clear(field('Base URL'))
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Keep the name under 60 characters.')).toBeInTheDocument()
     expect(screen.getByText('Enter the base URL.')).toBeInTheDocument()
     expect(api.sent.has('POST /v1/llm/providers')).toBe(false)
@@ -164,7 +165,7 @@ describe('Language model settings', () => {
     await user.click(screen.getByRole('radio', { name: /^OpenAI-compatible/ }))
     await user.type(field('Base URL'), 'http://localhost:1234/v1')
     await user.type(field(/^API key/), 'two parts')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(
       await screen.findByText(
         'Value error, An API key has no spaces or special characters inside: paste it again.',
@@ -318,7 +319,7 @@ describe('Language model settings: the common case', () => {
     // Register: the preset fills in the name and the URL; a local Ollama needs no key.
     await user.click(screen.getByRole('button', { name: /add provider/i }))
     await user.click(screen.getByRole('radio', { name: /^Ollama(?! Cloud)/ }))
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
     expect(await providersBlock().findByRole('button', { name: 'Edit Ollama' })).toBeInTheDocument()
     const id = api.settings.providers.at(-1)?.id
 

@@ -41,6 +41,13 @@ export const optionsOf = (select: HTMLElement) =>
     .getAllByRole('option')
     .map((option) => option.textContent)
 
+/**
+ * A provider form by its name ("Add a provider" or "Edit <name>"), or the one open. Settings has
+ * another Save button (the Learning folder's), so the form's own are looked up inside it.
+ */
+export const providerForm = (name: string | RegExp = /^(Add a provider|Edit .+)$/) =>
+  within(screen.getByRole('form', { name }))
+
 /** A field of the provider form (or any field), by its label. */
 export const field = (name: RegExp | string) => screen.getByLabelText(name)
 
