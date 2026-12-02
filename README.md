@@ -39,7 +39,7 @@ Planned scope (see [Status](#voice-tutor) above):
 | 🗣️ **Free conversation** | Real-time voice chat with an AI teacher that adapts to your level and goals (job interviews, small talk, tech talks…). |
 | ✍️ **Corrections** | Grammar, word choice and "sounds unnatural" notes, shown at the end of every turn or session, never interrupting your flow. |
 | 🎯 **Pronunciation drills** | Read a target sentence; get a score per phoneme (correct / mispronounced / missing / extra) and a short explanation of how to fix it. |
-| 📝 **Session notes** | Every session produces a Markdown note (summary, mistakes, words, sounds to practise) rendered in the UI and compatible with Obsidian. |
+| 📝 **Learning folder** | Every conversation is saved as a Markdown note in your learning folder. A note-taker (its own model, local or API) adds a summary, your mistakes and new words, keeps your goals, checks the exercises you fill in and writes exercises and guides when you ask, or by itself if you turn on Automatic material. Your own edits always win, and it is all plain Markdown, Obsidian-compatible. |
 | 📈 **Progress** | Weakest phonemes over time, recurring grammar mistakes, vocabulary, streak. |
 | 🔌 **Bring your own models** | Every AI component speaks an OpenAI-compatible API: run fully local (Ollama / llama.cpp, Whisper, Kokoro) or plug in a cloud key. |
 
@@ -249,7 +249,7 @@ All settings live in `.env`, starting from [`.env.example`](.env.example). They 
 | `VT_TTS_VOICE` | `af_heart` | Default tutor voice (American or British English). |
 | `VT_MAX_TURN_S` | `120` | Default longest spoken turn, in seconds (30–300). |
 | `VT_PRON_BASE_URL` | `http://pron:8001` | Pronunciation scoring service. |
-| `VT_NOTES_DIR` | `/data/notes` | Where session notes are written (mount it into your Obsidian vault if you like). |
+| `VT_NOTES_DIR` | `/data/notes` | The learning folder: notes, `progress.md`, exercises and guides (mount your Obsidian vault there if you like). Settings → Learning can choose another folder. |
 
 The speech models, the tutor's voice and speed, and the turn length are easier to set in the app under **Settings → Voice**, which wins over `VT_STT_MODEL`, `VT_TTS_MODEL`, `VT_TTS_VOICE`, `VT_TTS_SPEED` and `VT_MAX_TURN_S`. Downloads happen on the server and are stored in `data/models`, shared with Speaches ([details](docs/configuration.md#voice-setup)).
 

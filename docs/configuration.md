@@ -34,7 +34,8 @@ Variables use the `VT_` prefix and are validated at startup by `vt_api.config.Se
 | `VT_LEARNER_L1` | ISO 639 code | `es` | Learner's native language (explanations and typical errors) |
 | `VT_LEARNER_LEVEL` | `A1…C2` | `B1` | Starting level. Changeable in the app (**Settings → Learning**), which wins |
 | `VT_LEARNER_EXPLANATIONS` | `english \| native` | `native` | Language of correction explanations: English, or `VT_LEARNER_L1`. Changeable in the app |
-| `VT_NOTES_DIR` | path | `/data/notes` | Markdown notes output |
+| `VT_NOTES_DIR` | path | `/data/notes` | The learning folder: each conversation's note, `progress.md`, exercises and guides, in plain Markdown (not encrypted). **Settings → Learning** can save another folder; this one stays the default and the fallback when the saved one cannot be written. `~` is the api user's home; `just dev-api` sets `data/notes` |
+| `TZ` | time zone | `UTC` (Docker) | The api's local time: the learning folder's note names and dates. Docker Compose passes it to the api (`TZ=Europe/Madrid` in `.env`) |
 | `VT_DATABASE_URL` | `sqlite:///` URL | `sqlite:////data/voice-tutor.db` | Settings saved from the UI (providers, API keys, learner profile), [encrypted](#encryption). Four slashes for an absolute path, three for a relative one. Only SQLite for now |
 | `VT_SECRET_KEY` | base64, 32 bytes | *(unset)* | Master key of the database. Unset: the key file, else the OS keyring, else a new key file ([encryption](#encryption)) |
 | `VT_SECRET_KEY_FILE` | path | `/data/secret.key` | Where the key lives when there is no keyring (Docker), mode `0600` |
