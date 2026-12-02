@@ -2295,21 +2295,38 @@ async def test_gate_opened_and_closed_with_conversation_provider(
     assert notebook.calls.index("closed:environment") > notebook.calls.index("save")
 
 
-async def test_the_gate_is_the_conversations_provider_not_the_corrections(
+@pytest.mark.parametrize(
+    ("corrections_on", "held"),
+    [
+        pytest.param("grader", ["grader", "work"], id="corrections-on-their-own-provider"),
+        pytest.param("work", ["work"], id="both-on-one-provider"),
+    ],
+)
+async def test_the_gate_holds_the_conversations_and_the_corrections_providers(
     session: ConversationSession,
     saved_llm: SavedLlm,
     models: dict[str, ScriptedChat],
     notebook: FakeNotebook,
+    corrections_on: str,
+    held: list[str],
 ) -> None:
-    """Conversation on Anthropic at work, Corrections on their own OpenAI provider."""
-    _failing_corrections(saved_llm, models)
+    """Corrections run alongside every reply, so the note-taker must not take their provider
+    either while a conversation is open (a local server serving both would answer the learner
+    late). Conversation on Anthropic at work; Corrections on their own OpenAI provider, or on
+    the same one. Each provider is opened once and closed once: one entry when both tasks
+    resolve to the same provider."""
+    if corrections_on == "grader":
+        _failing_corrections(saved_llm, models)
+    else:
+        _sonnet_and_haiku(saved_llm, models)
     await session.handle(SessionStart())
     await session.handle(InputText(text="Hello"))
     await _settle()
 
     await session.close()
 
-    assert (notebook.opened, notebook.closed) == (["work"], ["work"])
+    assert sorted(notebook.opened) == held
+    assert sorted(notebook.closed) == held
 
 
 @pytest.mark.parametrize("ending", ["close", "session.end"])

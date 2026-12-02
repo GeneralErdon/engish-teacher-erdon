@@ -103,3 +103,30 @@ def test_the_gpu_engine_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         "whispercpp",
         "ggerganov/whisper.cpp/ggml-base.en.bin",
     )
+
+
+ENV_EXAMPLE = Path(__file__).parents[4] / ".env.example"
+
+
+def _assigned(dotenv: Path) -> dict[str, str]:
+    """The variables a dotenv file sets, as `just` (`set dotenv-load`) reads it: `NAME=value`
+    lines; blank lines and `#` comments set nothing."""
+    assigned: dict[str, str] = {}
+    for line in dotenv.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        name, _, value = stripped.partition("=")
+        assigned[name.strip()] = value.strip()
+    return assigned
+
+
+def test_the_example_env_leaves_the_time_zone_to_the_system() -> None:
+    """`cp .env.example .env` must not change behaviour by itself. `just` loads `.env`, and an
+    empty `TZ` is not "unset": the C library reads it as UTC, so `just dev-api` would date the
+    learning folder's notes and "today" in UTC instead of the computer's own zone. The example
+    shows the variable commented out."""
+    lines = ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+
+    assert "TZ" not in _assigned(ENV_EXAMPLE)
+    assert "# TZ=Europe/Madrid" in lines

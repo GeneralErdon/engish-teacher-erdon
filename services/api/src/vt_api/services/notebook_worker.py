@@ -337,7 +337,9 @@ class NotebookWorker:
             logger.warning("Notes for %s in %s could not be taken: %s", path, root, error.message)
             await self._finish(self._note_failed(store, path, error.message))
             self.last_error = sentence(f"Notes for {path} could not be taken: {error.message}")
-            await self._queue_pending(root, skip=path)
+            # Nothing else is queued: during an outage the other notes would only hand the turn
+            # back and forth until every retry is spent. They go again after the next pass that
+            # works, or at the next start.
             return
         await self._queue_pending(root, skip=path)
         await self._requests(store)

@@ -101,8 +101,9 @@ class _Started:
     """What the learning folder remembers, read once: the tutor's prompt never changes."""
     record: SessionRecord
     """The conversation as it goes, for its note."""
-    gate_provider: str
-    """The provider the note-taker keeps off while this conversation is open."""
+    gate_providers: tuple[str, ...]
+    """The providers the note-taker keeps off while this conversation is open: the
+    conversation's and the corrections' (a local GPU serves both during a turn)."""
 
 
 class ConversationSession:
@@ -170,7 +171,7 @@ class ConversationSession:
         conversation = models.conversation_task
         if (earlier := self._started) is not None:
             # Started again: the same conversation, its note and its hold on the provider.
-            memory, record, gate_provider = earlier.memory, earlier.record, earlier.gate_provider
+            memory, record, gate_providers = earlier.memory, earlier.record, earlier.gate_providers
         else:
             memory = await self._memory()
             record = SessionRecord(
@@ -178,8 +179,11 @@ class ConversationSession:
                 level=profile.level,
                 conversation_model=f"{conversation.provider_name} · {conversation.config.model}",
             )
-            gate_provider = conversation.provider_id
-            self._notebook.conversation_opened(gate_provider)
+            gate_providers = tuple(
+                dict.fromkeys([conversation.provider_id, models.corrections_task.provider_id])
+            )
+            for provider in gate_providers:
+                self._notebook.conversation_opened(provider)
         self._started = _Started(
             model=models.conversation,
             corrections_model=models.corrections,
@@ -189,7 +193,7 @@ class ConversationSession:
             speech=speech,
             memory=memory,
             record=record,
-            gate_provider=gate_provider,
+            gate_providers=gate_providers,
         )
         self._recognition = speech.recognition
         await self._send(
@@ -370,7 +374,8 @@ class ConversationSession:
                 try:
                     await _shielded(self._notebook.save_session(started.record))
                 finally:
-                    self._notebook.conversation_closed(started.gate_provider)
+                    for provider in started.gate_providers:
+                        self._notebook.conversation_closed(provider)
 
     def _elapsed_ms(self, since: float) -> int:
         return round((self._clock() - since) * 1000)

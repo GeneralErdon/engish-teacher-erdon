@@ -10,6 +10,7 @@ import contextlib
 import errno
 import os
 import stat
+import threading
 from collections.abc import Awaitable, Callable, Iterator
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -313,6 +314,40 @@ async def test_paths_cannot_escape(store: FolderStore, outside: Path, name: str)
 async def test_list_cannot_escape(store: FolderStore, outside: Path, name: str) -> None:
     with pytest.raises(PathOutsideFolderError):
         await store.list(PurePosixPath(name), recursive=True)
+
+
+@pytest.mark.parametrize("method", ["read", "write", "write_if_unchanged", "list"])
+async def test_paths_are_resolved_only_in_the_worker_thread(
+    root: Path, store: FolderStore, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """The folder may sit on a network share that hangs. `Path.resolve()` touches the disk (it
+    follows links), so run on the event loop it would stall every open conversation, not only
+    the note-taker. On the loop the store does only the textual checks (an absolute path, a `..`
+    part, an empty file path); resolving and the containment check run in the worker thread,
+    and `list` resolves its start folder there too."""
+    _put(root, "sessions/2026-12-01-1530.md", b"notes: pending\n")
+    loop_thread = threading.get_ident()
+    threads: list[int] = []
+    real_resolve = Path.resolve
+
+    def recording(self: Path, strict: bool = False) -> Path:
+        threads.append(threading.get_ident())
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", recording)
+    calls: dict[str, Callable[[], Awaitable[object]]] = {
+        "read": partial(store.read, PurePosixPath("sessions/2026-12-01-1530.md")),
+        "write": partial(store.write, PurePosixPath("guides/new.md"), "# New\n"),
+        "write_if_unchanged": partial(
+            store.write_if_unchanged, PurePosixPath("guides/new.md"), "# New\n", None
+        ),
+        "list": partial(store.list, PurePosixPath("sessions"), recursive=True),
+    }
+
+    await calls[method]()
+
+    assert threads  # not vacuous: the containment check did resolve the path
+    assert loop_thread not in threads
 
 
 async def test_a_symlinked_learning_folder_is_used_as_is(tmp_path: Path) -> None:

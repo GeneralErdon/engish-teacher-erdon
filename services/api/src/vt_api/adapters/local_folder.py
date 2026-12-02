@@ -42,13 +42,20 @@ class LocalFolderStore:
     def root(self) -> Path:
         return self._root
 
+    @staticmethod
+    def _check(path: PurePosixPath, *, file: bool = True) -> None:
+        """What can be refused from the text alone, on the event loop: anything touching the
+        disk (resolving links) waits for the worker thread, so a hung drive cannot freeze the
+        conversations."""
+        if path.is_absolute() or ".." in path.parts or (file and not path.parts):
+            msg = f"{path} is not inside the learning folder."
+            raise PathOutsideFolderError(msg)
+
     def _target(self, path: PurePosixPath, *, file: bool = True) -> Path:
         """The file (or, with `file=False`, folder) on disk for `path`, refusing anything that
         leaves the folder. Checked again in the worker thread, right before the disk is touched,
         so a folder swapped for a link in between is caught."""
-        if path.is_absolute() or ".." in path.parts or (file and not path.parts):
-            msg = f"{path} is not inside the learning folder."
-            raise PathOutsideFolderError(msg)
+        self._check(path, file=file)
         target = self._root / path
         root = self._root.resolve()
         resolved = target.resolve()
@@ -75,7 +82,7 @@ class LocalFolderStore:
             ) from None
 
     async def read(self, path: PurePosixPath) -> FileText | None:
-        self._target(path)
+        self._check(path)
         return await anyio.to_thread.run_sync(self._read, path)
 
     def _read(self, path: PurePosixPath) -> FileText | None:
@@ -96,13 +103,13 @@ class LocalFolderStore:
         )
 
     async def write(self, path: PurePosixPath, text: str) -> None:
-        self._target(path)
+        self._check(path)
         await anyio.to_thread.run_sync(self._write, path, text)
 
     async def write_if_unchanged(
         self, path: PurePosixPath, text: str, expected: Stamp | None
     ) -> bool:
-        self._target(path)
+        self._check(path)
         return await anyio.to_thread.run_sync(self._write_if_unchanged, path, text, expected)
 
     def _write_if_unchanged(self, path: PurePosixPath, text: str, expected: Stamp | None) -> bool:
@@ -147,10 +154,11 @@ class LocalFolderStore:
     async def list(
         self, directory: PurePosixPath, *, recursive: bool = False
     ) -> builtins.list[PurePosixPath]:
-        start = self._target(directory, file=False)
-        return await anyio.to_thread.run_sync(self._list, start, recursive)
+        self._check(directory, file=False)
+        return await anyio.to_thread.run_sync(self._list, directory, recursive)
 
-    def _list(self, start: Path, recursive: bool) -> builtins.list[PurePosixPath]:
+    def _list(self, directory: PurePosixPath, recursive: bool) -> builtins.list[PurePosixPath]:
+        start = self._target(directory, file=False)
         if not start.is_dir():
             return []
         try:

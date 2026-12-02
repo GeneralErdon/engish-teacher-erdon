@@ -9,9 +9,10 @@ of prompt (Notes, plan, exercises, guide) and record what they were sent, with a
 fixed ids.
 
 How these tests drive it: `run()` runs in a background task for the whole test, and `drain()`
-returns once the queue is empty and the worker idle. A failed Notes job does not queue its own
-note again (only the other pending notes), so a note fails at most once per `enqueue_notes`;
-the per-run limit is seen by enqueuing it again and again. What the learner does while a model
+returns once the queue is empty and the worker idle. A failed Notes job queues no note again
+(neither its own nor the other pending ones: in an outage each pending note is tried once), so
+a note fails at most once per `enqueue_notes`; the per-run limit is seen by enqueuing it again
+and again. What the learner does while a model
 writes is a `during` hook on the scripted model; what happens between the worker's read and
 its write is a store wrapper.
 """
@@ -880,6 +881,39 @@ async def test_a_new_notes_model_gives_a_fresh_budget(make_lab: MakeLab) -> None
     assert lab.meta(NOTE)["notes"] == "done"
     assert len(lab.other.calls) == 1
     assert len(lab.notes.calls) == 3
+
+
+STARTED_3 = datetime(2026, 12, 1, 20, 0, 0, tzinfo=BUENOS_AIRES)
+NOTE_3 = session_path(STARTED_3, set())
+
+
+async def test_an_outage_does_not_spend_every_retry(make_lab: MakeLab) -> None:
+    """The Notes provider is down with two notes pending. A failed pass must not queue the other
+    pending notes: two notes would hand the turn back and forth until each had used all its
+    `RUN_ATTEMPTS` in a few seconds, and none would be left for when the provider is back. Each
+    note is tried once; the next pass that succeeds picks up the rest."""
+    lab = make_lab()
+    lab.put(NOTE, _pending_note())
+    lab.put(NOTE_2, _pending_note(STARTED_2))
+    lab.notes.always["notes"] = ProviderError("unavailable", DOWN)
+
+    await lab.worker.recover(lab.root)
+    await lab.drain()
+
+    assert len(lab.notes.seen("notes")) == 2  # one call per note, no more
+    for note in (NOTE, NOTE_2):
+        meta = lab.meta(note)
+        assert meta["notes"] == "pending"
+        assert meta["notes_attempts"] == 1
+        assert meta["notes_error"] == DOWN
+
+    lab.notes.always["notes"] = _notes()  # the provider is back
+    lab.put(NOTE_3, _pending_note(STARTED_3))  # the next conversation
+    await lab.pass_for(NOTE_3)
+
+    for note in (NOTE, NOTE_2, NOTE_3):
+        assert lab.meta(note)["notes"] == "done"
+    assert len(lab.notes.seen("notes")) == 5
 
 
 async def test_notes_error_is_at_most_300_characters(make_lab: MakeLab) -> None:

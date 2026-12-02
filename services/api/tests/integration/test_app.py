@@ -260,9 +260,11 @@ async def test_the_api_starts_while_its_learning_folder_hangs(
     drive_wakes = threading.Event()
     listing = LocalFolderStore._list
 
-    def hung_list(store: LocalFolderStore, start: Path, recursive: bool) -> list[PurePosixPath]:
+    def hung_list(
+        store: LocalFolderStore, directory: PurePosixPath, recursive: bool
+    ) -> list[PurePosixPath]:
         drive_wakes.wait(TIMEOUT_S)
-        return listing(store, start, recursive)
+        return listing(store, directory, recursive)
 
     monkeypatch.setattr(LocalFolderStore, "_list", hung_list)
     settings = _local(tmp_path, keyring=False, llm_base_url=_closed_port_url())
