@@ -208,6 +208,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Notebook */
+        get: operations["get_notebook_v1_notebook_get"];
+        /** Save Notebook */
+        put: operations["save_notebook_v1_notebook_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Material
+         * @description Queue exercises or a guide; the note-taker makes it when it is free.
+         */
+        post: operations["request_material_v1_notebook_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Dismiss Request
+         * @description Forget a request that failed too often.
+         */
+        delete: operations["dismiss_request_v1_notebook_requests__request_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/speech/models": {
         parameters: {
             query?: never;
@@ -529,6 +587,18 @@ export interface components {
         };
         /** @enum {string} */
         ExplanationLanguage: "english" | "native";
+        /**
+         * FailedRequestView
+         * @description A material request that failed too often to be retried; the learner may dismiss it.
+         */
+        FailedRequestView: {
+            /** Error */
+            error: string;
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -649,6 +719,14 @@ export interface components {
         /** @enum {string} */
         LlmTask: "conversation" | "corrections" | "notes" | "material";
         /**
+         * MaterialRequest
+         * @description Body of `POST /v1/notebook/requests`: exercises or a guide, in the learner's words.
+         */
+        MaterialRequest: {
+            /** Text */
+            text: string;
+        };
+        /**
          * ModelList
          * @description A provider's model ids exactly as it expects them, sorted.
          */
@@ -673,6 +751,44 @@ export interface components {
             model_ready: boolean;
             /** Reachable */
             reachable: boolean;
+        };
+        /**
+         * NotebookSettings
+         * @description What the learner can change from Settings. Body of `PUT /v1/notebook`.
+         */
+        NotebookSettings: {
+            /**
+             * Auto Material
+             * @default false
+             */
+            auto_material: boolean;
+            /** Folder */
+            folder?: string | null;
+        };
+        /**
+         * NotebookView
+         * @description Body of `GET`/`PUT /v1/notebook` and of the `202` that queues a request.
+         */
+        NotebookView: {
+            /** Auto Material */
+            auto_material: boolean;
+            /** Failed Requests */
+            failed_requests: components["schemas"]["FailedRequestView"][];
+            /** Folder */
+            folder: string;
+            /**
+             * Folder Source
+             * @enum {string}
+             */
+            folder_source: "saved" | "environment";
+            /** Last Error */
+            last_error: string | null;
+            /** Pending Notes */
+            pending_notes: number;
+            /** Pending Requests */
+            pending_requests: number;
+            /** State Rebuilt */
+            state_rebuilt: boolean;
         };
         /**
          * ProblemDetail
@@ -1578,6 +1694,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_notebook_v1_notebook_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+        };
+    };
+    save_notebook_v1_notebook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    request_material_v1_notebook_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    dismiss_request_v1_notebook_requests__request_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
                 };
             };
         };

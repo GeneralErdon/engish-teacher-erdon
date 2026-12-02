@@ -68,6 +68,11 @@ class LocalFolderStore:
             Path(probe).unlink()
         except OSError as error:
             raise _unavailable(error, "used") from None
+        except ValueError as error:  # a path the system refuses, such as one with a NUL
+            reason = str(error)
+            raise FolderUnavailableError(
+                f"The learning folder could not be used: {reason}.", reason=reason
+            ) from None
 
     async def read(self, path: PurePosixPath) -> FileText | None:
         self._target(path)

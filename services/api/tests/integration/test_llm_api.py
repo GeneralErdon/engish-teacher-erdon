@@ -29,6 +29,7 @@ from vt_api.domain.llm import PROVIDERS, environment_config
 from vt_api.main import create_app
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService
+from vt_api.services.notebook import NotebookService
 from vt_api.services.speech import SpeechService
 from vt_contracts.llm import (
     ENVIRONMENT_PROVIDER_ID,
@@ -280,6 +281,7 @@ def container(
         ),
         learner=learner_service,
         speech=create_autospec(SpeechService, instance=True),
+        notebook=create_autospec(NotebookService, instance=True),
     )
 
 
@@ -1448,6 +1450,8 @@ class ProductionApi:
     secret_key: str = field(repr=False)
     """`VT_SECRET_KEY`."""
     key_file: Path
+    notes_dir: Path
+    """`VT_NOTES_DIR`: a conversation's note never lands in the real `/data/notes`."""
 
     def master(self) -> MasterKey:
         return load_master_key(environment=self.secret_key, key_file=self.key_file, keyring=None)
@@ -1459,6 +1463,7 @@ class ProductionApi:
             "VT_SECRET_KEY": self.secret_key,
             "VT_SECRET_KEY_FILE": str(self.key_file),
             "VT_KEYRING": "false",
+            "VT_NOTES_DIR": str(self.notes_dir),
         }
         for name, value in {**defaults, **variables}.items():
             monkeypatch.setenv(name, value)
@@ -1471,6 +1476,7 @@ def production(tmp_path: Path) -> ProductionApi:
         database_url=f"sqlite:///{tmp_path}/voice-tutor.db",
         secret_key=generate(),
         key_file=tmp_path / "secret.key",
+        notes_dir=tmp_path / "notes",
     )
 
 

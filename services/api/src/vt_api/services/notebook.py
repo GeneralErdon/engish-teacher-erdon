@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Protocol
+from typing import Final, Protocol
 from uuid import uuid4
 
 from vt_api.domain.notebook.memory import memory_block
@@ -40,6 +40,10 @@ from vt_contracts.notebook import FailedRequestView, NotebookSettings, NotebookV
 
 logger = logging.getLogger(__name__)
 
+RECOVERY_WAIT_S: Final = 1.0
+"""How long the api's start waits for pending notes to be queued; past it they are queued in
+the background (a sleeping network share)."""
+
 _NAME_ATTEMPTS = 20
 """Fresh names tried for a note when the one chosen appears in the meantime."""
 
@@ -51,7 +55,10 @@ def _local_now() -> datetime:
 def _absolute_folder(folder: str) -> Path:
     """`~` is the api user's home; anything still relative is refused. (`Path` drops a trailing
     separator.)"""
-    path = Path(folder).expanduser()
+    try:
+        path = Path(folder).expanduser()
+    except RuntimeError as error:  # `~someone` with no such user
+        raise InvalidFolderError(sentence(f"The folder cannot be used: {error}")) from None
     if not path.is_absolute():
         raise InvalidFolderError("The folder must be an absolute path.")
     return path
@@ -147,8 +154,11 @@ class NotebookService:
         self._now = now
         self._new_id = new_id
         self._error: str | None = None
+        """The latest note that could not be saved where it belongs."""
+        self._start_error: str | None = None
         self._rebuilt = False
         self._running: asyncio.Task[None] | None = None
+        self._recovering: asyncio.Task[None] | None = None
         self._saving = asyncio.Lock()
         """Conversations closing together (shutdown, two windows) pick names one at a time."""
         self.state_lock = state_lock or asyncio.Lock()
@@ -210,7 +220,7 @@ class NotebookService:
                 FailedRequestView(id=failed.id, text=failed.text, error=failed.error)
                 for failed in state.failed
             ],
-            last_error=self._error or unreadable or self._worker.last_error,
+            last_error=self._error or unreadable or self._start_error or self._worker.last_error,
             state_rebuilt=self._rebuilt or self._worker.state_rebuilt,
         )
 
@@ -341,14 +351,25 @@ class NotebookService:
         """Queue what an earlier run left pending, then let the worker run."""
         if self._running is not None and not self._running.done():
             return
+        # Recovery runs beside the worker, not before the api is up: a folder that hangs (a
+        # sleeping network share) must not hold up the api's start. It only queues jobs.
+        self._recovering = asyncio.create_task(self._recover())
+        self._running = asyncio.create_task(self._worker.run())
+        await asyncio.wait([self._recovering], timeout=RECOVERY_WAIT_S)  # usually at once
+
+    async def _recover(self) -> None:
         try:
             await self._worker.recover(await self._folder())
-        except Exception as error:  # the api still starts: Settings is where to fix the folder
+        except Exception as error:  # the api still runs: Settings is where to fix the folder
             logger.warning("Pending notes could not be queued at start: %s", error)
-            self._error = sentence(f"Pending notes could not be queued at start: {error}")
-        self._running = asyncio.create_task(self._worker.run())
+            self._start_error = sentence(f"Pending notes could not be queued at start: {error}")
 
     async def aclose(self) -> None:
+        if self._recovering is not None:
+            self._recovering.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._recovering
+            self._recovering = None
         if self._running is None:
             return
         self._running.cancel()

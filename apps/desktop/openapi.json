@@ -422,6 +422,30 @@
         ],
         "type": "string"
       },
+      "FailedRequestView": {
+        "description": "A material request that failed too often to be retried; the learner may dismiss it.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "error"
+        ],
+        "title": "FailedRequestView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -638,6 +662,23 @@
         ],
         "type": "string"
       },
+      "MaterialRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/notebook/requests`: exercises or a guide, in the learner's words.",
+        "properties": {
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MaterialRequest",
+        "type": "object"
+      },
       "ModelList": {
         "additionalProperties": false,
         "description": "A provider's model ids exactly as it expects them, sorted.",
@@ -703,6 +744,94 @@
           "model_ready"
         ],
         "title": "ModelStatus",
+        "type": "object"
+      },
+      "NotebookSettings": {
+        "additionalProperties": false,
+        "description": "What the learner can change from Settings. Body of `PUT /v1/notebook`.",
+        "properties": {
+          "auto_material": {
+            "default": false,
+            "title": "Auto Material",
+            "type": "boolean"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "title": "NotebookSettings",
+        "type": "object"
+      },
+      "NotebookView": {
+        "description": "Body of `GET`/`PUT /v1/notebook` and of the `202` that queues a request.",
+        "properties": {
+          "auto_material": {
+            "title": "Auto Material",
+            "type": "boolean"
+          },
+          "failed_requests": {
+            "items": {
+              "$ref": "#/components/schemas/FailedRequestView"
+            },
+            "title": "Failed Requests",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "folder_source": {
+            "enum": [
+              "saved",
+              "environment"
+            ],
+            "title": "Folder Source",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "pending_notes": {
+            "title": "Pending Notes",
+            "type": "integer"
+          },
+          "pending_requests": {
+            "title": "Pending Requests",
+            "type": "integer"
+          },
+          "state_rebuilt": {
+            "title": "State Rebuilt",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "folder_source",
+          "auto_material",
+          "pending_notes",
+          "pending_requests",
+          "failed_requests",
+          "last_error",
+          "state_rebuilt"
+        ],
+        "title": "NotebookView",
         "type": "object"
       },
       "ProblemDetail": {
@@ -2481,6 +2610,185 @@
         "summary": "Test Connection",
         "tags": [
           "llm"
+        ]
+      }
+    },
+    "/v1/notebook": {
+      "get": {
+        "operationId": "get_notebook_v1_notebook_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Notebook",
+        "tags": [
+          "notebook"
+        ]
+      },
+      "put": {
+        "operationId": "save_notebook_v1_notebook_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Save Notebook V1 Notebook Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Save Notebook",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/notebook/requests": {
+      "post": {
+        "description": "Queue exercises or a guide; the note-taker makes it when it is free.",
+        "operationId": "request_material_v1_notebook_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaterialRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Request Material V1 Notebook Requests Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Request Material",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/notebook/requests/{request_id}": {
+      "delete": {
+        "description": "Forget a request that failed too often.",
+        "operationId": "dismiss_request_v1_notebook_requests__request_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Dismiss Request V1 Notebook Requests  Request Id  Delete"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Dismiss Request",
+        "tags": [
+          "notebook"
         ]
       }
     },

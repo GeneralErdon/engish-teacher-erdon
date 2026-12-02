@@ -20,6 +20,7 @@ from vt_api.container import Container
 from vt_api.main import create_app
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService
+from vt_api.services.notebook import NotebookService
 from vt_api.services.speech import SpeechService
 from vt_contracts.speech import (
     DownloadProgress,
@@ -138,6 +139,7 @@ async def client(
         llm=create_autospec(LlmService, instance=True),
         learner=learner_service,
         speech=speech,
+        notebook=create_autospec(NotebookService, instance=True),
     )
     app = create_app(Settings(_env_file=None), container=container)
     async with httpx2.AsyncClient(

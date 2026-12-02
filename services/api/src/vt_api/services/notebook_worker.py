@@ -96,6 +96,8 @@ TRANSCRIPT_BUDGET: Final = 24_000
 """Characters of the conversation the Notes pass reads; longer ones keep both ends."""
 REQUEST_MAX_CHARS: Final = 500
 """As for a request from Settings (`MaterialRequest`)."""
+WRITES_GRACE_S: Final = 5.0
+"""At shutdown, how long the writes of an answered pass may still take."""
 SETTINGS_RECHECK_S: Final = 1.0
 """While waiting for a conversation's provider, how often Settings is read again."""
 
@@ -194,6 +196,16 @@ class NotebookWorker:
             self.enqueue_requests(root)
 
     async def run(self) -> None:
+        try:
+            await self._run()
+        except asyncio.CancelledError:
+            # Shutting down: results a model already gave are still being written; let them
+            # land (they are short file operations) before the api lets go of the folder.
+            if self._finishing:
+                await asyncio.wait(list(self._finishing), timeout=WRITES_GRACE_S)
+            raise
+
+    async def _run(self) -> None:
         while True:
             job = await self._queue.get()
             self._queued.discard(job)
