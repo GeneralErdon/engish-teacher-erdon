@@ -95,8 +95,7 @@ voice-tutor/
 │   │   │   │   ├── sql/             # SQLCipher database (SQLAlchemy), repositories, Alembic migrations
 │   │   │   │   ├── openai_tts.py
 │   │   │   │   ├── pron_http.py
-│   │   │   │   ├── sqlite_progress.py
-│   │   │   │   └── markdown_notes.py
+│   │   │   │   └── local_folder.py  # the learning folder on disk: atomic writes, never outside it
 │   │   │   ├── realtime/
 │   │   │   │   ├── protocol.py  # (de)serialisation of WS frames using vt_contracts
 │   │   │   │   ├── session.py   # per-connection conversation: turns, streamed replies, voice, corrections, barge-in
@@ -209,7 +208,7 @@ Implemented so far: `session.start` (with `speak`), `session.update`, `input.tex
 | `input.commit` | — | Push-to-talk released: transcribe the binary frames received since the last turn |
 | `input.interrupt` | — | User started speaking while the teacher talks |
 | `drill.next` | `phonemes?` | Ask for the next drill sentence |
-| `session.end` | — | Finish; triggers note generation |
+| `session.end` | — | Finish. Ending the conversation (this event or the socket closing) saves its note to the learning folder; the note-taker completes it afterwards |
 
 **Server → client events**
 
@@ -225,7 +224,6 @@ Implemented so far: `session.start` (with `speak`), `session.update`, `input.tex
 | `correction` | `turn_id`, `corrected`, `items: [{original, suggestion, kind, explanation}]`, `latency_ms` | Feedback on the learner's message, computed **in parallel with the reply** (a second LLM call, JSON validated); the UI diffs `corrected` against the message, Tandem-style. A new message interrupts the reply but not the previous correction |
 | `drill.sentence` | `text`, `ipa`, `target_phonemes` | Sentence to read |
 | `pron.result` | per-phoneme verdicts + overall score | Pronunciation feedback |
-| `note.ready` | `note_id` | Session note written |
 | `error` | `code`, `message`, `retryable` | Recoverable or fatal error |
 
 ### Turn lifecycle
@@ -253,7 +251,12 @@ Tensor shapes are typed with `jaxtyping` and checked at runtime in tests (`beart
 
 - **SQLite, encrypted** (`data/voice-tutor.db`): today the settings saved from the UI (chat model providers with their API keys, learner profile); later sessions, turns, corrections and phoneme stats. It is a single-user app, so SQLite is the right tool: zero ops and trivially backed up. SQLCipher encrypts the file and API keys are sealed again per column, with a master key kept out of the database, in the OS keyring when there is one ([configuration.md#encryption](configuration.md#encryption)).
 - **SQLAlchemy 2 + Alembic.** Tables in portable SQL and migrations applied at startup, so Postgres can be added as a second engine without touching the repositories. Queries are synchronous and run in worker threads: a few per minute do not need an async driver, and one code path serves both engines.
-- **Markdown notes** (`data/notes/*.md`) with YAML front matter, one per session, plus a generated `progress.md`. They are human-readable, Obsidian-compatible, and rendered in the UI with `react-markdown` + `remark-gfm` + `rehype-sanitize` (sanitised: notes include model output).
+- **The learning folder** (`VT_NOTES_DIR`, `data/notes`, or a folder saved in Settings → Learning): plain Markdown with YAML front matter, Obsidian-compatible ([design](superpowers/specs/2026-12-01-learning-folder-design.md)).
+  - `sessions/YYYY-MM-DD-HHMM.md`: one note per conversation, written by the code when it ends (transcript and corrections), then completed by the **Notes** task (title, summary, mistakes under stable keys, vocabulary, requests).
+  - `progress.md`: goals, focus and advice, changed only through validated operations; the learner's edits win (the agent adds and closes goals, never reopens or retitles one; a focus or advice the learner wrote is theirs).
+  - `exercises/<key>.md` (fill-in-the-blank sets the next pass checks) and `guides/<category>/<slug>.md`, made by the **Material** task on request, or by itself with Automatic material on.
+  - `.tutor/state.json`: the agent's bookkeeping (what it created, what the learner deleted, items to check, queued requests).
+  - The folder is the single source of truth for learning content and is **not encrypted** (Settings says so). Counts are computed from the notes, never stored. The note-taker runs in the api after conversations, one job at a time, never on a provider an open conversation uses; at the start of a conversation the tutor's prompt carries a short memory read from the folder. The UI renders notes sanitised (`rehype-sanitize`): they include model output.
 
 ## Distribution
 
@@ -292,3 +295,4 @@ The same code ships in two forms. Only *who starts the processes* changes: the a
 | 11 | The api owns speech model files; Speaches only serves them | Settings → Voice needs progress, cancel and uninstall from the UI, so the api downloads into a Hugging Face cache folder that Speaches mounts (`data/models`); Phase 4's first-run model download reuses the same manager | Speaches' own download endpoint (no progress, no cancel) |
 | 12 | Speech recognition engines: Speaches and whisper.cpp (Vulkan) behind one port; the api switches between running servers and never manages containers | AMD and Intel GPUs transcribe through Vulkan without ROCm; the api only needs each server's URL and the shared model folder, so Compose, a native process (Phase 4, the same engine) and a remote server all work | The api starting and stopping containers through Docker's socket (root on the host) |
 | 13 | A registry of providers and a provider and model per AI task, stored in the encrypted database; the `VT_LLM_*` provider is a built-in, read-only entry | Each task can run where it fits (a cloud model for corrections frees the GPU for the conversation) and is tried on its own; a key is entered once and reused by every task, bound to its provider and URL; environment secrets never reach the database | One active provider for everything; one provider per kind (no two servers of one kind, the same key entered twice for two models) |
+| 14 | The learning folder is the single source of truth for learning content; the note-taker writes through validated JSON (notes, mistakes, progress operations, exercises, verdicts) and Markdown only for guide bodies, with every path, file name and front matter made by the code | The learner edits, creates and deletes files too, so one store avoids two copies drifting apart; validated JSON works with small local models and keeps the learner's edits and the counts under the code's control; no tool calling is needed from any provider | Progress in the database (drifts from the folder the learner edits); an agent with tools (needs tool calling in every adapter, hard to bound what it touches); everything as JSON (rigid guides) |

@@ -14,6 +14,7 @@ from vt_api.domain.llm import (
     LlmConfig,
     ProviderConfig,
     ProviderError,
+    ProviderInUseError,
     ResolvedTask,
     SavedLlmSettings,
     TaskAssignment,
@@ -26,6 +27,7 @@ from vt_api.services.llm import LlmService
 from vt_contracts.llm import (
     ENVIRONMENT_PROVIDER_ID,
     LlmSettingsView,
+    LlmTask,
     ProviderConnection,
     ProviderCreate,
     RegisteredProviderView,
@@ -64,6 +66,8 @@ DEFAULT_TASKS = [
         same_as_conversation=False,
     ),
     TaskView(task="corrections", provider_id=None, model=None, same_as_conversation=True),
+    TaskView(task="notes", provider_id=None, model=None, same_as_conversation=True),
+    TaskView(task="material", provider_id=None, model=None, same_as_conversation=True),
 ]
 
 ANTHROPIC_AT_WORK = ProviderCreate(
@@ -270,6 +274,143 @@ async def test_session_models_differ_by_provider_alone(service: LlmService) -> N
 
     assert models.corrections_differs is True
     assert models.corrections_task.provider_id == "p2"
+
+
+async def test_task_model_follows_conversation(
+    service: LlmService, factory: ScriptedFactory
+) -> None:
+    """With nothing saved, Notes runs where the conversation runs: the environment's provider
+    and `VT_LLM_MODEL`. Assigned to a registered provider, it runs there, with that provider's
+    key; the change applies from the next call."""
+    default = await service.task_model("notes")
+
+    assert default.task.provider_id == ENVIRONMENT_PROVIDER_ID
+    assert default.task.config.model == ENV_MODEL
+    assert default.model is factory.built_for(ENV_MODEL)
+
+    await service.add_provider(ANTHROPIC_AT_WORK)
+    await service.assign_task("notes", TaskInput(provider_id="p1", model="haiku"))
+    assigned = await service.task_model("notes")
+
+    assert assigned.task == ResolvedTask(
+        "p1",
+        "Anthropic at work",
+        ProviderConfig("anthropic", ANTHROPIC_URL, "haiku", SecretStr(KEY)),
+    )
+    assert assigned.model is factory.built_for("haiku")
+
+
+@pytest.mark.parametrize("task", ["notes", "material"])
+async def test_task_model_follows_a_conversation_moved_elsewhere(
+    service: LlmService, factory: ScriptedFactory, task: LlmTask
+) -> None:
+    """A task left on "Same as conversation" follows it wherever it goes, with one model."""
+    await service.add_provider(ANTHROPIC_AT_WORK)
+    await service.assign_task("conversation", TaskInput(provider_id="p1", model="sonnet"))
+
+    resolved = await service.task_model(task)
+
+    assert resolved.task == ResolvedTask(
+        "p1",
+        "Anthropic at work",
+        ProviderConfig("anthropic", ANTHROPIC_URL, "sonnet", SecretStr(KEY)),
+    )
+    assert factory.calls == [resolved.task.config]
+    assert resolved.model is factory.built[0]
+
+
+async def test_task_model_of_one_task_ignores_the_others(service: LlmService) -> None:
+    """Material on its own provider does not move Notes, which still follows the conversation."""
+    await service.add_provider(OLLAMA_CLOUD)
+    await service.assign_task("material", TaskInput(provider_id="p1", model="gpt-oss:120b"))
+
+    notes = await service.task_model("notes")
+    material = await service.task_model("material")
+
+    assert (notes.task.provider_id, notes.task.config.model) == (ENVIRONMENT_PROVIDER_ID, ENV_MODEL)
+    assert (material.task.provider_id, material.task.config.model) == ("p1", "gpt-oss:120b")
+
+
+@pytest.mark.parametrize("task", ["notes", "material"])
+async def test_task_model_of_a_task_whose_provider_is_gone_follows_the_conversation(
+    service: LlmService,
+    repository: MemoryRepository,
+    caplog: pytest.LogCaptureFixture,
+    task: LlmTask,
+) -> None:
+    """A saved row pointing at a provider that is no longer there (deleted from another
+    window, a hand-edited database) is not an error for the worker: the task follows the
+    conversation, with the same warning every other read gives."""
+    repository.saved = SavedLlmSettings(providers=(), tasks={task: TaskAssignment("gone", "m")})
+
+    with caplog.at_level(logging.WARNING, logger=llm_service.__name__):
+        resolved = await service.task_model(task)
+
+    assert (resolved.task.provider_id, resolved.task.config.model) == (
+        ENVIRONMENT_PROVIDER_ID,
+        ENV_MODEL,
+    )
+    messages = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(messages) == 1
+    assert task in messages[0]
+
+
+async def test_a_provider_notes_runs_on_is_kept_until_notes_moves(service: LlmService) -> None:
+    """Deleting the provider Notes runs on is refused while Notes uses it; once Notes is back on
+    "Same as conversation", the provider can go and Notes runs on the conversation's."""
+    await service.add_provider(ANTHROPIC_AT_WORK)
+    await service.assign_task("notes", TaskInput(provider_id="p1", model="haiku"))
+
+    with pytest.raises(ProviderInUseError):
+        await service.remove_provider("p1")
+    assert (await service.task_model("notes")).task.provider_id == "p1"
+
+    await service.assign_task("notes", TaskInput(same_as_conversation=True))
+    await service.remove_provider("p1")
+
+    moved = await service.task_model("notes")
+    assert (moved.task.provider_id, moved.task.config.model) == (ENVIRONMENT_PROVIDER_ID, ENV_MODEL)
+
+
+@pytest.mark.parametrize(
+    ("task", "pick"),
+    [
+        pytest.param("conversation", lambda m: m.conversation_task, id="conversation"),
+        pytest.param("corrections", lambda m: m.corrections_task, id="corrections"),
+    ],
+)
+async def test_task_model_agrees_with_session_models(
+    service: LlmService, task: LlmTask, pick: Callable[[llm_service.SessionModels], ResolvedTask]
+) -> None:
+    """One rule resolves every task: what a conversation runs on is what `task_model` says."""
+    await service.add_provider(ANTHROPIC_AT_WORK)
+    await service.assign_task("conversation", TaskInput(provider_id="p1", model="sonnet"))
+    await service.assign_task("corrections", TaskInput(provider_id="p1", model="haiku"))
+
+    assert (await service.task_model(task)).task == pick(await service.session_models())
+
+
+async def test_task_model_builds_a_model_on_each_call(
+    service: LlmService, factory: ScriptedFactory
+) -> None:
+    """Nothing is cached: a change in Settings reaches the worker's next call."""
+    await service.task_model("notes")
+    await service.task_model("notes")
+
+    assert len(factory.calls) == 2
+    assert factory.built[0] is not factory.built[1]
+
+
+async def test_task_model_never_shows_the_key(service: LlmService) -> None:
+    """The worker logs and reports what it ran on; the key must not come along."""
+    await service.add_provider(ANTHROPIC_AT_WORK)
+    await service.assign_task("notes", TaskInput(provider_id="p1", model="haiku"))
+
+    resolved = await service.task_model("notes")
+
+    assert resolved.task.config.api_key.get_secret_value() == KEY
+    assert KEY not in repr(resolved)
+    assert KEY not in str(resolved.task)
 
 
 async def test_provider_models_use_the_saved_key(
@@ -588,6 +729,7 @@ async def test_the_conversation_follows_vt_llm_model_with_corrections_in_the_clo
         TaskView(
             task="corrections", provider_id="p1", model="gpt-oss:120b", same_as_conversation=False
         ),
+        *DEFAULT_TASKS[2:],
     ]
 
 

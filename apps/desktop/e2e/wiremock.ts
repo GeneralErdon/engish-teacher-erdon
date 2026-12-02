@@ -3,24 +3,34 @@
  * `global-setup.ts` starts (`process.env.VT_E2E_WIREMOCK`): its admin API, and stubs that answer
  * in each protocol's own streaming format, as the official SDKs the api uses expect it.
  *
- * Each chat stub answers one task only. It tells the two prompts apart by a phrase of each (see
+ * Each chat stub answers one prompt only. It tells the prompts apart by a phrase of each (see
  * `services/api/src/vt_api/teacher/prompts.py`), and checks the model the request names. A
- * request sent to the wrong server, model or task matches no stub: WireMock answers 404, and the
- * flow fails where it happened.
+ * request sent to the wrong server, model or prompt matches no stub: WireMock answers 404, and
+ * the flow fails where it happened.
  */
 
 export type Task = 'conversation' | 'corrections'
-/** What a chat request is for: a task, or the connection test of Settings (`TEST_PROMPT`). */
-export type Prompt = Task | 'test'
+/**
+ * What a chat request is for: a task, the connection test of Settings (`TEST_PROMPT`), or one of
+ * the note-taker's calls after a conversation (the Notes pass; then, for material, the plan, the
+ * exercises and the guide).
+ */
+export type Prompt = Task | 'test' | 'notes' | 'plan' | 'exercises' | 'guide'
 
 /** A phrase of each prompt, which the request body carries. */
-const PROMPT_PHRASE: Record<Prompt, string> = {
+export const PROMPT_PHRASE: Record<Prompt, string> = {
   conversation: 'English conversation partner',
   corrections: 'return the corrections as JSON',
   test: 'Say hello to an English learner in one short sentence.',
+  notes: 'You take notes for an English learner',
+  plan: 'You plan study material',
+  exercises: 'You write fill-in-the-blank exercises',
+  guide: 'You write a short guide',
 }
 
-interface Mapping {
+export interface Mapping {
+  /** WireMock's: 1 wins over 5 when both match (the default is 5). */
+  priority?: number
   request: Record<string, unknown>
   response: Record<string, unknown>
 }
@@ -77,7 +87,13 @@ export function noMistakes(text: string): string {
   return JSON.stringify({ corrected: text, items: [] })
 }
 
-function chatRequest(url: string, model: string, task: Prompt, headers?: Record<string, unknown>) {
+function chatRequest(
+  url: string,
+  model: string,
+  task: Prompt,
+  headers?: Record<string, unknown>,
+  contains: readonly string[] = [],
+) {
   return {
     method: 'POST',
     urlPath: url,
@@ -85,6 +101,7 @@ function chatRequest(url: string, model: string, task: Prompt, headers?: Record<
     bodyPatterns: [
       { matchesJsonPath: { expression: '$.model', equalTo: model } },
       { contains: PROMPT_PHRASE[task] },
+      ...contains.map((text) => ({ contains: text })),
     ],
   }
 }
@@ -96,6 +113,9 @@ function eventStream(body: string) {
 /**
  * An OpenAI Chat Completions server (`root` ends in `/v1`) answering `task` with `model`, as the
  * stream `stream: true` asks for. `authorization`: the whole header the request must carry.
+ * `contains`: more text the request body must carry, to answer two requests for the same prompt
+ * differently (the request's own text, say; as JSON escapes it, so plain ASCII is safest).
+ * `delayMs`: how long the server takes to answer.
  */
 export function openaiChat({
   root,
@@ -103,12 +123,18 @@ export function openaiChat({
   task,
   answer,
   authorization,
+  contains,
+  priority,
+  delayMs,
 }: {
   root: string
   model: string
   task: Prompt
   answer: string
   authorization?: string
+  contains?: readonly string[]
+  priority?: number
+  delayMs?: number
 }): Mapping {
   const chunk = (delta: Record<string, string>, finishReason: string | null) =>
     `data: ${JSON.stringify({
@@ -126,8 +152,12 @@ export function openaiChat({
   ].join('')
   const headers = authorization ? { Authorization: { equalTo: authorization } } : undefined
   return {
-    request: chatRequest(`${pathOf(root)}/chat/completions`, model, task, headers),
-    response: eventStream(body),
+    ...(priority === undefined ? {} : { priority }),
+    request: chatRequest(`${pathOf(root)}/chat/completions`, model, task, headers, contains),
+    response: {
+      ...eventStream(body),
+      ...(delayMs === undefined ? {} : { fixedDelayMilliseconds: delayMs }),
+    },
   }
 }
 
@@ -139,16 +169,22 @@ export function openaiChatFails({
   root,
   status,
   message = 'Refused by the mock.',
+  templated = false,
 }: {
   root: string
   status: number
   message?: string
+  /** `message` uses WireMock's response templates, e.g. `{{request.headers.Authorization}}`. */
+  templated?: boolean
 }): Mapping {
   return {
     request: { method: 'POST', urlPath: `${pathOf(root)}/chat/completions` },
     response: {
       status,
+      // The SDKs retry a 5xx unless told not to: one refusal, one request.
+      headers: { 'Content-Type': 'application/json', 'x-should-retry': 'false' },
       jsonBody: { error: { message, type: 'invalid_request_error' } },
+      ...(templated ? { transformers: ['response-template'] } : {}),
     },
   }
 }

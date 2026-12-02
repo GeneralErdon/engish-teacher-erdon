@@ -175,6 +175,7 @@ def start_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Start
         "VT_SECRET_KEY": generate(),
         "VT_SECRET_KEY_FILE": str(tmp_path / "secret.key"),
         "VT_KEYRING": "false",
+        "VT_NOTES_DIR": str(tmp_path / "notes"),  # never the real /data/notes
     }
     with ExitStack() as running:
 

@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import { fakeApi, type FakeApi } from './fake-api'
 import { renderApp } from './render-app'
 
-type TaskLabel = 'Conversation' | 'Corrections'
+type TaskLabel = 'Conversation' | 'Corrections' | 'Notes' | 'Material'
 
 /** A test key, built at runtime: secret scanners flag key-like literals. Its hint is `…3456`. */
 export const TEST_KEY = 'fake'.repeat(3) + '3456'
@@ -40,6 +40,13 @@ export const optionsOf = (select: HTMLElement) =>
   within(select)
     .getAllByRole('option')
     .map((option) => option.textContent)
+
+/**
+ * A provider form by its name ("Add a provider" or "Edit <name>"), or the one open. Settings has
+ * another Save button (the Learning folder's), so the form's own are looked up inside it.
+ */
+export const providerForm = (name: string | RegExp = /^(Add a provider|Edit .+)$/) =>
+  within(screen.getByRole('form', { name }))
 
 /** A field of the provider form (or any field), by its label. */
 export const field = (name: RegExp | string) => screen.getByLabelText(name)

@@ -44,9 +44,16 @@ export function useSetLlmSettings() {
   }
 }
 
+const TASK_LABELS: Record<LlmTask, string> = {
+  conversation: 'Conversation',
+  corrections: 'Corrections',
+  notes: 'Notes',
+  material: 'Material',
+}
+
 /** A task's name as the screen shows it. */
 export function taskLabel(task: LlmTask) {
-  return task === 'conversation' ? 'Conversation' : 'Corrections'
+  return TASK_LABELS[task]
 }
 
 /** The provider and model the conversation runs on (the Home card, the Practice header). */

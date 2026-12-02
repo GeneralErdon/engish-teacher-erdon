@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You plan study material" }]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "kind": "exercises",
+      "title": "Phrasal verbs",
+      "key": "phrasal-verbs",
+      "category": null,
+      "outline": []
+    }
+  }
+}

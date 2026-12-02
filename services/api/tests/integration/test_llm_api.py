@@ -29,6 +29,7 @@ from vt_api.domain.llm import PROVIDERS, environment_config
 from vt_api.main import create_app
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService
+from vt_api.services.notebook import NotebookService
 from vt_api.services.speech import SpeechService
 from vt_contracts.llm import (
     ENVIRONMENT_PROVIDER_ID,
@@ -81,8 +82,12 @@ ENVIRONMENT_VIEW = LlmSettingsView(
             same_as_conversation=False,
         ),
         TaskView(task="corrections", provider_id=None, model=None, same_as_conversation=True),
+        TaskView(task="notes", provider_id=None, model=None, same_as_conversation=True),
+        TaskView(task="material", provider_id=None, model=None, same_as_conversation=True),
     ],
 )
+FOLLOWING_NOTES_AND_MATERIAL = ENVIRONMENT_VIEW.tasks[2:]
+"""Notes and Material, as long as nobody gives them their own provider."""
 
 
 # ---------------------------------------------------------------- fake providers
@@ -276,6 +281,7 @@ def container(
         ),
         learner=learner_service,
         speech=create_autospec(SpeechService, instance=True),
+        notebook=create_autospec(NotebookService, instance=True),
     )
 
 
@@ -381,6 +387,7 @@ async def test_register_two_providers_and_assign_tasks(
         TaskView(
             task="corrections", provider_id="p2", model="gpt-oss:120b", same_as_conversation=False
         ),
+        *FOLLOWING_NOTES_AND_MATERIAL,
     ]
     assert await _settings(client) == assigned
 
@@ -508,6 +515,34 @@ async def test_delete_in_use_is_409_with_tasks(client: httpx2.AsyncClient) -> No
     deleted = _view(await client.delete("/v1/llm/providers/p1"))
 
     assert [p.id for p in deleted.providers] == [ENVIRONMENT_PROVIDER_ID]
+
+
+async def test_notes_and_material_get_their_own_provider_and_follow_again(
+    client: httpx2.AsyncClient,
+) -> None:
+    await _register(client, "Spare", **OLLAMA_CLOUD, api_key=FAKE_KEY)
+    await _assign(client, "notes", "p1", "gpt-oss:120b")
+    assigned = await _assign(client, "material", "p1", "gpt-oss:120b")
+
+    assert assigned.tasks[2:] == [
+        TaskView(task="notes", provider_id="p1", model="gpt-oss:120b", same_as_conversation=False),
+        TaskView(
+            task="material", provider_id="p1", model="gpt-oss:120b", same_as_conversation=False
+        ),
+    ]
+    # Read back from the database: the new tasks' rows need no migration.
+    assert await _settings(client) == assigned
+    refused = await client.delete("/v1/llm/providers/p1")
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "detail": "Spare is used by Notes and Material: choose another provider for them first.",
+        "tasks": ["notes", "material"],
+    }
+
+    for task in ("notes", "material"):
+        response = await client.put(f"/v1/llm/tasks/{task}", json={"same_as_conversation": True})
+        assert response.status_code == 200
+    assert (await _settings(client)).tasks[2:] == FOLLOWING_NOTES_AND_MATERIAL
 
 
 async def test_environment_provider_edits_are_422(client: httpx2.AsyncClient) -> None:
@@ -777,7 +812,8 @@ async def test_a_422_never_echoes_the_request(
 
 async def test_an_unknown_task_is_422(client: httpx2.AsyncClient) -> None:
     response = await client.put(
-        "/v1/llm/tasks/notes", json={"provider_id": ENVIRONMENT_PROVIDER_ID, "model": ENV_MODEL}
+        "/v1/llm/tasks/not-a-task",
+        json={"provider_id": ENVIRONMENT_PROVIDER_ID, "model": ENV_MODEL},
     )
 
     assert response.status_code == 422
@@ -856,7 +892,12 @@ async def test_the_published_422_schema_describes_every_422_body(
             "/v1/llm/tasks/{task}",
             {"same_as_conversation": True},
         ),
-        ("PUT", "/v1/llm/tasks/notes", "/v1/llm/tasks/{task}", {"same_as_conversation": True}),
+        (
+            "PUT",
+            "/v1/llm/tasks/not-a-task",
+            "/v1/llm/tasks/{task}",
+            {"same_as_conversation": True},
+        ),
         ("POST", "/v1/llm/models", "/v1/llm/models", {"kind": "openai-ish"}),
         ("POST", "/v1/llm/test", "/v1/llm/test", {"provider_id": "p1"}),
     ]
@@ -1211,12 +1252,12 @@ IMITATED_REFUSALS = [
     ),
     pytest.param(
         "PUT",
-        "/v1/llm/tasks/notes",
+        "/v1/llm/tasks/not-a-task",
         {"same_as_conversation": True},
         [
             _issue(
                 ["path", "task"],
-                "Input should be 'conversation' or 'corrections'",
+                "Input should be 'conversation', 'corrections', 'notes' or 'material'",
                 "literal_error",
             )
         ],
@@ -1409,6 +1450,8 @@ class ProductionApi:
     secret_key: str = field(repr=False)
     """`VT_SECRET_KEY`."""
     key_file: Path
+    notes_dir: Path
+    """`VT_NOTES_DIR`: a conversation's note never lands in the real `/data/notes`."""
 
     def master(self) -> MasterKey:
         return load_master_key(environment=self.secret_key, key_file=self.key_file, keyring=None)
@@ -1420,6 +1463,7 @@ class ProductionApi:
             "VT_SECRET_KEY": self.secret_key,
             "VT_SECRET_KEY_FILE": str(self.key_file),
             "VT_KEYRING": "false",
+            "VT_NOTES_DIR": str(self.notes_dir),
         }
         for name, value in {**defaults, **variables}.items():
             monkeypatch.setenv(name, value)
@@ -1432,6 +1476,7 @@ def production(tmp_path: Path) -> ProductionApi:
         database_url=f"sqlite:///{tmp_path}/voice-tutor.db",
         secret_key=generate(),
         key_file=tmp_path / "secret.key",
+        notes_dir=tmp_path / "notes",
     )
 
 
@@ -1576,6 +1621,7 @@ def test_the_conversation_on_the_environment_follows_a_new_vt_llm_model(
             same_as_conversation=False,
         ),
         corrections,
+        *FOLLOWING_NOTES_AND_MATERIAL,
     ]
     assert after.source == "saved"
     assert after.tasks == [
@@ -1586,4 +1632,5 @@ def test_the_conversation_on_the_environment_follows_a_new_vt_llm_model(
             same_as_conversation=False,
         ),
         corrections,
+        *FOLLOWING_NOTES_AND_MATERIAL,
     ]

@@ -41,10 +41,10 @@ type WireProtocol = Literal["openai", "ollama", "anthropic"]
 
 type ApiKeyPolicy = Literal["required", "optional"]
 
-type LlmTask = Literal["conversation", "corrections"]
+type LlmTask = Literal["conversation", "corrections", "notes", "material"]
 """An AI task with its own provider and model."""
 
-LLM_TASKS: tuple[LlmTask, ...] = ("conversation", "corrections")
+LLM_TASKS: tuple[LlmTask, ...] = ("conversation", "corrections", "notes", "material")
 """Every task, in display order."""
 
 ENVIRONMENT_PROVIDER_ID: Final = "environment"

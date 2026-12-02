@@ -1,10 +1,13 @@
 """Dependency wiring: the only place where ports are bound to adapters."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
+from uuid import uuid4
 
 import anthropic
 import anyio
@@ -13,6 +16,7 @@ import openai
 from pydantic import HttpUrl
 
 from vt_api.adapters.chat_factory import SdkChatModelFactory
+from vt_api.adapters.local_folder import LocalFolderStore
 from vt_api.adapters.model_files import HfModelFiles
 from vt_api.adapters.openai_stt import OpenAISpeechToText
 from vt_api.adapters.openai_tts import OpenAITextToSpeech
@@ -21,6 +25,7 @@ from vt_api.adapters.speaches import SpeachesServer
 from vt_api.adapters.sql.database import Database, open_database
 from vt_api.adapters.sql.learner_profile import SqlLearnerProfileRepository
 from vt_api.adapters.sql.llm_config import SqlLlmConfigRepository
+from vt_api.adapters.sql.notebook_settings import SqlNotebookSettingsRepository
 from vt_api.adapters.sql.speech_settings import SqlSpeechSettingsRepository
 from vt_api.adapters.whispercpp import WhisperCppSpeechToText
 from vt_api.config import Settings
@@ -28,6 +33,9 @@ from vt_api.domain.llm import environment_config
 from vt_api.domain.speech import single_file_repos
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService
+from vt_api.services.notebook import NotebookService
+from vt_api.services.notebook_worker import NotebookWorker
+from vt_api.services.provider_gate import ProviderGate
 from vt_api.services.speech import SpeechService
 from vt_contracts.learner import LearnerProfile
 from vt_contracts.speech import SpeechSettings
@@ -44,6 +52,7 @@ class Container:
     llm: LlmService
     learner: LearnerService
     speech: SpeechService
+    notebook: NotebookService
 
 
 def _open_database(settings: Settings) -> Database:
@@ -127,18 +136,52 @@ async def build_container(settings: Settings) -> AsyncIterator[Container]:
             model=settings.llm_model,
             api_key=settings.llm_api_key,
         )
-        yield Container(
-            llm=LlmService(
-                repository=SqlLlmConfigRepository(database),
-                chat_models=chat_models,
-                environment=environment,
-            ),
-            learner=LearnerService(
-                repository=SqlLearnerProfileRepository(database),
-                environment=LearnerProfile(
-                    level=settings.learner_level, explanations=settings.learner_explanations
-                ),
-                native_language=settings.learner_l1,
-            ),
-            speech=speech,
+        llm = LlmService(
+            repository=SqlLlmConfigRepository(database),
+            chat_models=chat_models,
+            environment=environment,
         )
+        learner = LearnerService(
+            repository=SqlLearnerProfileRepository(database),
+            environment=LearnerProfile(
+                level=settings.learner_level, explanations=settings.learner_explanations
+            ),
+            native_language=settings.learner_l1,
+        )
+        notebook = _notebook(settings, database, llm, learner)
+        await notebook.start()
+        stack.push_async_callback(notebook.aclose)
+        yield Container(llm=llm, learner=learner, speech=speech, notebook=notebook)
+
+
+def _notebook(
+    settings: Settings, database: Database, llm: LlmService, learner: LearnerService
+) -> NotebookService:
+    """The learning folder: one gate and one `state.json` lock, shared by the service (which
+    saves conversations and queues requests) and the note-taking worker."""
+    gate = ProviderGate()
+    state_lock = asyncio.Lock()
+    repository = SqlNotebookSettingsRepository(database)
+
+    async def auto_material() -> bool:
+        saved = await repository.load()
+        return bool(saved and saved.auto_material)
+
+    worker = NotebookWorker(
+        llm=llm,
+        learner=learner,
+        folders=LocalFolderStore,
+        gate=gate,
+        auto_material=auto_material,
+        now=lambda: datetime.now().astimezone(),
+        new_id=lambda: uuid4().hex,
+        state_lock=state_lock,
+    )
+    return NotebookService(
+        repository=repository,
+        folders=LocalFolderStore,
+        default_folder=settings.notes_dir.expanduser().absolute(),
+        worker=worker,
+        gate=gate,
+        state_lock=state_lock,
+    )

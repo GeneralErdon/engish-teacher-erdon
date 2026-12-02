@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { fakeApi, pending, silent } from '@/test/fake-api'
+import { precedes } from '@/test/language-model'
 import { renderApp } from '@/test/render-app'
 
 import { languageName } from './use-learner'
@@ -26,6 +27,18 @@ describe('Learning settings', () => {
       { level: 'C1', explanations: 'native' },
       { level: 'C1', explanations: 'english' },
     ])
+  })
+
+  it('shows the learning folder after the level and the explanations', async () => {
+    renderApp('/settings')
+    const level = await screen.findByRole('radiogroup', { name: 'Level' })
+    const explanations = screen.getByRole('radiogroup', { name: 'Explanations' })
+    const folder = await screen.findByRole('heading', { name: 'Learning folder', level: 3 })
+
+    expect(precedes(level, explanations)).toBe(true)
+    expect(precedes(explanations, folder)).toBe(true)
+    // Inside the Learning section, before Appearance.
+    expect(document.getElementById('learning')).toContainElement(folder)
   })
 
   it('shows saving and failures', async () => {

@@ -1,0 +1,10 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "friendly English conversation partner" }]
+  },
+  "response": {
+    "status": 200,
+    "body": "Nice! What did you do there?"
+  }
+}

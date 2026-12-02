@@ -56,6 +56,7 @@ async def session_socket(websocket: WebSocket) -> None:
         llm=llm,
         learner=learner,
         speech=state.container.speech,
+        notebook=state.container.notebook,
     )
     try:
         # The client may go away while a reply is being sent: that ends the session too.

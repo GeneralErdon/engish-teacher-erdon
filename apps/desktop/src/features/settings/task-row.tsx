@@ -24,8 +24,8 @@ import {
 const SAME_AS_CONVERSATION = ''
 
 /**
- * One AI task: which registered provider it runs on, and which model. Corrections can follow the
- * conversation instead. Changes apply from the next conversation.
+ * One AI task: which registered provider it runs on, and which model. Every task but the
+ * conversation can follow the conversation instead. Changes apply from the next conversation.
  */
 export function TaskRow({
   task,

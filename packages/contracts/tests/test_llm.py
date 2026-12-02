@@ -42,9 +42,20 @@ def _update(name: str = "Home", api_key: str | None = None) -> ProviderUpdate:
 
 
 def test_llm_tasks_order() -> None:
-    assert LLM_TASKS == ("conversation", "corrections")
+    # Global Constraints: the display order, Notes and Material after the two of project 1.
+    assert LLM_TASKS == ("conversation", "corrections", "notes", "material")
     # One list of tasks, not two that can drift apart when project 2 adds more.
     assert get_args(LlmTask.__value__) == LLM_TASKS
+
+
+@pytest.mark.parametrize("task", ["notes", "material"])
+def test_the_new_tasks_travel_in_every_task_field(task: str) -> None:
+    view = TaskView.model_validate(
+        {"task": task, "provider_id": None, "model": None, "same_as_conversation": True}
+    )
+    in_use = ProviderInUse.model_validate({"detail": "x", "tasks": [task]})
+
+    assert (view.task, in_use.tasks) == (task, [task])
 
 
 def test_environment_provider_id() -> None:
@@ -122,7 +133,7 @@ def test_provider_in_use_names_the_tasks() -> None:
 
     assert body.model_dump() == {"detail": "Home is used by Corrections.", "tasks": ["corrections"]}
     with pytest.raises(ValidationError):
-        ProviderInUse.model_validate({"detail": "x", "tasks": ["notes"]})
+        ProviderInUse.model_validate({"detail": "x", "tasks": ["not-a-task"]})
 
 
 # ---------------------------------------------------------------- provider ids

@@ -63,6 +63,14 @@ class SessionModels:
     """Corrections run on another provider or model than the replies."""
 
 
+@dataclass(frozen=True, slots=True)
+class TaskModel:
+    """The chat model an AI task runs on now, and the provider and model it resolved to."""
+
+    model: ChatModel
+    task: ResolvedTask
+
+
 class LlmService:
     def __init__(
         self,
@@ -175,6 +183,11 @@ class LlmService:
         return ConnectionTestResult(
             ok=True, latency_ms=latency_ms, reply=reply.strip()[:MAX_REPLY_CHARS]
         )
+
+    async def task_model(self, task: LlmTask) -> TaskModel:
+        """The model `task` uses right now, following the conversation where it does."""
+        resolved = resolve_task(await self.config(), task)
+        return TaskModel(model=self._chat_models(resolved.config), task=resolved)
 
     async def session_models(self) -> SessionModels:
         """The models a conversation that starts now uses: changes apply from the next one."""
