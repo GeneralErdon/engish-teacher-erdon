@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You take notes for an English learner" }]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "title": "A day at the beach",
+      "summary": "The learner told a story about a day at the beach and practised the past simple.",
+      "topic": "Beach holidays",
+      "mistakes": [
+        {
+          "key": "past-simple-irregular",
+          "label": "Irregular past simple",
+          "examples": ["I have went → I went"]
+        }
+      ],
+      "vocabulary": [
+        {
+          "term": "sunburnt",
+          "meaning": "red and sore from too much sun",
+          "example": "I got sunburnt on the first day."
+        }
+      ],
+      "progress": {
+        "add_goals": ["Tell a story in the past"],
+        "close_goals": [],
+        "focus": "Irregular past forms when telling stories.",
+        "advice": ["Think of the verb's past form before you start the sentence."]
+      },
+      "verdicts": [],
+      "requests": ["a guide to the past simple"]
+    }
+  }
+}

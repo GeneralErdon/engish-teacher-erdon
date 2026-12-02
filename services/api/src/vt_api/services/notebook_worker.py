@@ -98,6 +98,16 @@ REQUEST_MAX_CHARS: Final = 500
 """As for a request from Settings (`MaterialRequest`)."""
 WRITES_GRACE_S: Final = 5.0
 """At shutdown, how long the writes of an answered pass may still take."""
+NOTES_MAX_TOKENS: Final = 4096
+MATERIAL_MAX_TOKENS: Final = 8192
+"""Output budgets, sent only where the protocol requires one (Anthropic's Messages API, whose
+adapter would otherwise cut every answer at 1024 tokens). OpenAI-protocol and Ollama servers
+keep their own limits: reasoning models refuse `max_tokens`, and a small local context must not
+have to fit a budget on top of the transcript."""
+_BUDGETS: Final[dict[LlmTask, int]] = {
+    "notes": NOTES_MAX_TOKENS,
+    "material": MATERIAL_MAX_TOKENS,
+}
 SETTINGS_RECHECK_S: Final = 1.0
 """While waiting for a conversation's provider, how often Settings is read again."""
 
@@ -245,8 +255,10 @@ class NotebookWorker:
 
     async def _stream(self, task: LlmTask, messages: Sequence[ChatMessage]) -> str:
         resolved = await self._free_model(task)
+        budget = _BUDGETS.get(task) if resolved.task.config.protocol == "anthropic" else None
         try:
-            return "".join([chunk async for chunk in resolved.model.stream(messages)])
+            chunks = resolved.model.stream(messages, max_tokens=budget)
+            return "".join([chunk async for chunk in chunks])
         except ProviderError as error:
             raise _UnusableError(_safe(error.message, resolved)) from None
 

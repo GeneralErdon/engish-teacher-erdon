@@ -68,7 +68,9 @@ from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService
 from vt_api.services.notebook_worker import (
     AUTO_ITEMS_PER_CONVERSATION,
+    MATERIAL_MAX_TOKENS,
     MAX_REQUEST_ATTEMPTS,
+    NOTES_MAX_TOKENS,
     RUN_ATTEMPTS,
     TRANSCRIPT_BUDGET,
     NotebookWorker,
@@ -268,7 +270,8 @@ def _kind(messages: Sequence[ChatMessage]) -> Kind:
 class ScriptedModel:
     """One model name. Answers each kind of prompt from its script, in order, then with
     `always[kind]`; an answer that is a `ProviderError` is raised. Unscripted calls fail like a
-    provider would. Every call is recorded, and logged in `events` as `("call", name)`.
+    provider would. Every call is recorded (with the output budget it asked for, in `budgets`),
+    and logged in `events` as `("call", name)`.
     `during[kind]` is awaited once, in the next call of that kind, before it answers: what the
     learner (or the api) does while the model writes."""
 
@@ -277,6 +280,8 @@ class ScriptedModel:
     scripts: dict[Kind, list[Answer]] = field(default_factory=dict)
     always: dict[Kind, Answer] = field(default_factory=dict)
     calls: list[tuple[Kind, list[ChatMessage]]] = field(default_factory=list)
+    budgets: list[tuple[Kind, int | None]] = field(default_factory=list)
+    """`max_tokens` of every call, in order."""
     called: asyncio.Event = field(default_factory=asyncio.Event)
     during: dict[Kind, Callable[[], Awaitable[object]]] = field(default_factory=dict)
 
@@ -292,6 +297,7 @@ class ScriptedModel:
     ) -> AsyncIterator[str]:
         kind = _kind(messages)
         self.calls.append((kind, list(messages)))
+        self.budgets.append((kind, max_tokens))
         self.events.append(("call", self.name))
         self.called.set()
         await asyncio.sleep(0)  # a provider answers later: the rest of the api runs meanwhile
@@ -652,6 +658,8 @@ def test_constants() -> None:
     assert MAX_REQUEST_ATTEMPTS == 5
     assert AUTO_ITEMS_PER_CONVERSATION == 2
     assert TRANSCRIPT_BUDGET == 24_000
+    assert NOTES_MAX_TOKENS == 4096
+    assert MATERIAL_MAX_TOKENS == 8192
 
 
 # ---------------------------------------------------------------- the Notes pass
@@ -730,6 +738,106 @@ async def test_notes_pass_retries_bad_json_once(make_lab: MakeLab) -> None:
     assert meta["notes_error"] == NO_JSON
     assert len(failing.notes.seen("notes")) == 2  # one answer and its one retry, no more
     assert failing.worker.last_error is not None
+
+
+COMPATIBLE = "compatible"
+OPENAI_COMPATIBLE = "openai-compatible"
+BUDGET_PROVIDERS = (
+    CLOUD_PROVIDER,  # `anthropic`
+    LOCAL_PROVIDER,  # `ollama`
+    RegisteredProvider(
+        id=COMPATIBLE,
+        name="A Messages API proxy",
+        kind="anthropic_compatible",
+        base_url="https://proxy.example/anthropic",
+        api_key=SecretStr(CLOUD_KEY),
+    ),
+    RegisteredProvider(
+        id=OPENAI_COMPATIBLE,
+        name="llama.cpp at home",
+        kind="openai_compatible",
+        base_url="http://localhost:8081/v1",
+        api_key=SecretStr(""),
+    ),
+)
+"""One registered provider per protocol, plus `anthropic_compatible`."""
+
+
+@pytest.mark.parametrize(
+    ("notes_on", "material_on", "notes_budget", "material_budget"),
+    [
+        pytest.param(
+            CLOUD, COMPATIBLE, NOTES_MAX_TOKENS, MATERIAL_MAX_TOKENS, id="both-on-messages-api"
+        ),
+        pytest.param(OPENAI_COMPATIBLE, ENV, None, None, id="openai-and-ollama-protocols"),
+        pytest.param(LOCAL, CLOUD, None, MATERIAL_MAX_TOKENS, id="only-material-on-anthropic"),
+        pytest.param(
+            COMPATIBLE,
+            OPENAI_COMPATIBLE,
+            NOTES_MAX_TOKENS,
+            None,
+            id="only-notes-on-anthropic-compatible",
+        ),
+    ],
+)
+async def test_every_model_call_asks_for_its_tasks_output_budget(
+    make_lab: MakeLab,
+    notes_on: str,
+    material_on: str,
+    notes_budget: int | None,
+    material_budget: int | None,
+) -> None:
+    """On a provider that speaks the Messages API (`anthropic`, `anthropic_compatible`), every
+    Notes call asks for `NOTES_MAX_TOKENS` and every material call (plan, exercises, guide;
+    requested or automatic) for `MATERIAL_MAX_TOKENS`, retries included: the protocol needs a
+    limit, and the adapter's default of 1024 tokens cuts a long note's JSON (and its retry the
+    same way) and ends a guide mid-sentence. On the OpenAI and Ollama protocols every call
+    leaves the limit to the provider (`None`): OpenAI's reasoning models refuse `max_tokens`,
+    some models allow fewer output tokens, and a local server may count the budget against a
+    small context. Each task follows its own provider."""
+    lab = make_lab(auto=True)
+    lab.saved.saved = SavedLlmSettings(
+        providers=BUDGET_PROVIDERS,
+        tasks={
+            "notes": TaskAssignment(notes_on, NOTES_MODEL),
+            "material": TaskAssignment(material_on, MATERIAL_MODEL),
+        },
+    )
+    _put_recurring_k(lab)  # one automatic set, for `k`
+    lab.put(NOTE, _pending_note())
+    guide_request = "a guide with phrases for job interviews"
+    lab.notes.answer(
+        "notes",
+        "oops",  # retried
+        _notes(
+            requests=[PHRASAL_REQUEST, guide_request],
+            progress={"add_goals": [INTERVIEW]},  # one automatic guide
+        ),
+    )
+    lab.material.answer(
+        "plan",
+        "oops",  # retried
+        PLAN_PHRASAL,
+        _plan_guide("Phrases for job interviews"),
+        _plan_guide(INTERVIEW),
+    )
+    lab.material.answer("exercises", "oops", EXERCISE_SET, EXERCISE_SET)  # the first retried
+    lab.material.answer(
+        "guide", _guide_markdown("Phrases for job interviews"), _guide_markdown(INTERVIEW)
+    )
+
+    await lab.pass_for(NOTE)
+
+    # Not vacuous: every call of every kind was made, the retries too, and all of it written.
+    assert lab.state().requests == []
+    assert len(lab.state().created) == 4  # two requested, two automatic
+    assert lab.notes.budgets == [("notes", notes_budget)] * 2
+    assert sorted(lab.material.budgets, key=str) == sorted(
+        [("plan", material_budget)] * 4
+        + [("exercises", material_budget)] * 3
+        + [("guide", material_budget)] * 2,
+        key=str,
+    )
 
 
 async def test_failed_notes_stop_after_three_attempts_per_run(make_lab: MakeLab) -> None:

@@ -380,6 +380,23 @@ def test_progress_new_file_body() -> None:
     assert rewritten.endswith(LEARNER_BODY)
 
 
+def test_progress_updated_is_written_to_the_second() -> None:
+    """`updated` is written without a fraction of a second, as in the spec's example, whatever
+    the clock gives: in a new file and in one rewritten."""
+    now = NOW.replace(microsecond=23_178)
+    learners = _file("type: progress\ngoals: []\n", LEARNER_BODY)
+
+    for text in (None, learners):
+        written, _ = apply_progress(
+            text, ProgressOps(focus="Articles."), wrote=NOBODY, today=TODAY, now=now
+        )
+
+        [line] = [line for line in written.splitlines() if line.startswith("updated:")]
+        assert "2026-12-01T15:53:10-03:00" in line
+        assert "." not in line
+        assert read_progress(written).updated == NOW
+
+
 def test_progress_new_file_takes_the_agents_operations() -> None:
     ops = ProgressOps(
         add_goals=["Hold a 15-minute job interview in English"],

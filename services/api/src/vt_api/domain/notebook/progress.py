@@ -172,7 +172,7 @@ def apply_progress(
         updates["focus"] = focus
     if advice != data.advice:
         updates["advice"] = advice
-    updates["updated"] = now.isoformat()
+    updates["updated"] = now.replace(microsecond=0).isoformat()
     if text is None:
         new_file: dict[str, object] = {
             "type": "progress",

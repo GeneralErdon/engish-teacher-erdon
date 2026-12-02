@@ -1,0 +1,10 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You write a short guide" }]
+  },
+  "response": {
+    "status": 200,
+    "body": "# The past simple\n\n## Regular verbs\n\nAdd -ed: walk, walked.\n\n## Irregular verbs\n\nLearn them by heart: go, went.\n"
+  }
+}
