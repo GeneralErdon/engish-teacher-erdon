@@ -31,9 +31,11 @@ import {
   openaiChat,
   openaiChatFails,
   openaiModels,
+  PROMPT_PHRASE,
   resetWireMock,
   stub,
   wiremockUrl,
+  type LoggedRequest,
 } from './wiremock.js'
 
 /**
@@ -245,11 +247,9 @@ test('two providers serve two tasks', async ({ page }) => {
   await expect(conversation(page).getByText('Looks good')).toBeVisible()
 
   // Each model on its own server: the reply from Hosted, the correction from Home llama.
-  const chats = (await journal())
-    .filter((request) => request.method === 'POST')
-    .map(
-      (request) => `${new URL(request.url, wiremock).pathname} ${String(jsonBody(request).model)}`,
-    )
+  const chats = (await turnChats()).map(
+    (request) => `${new URL(request.url, wiremock).pathname} ${String(jsonBody(request).model)}`,
+  )
   expect(chats.sort()).toEqual(['/home/v1/chat/completions m-corr', '/hosted/v1/messages m-conv'])
 })
 
@@ -297,7 +297,7 @@ test('the common case: register a provider, pick its model, save', async ({ page
   await say(page, MESSAGE)
   await expect(conversation(page)).toContainText(REPLY)
   await expect(conversation(page).getByText('Looks good')).toBeVisible()
-  const chats = (await journal()).filter((logged) => logged.method === 'POST')
+  const chats = await turnChats()
   expect(
     chats.map(
       (logged) => `${new URL(logged.url, local).pathname} ${String(jsonBody(logged).model)}`,
@@ -518,6 +518,19 @@ async function say(page: Page, text: string) {
 }
 
 const conversation = (page: Page) => page.getByRole('list', { name: 'Conversation' })
+
+/**
+ * The chats of this flow's turns, oldest first: replies and corrections, told apart by their
+ * prompts. Not the note-taker's: a flow's conversation ends only as its page closes, after its
+ * `afterEach` has forgotten its providers, so the Notes pass for it runs on the environment's
+ * provider and may reach the mock while the next flow runs.
+ */
+async function turnChats(): Promise<LoggedRequest[]> {
+  const turns = [PROMPT_PHRASE.conversation, PROMPT_PHRASE.corrections]
+  return (await journal()).filter(
+    (logged) => logged.method === 'POST' && turns.some((phrase) => logged.body.includes(phrase)),
+  )
+}
 
 /** The app routes in the URL's hash (`/#/settings`): the api serves only the UI's files. */
 async function navigate(page: Page, base: string, route: 'settings' | 'practice') {
