@@ -282,6 +282,38 @@ def _sse_reply(text: str) -> str:
     return f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"
 
 
+@dataclass
+class WhisperState:
+    """What the fake whisper-server was asked."""
+
+    loads: list[bytes] = field(default_factory=list)
+    """The body of each `POST /v1/load` (multipart: the model's path in field `model`)."""
+    transcriptions: int = 0
+
+
+def _whisper_app(state: WhisperState) -> FastAPI:
+    """`whisper-server --request-path /v1 --inference-path /audio/transcriptions`, as far as the
+    recognition adapter uses it (no key: whisper-server has none)."""
+    app = FastAPI()
+
+    @app.get("/v1/health")
+    async def health() -> Response:
+        return JSONResponse({"status": "ok"})
+
+    @app.post("/v1/load")  # under `--request-path`, as every route
+    async def load(request: Request) -> Response:
+        state.loads.append(await request.body())
+        return JSONResponse({"status": "ok"})
+
+    @app.post("/v1/audio/transcriptions")
+    async def transcriptions(request: Request) -> Response:
+        await request.body()
+        state.transcriptions += 1
+        return JSONResponse({"text": " Hello there."})
+
+    return app
+
+
 def _router_app(state: RouterState, key: str) -> FastAPI:
     """`llama-server` in router mode, as far as the api uses it."""
     app = FastAPI()
@@ -370,6 +402,8 @@ class Started:
     argv: list[str]
     env: dict[str, str] | None
     log_file: Path
+    cwd: Path | None = None
+    """Its working folder; `None`: the api's."""
 
 
 class FakeProcess:
@@ -429,15 +463,22 @@ class FakeLauncher:
         self.error: OSError | None = None
         """Raised by every launch: the binary cannot start."""
         self.router: RouterState | None = None
+        self.whisper: WhisperState | None = None
+        """When set, `whisper-server` serves it on its argv's port."""
         self._pids = itertools.count(4_100)
 
     async def start(
-        self, argv: Sequence[str], *, log_file: Path, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        *,
+        log_file: Path,
+        env: Mapping[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> FakeProcess:
         await asyncio.sleep(0)  # a real start awaits the OS
         engine = "router" if Path(argv[0]).name.startswith("llama-server") else "recognition"
         self.started.append(
-            Started(engine, list(argv), None if env is None else dict(env), log_file)
+            Started(engine, list(argv), None if env is None else dict(env), log_file, cwd)
         )
         self.events.append(f"launch {engine}")
         if self.error is not None:
@@ -447,6 +488,8 @@ class FakeLauncher:
         if engine == "router" and self.router is not None:
             key = (env or {}).get("LLAMA_API_KEY", "")
             server, serving = await _serve(_router_app(self.router, key), _port(argv))
+        if engine == "recognition" and self.whisper is not None:
+            server, serving = await _serve(_whisper_app(self.whisper), _port(argv))
         process = FakeProcess(next(self._pids), server, serving)
         self.processes.append(process)
         return process
@@ -971,8 +1014,10 @@ async def test_local_wiring_serves_what_the_models_folder_holds(tmp_path: Path) 
     assert preset == router_preset([_kokoro(models_dir), _chat(models_dir, MEDIUM_CHAT)])
     [whisper] = [started for started in launcher.started if started.engine == "recognition"]
     binary = executable(tmp_path / "engines", "whisper", windows=WINDOWS)
+    # Task 9 ruling: whisper-server runs in the models folder, on a path relative to it.
+    assert whisper.cwd == models_dir
     assert whisper.argv == whisper_argv(
-        binary, port=recognition_port, model=_file(models_dir, SMALL_Q8)
+        binary, port=recognition_port, model=_file(models_dir, SMALL_Q8).relative_to(models_dir)
     )
 
 
@@ -1006,9 +1051,11 @@ async def test_a_download_from_settings_reaches_the_engines(
         if engine == "router":
             restarted = [started.engine for started in launcher.started].count("router") > 1
             return restarted and f"[{KOKORO_ALIAS}]" in preset.read_text(encoding="utf-8")
-        whisper = str(_file(models_dir, SMALL_Q8))
+        whisper = str(_file(models_dir, SMALL_Q8).relative_to(models_dir))
         return any(
-            started.engine == "recognition" and whisper in started.argv
+            started.engine == "recognition"
+            and whisper in started.argv
+            and started.cwd == models_dir
             for started in launcher.started
         )
 
@@ -1269,3 +1316,40 @@ async def test_the_router_key_goes_to_the_router_only(tmp_path: Path) -> None:
     assert b"/v1/chat/completions" in lm_studio.received
     assert key.encode() not in lm_studio.received
     assert (router.loads, router.chats) == ([], [])
+
+
+# ---------------------------------------------------------------- Task 9 ruling: ASCII for whisper
+
+
+async def test_recognition_gets_ascii_paths_from_the_models_folder(tmp_path: Path) -> None:
+    """The official whisper-server.exe reads its arguments in the ANSI code page: a model path
+    under "José Pérez" reached it as "Jos? P?rez", and it exited (0xC0000409, Windows CI). So it
+    runs in the models folder and is only ever given paths relative to it, which are Hugging Face
+    cache names (ASCII): on start (`-m`) and on `/load`, which a conversation's start asks for.
+    Its transcriptions then work as before."""
+    models_dir = _models_dir(tmp_path)
+    for model_id in (KOKORO, SMALL_Q8):
+        _lay_out(models_dir, model_id)
+    launcher = FakeLauncher()
+    launcher.router = RouterState()
+    whisper = launcher.whisper = WhisperState()
+    relative = _file(models_dir, SMALL_Q8).relative_to(models_dir)
+
+    async with (
+        asyncio.timeout(REAL_TIMEOUT_S),
+        build_container(_settings(tmp_path), launcher=launcher, probe=FakeProbe()) as container,
+    ):
+        engines = container.engines
+        assert engines is not None
+        await engines.ensure("recognition")
+        session = await container.speech.for_session()
+        text = await container.speech.transcribe(b"RIFF....WAVE", 1.0, session.recognition)
+
+    [started] = [launch for launch in launcher.started if launch.engine == "recognition"]
+    assert started.cwd == models_dir
+    assert str(relative) in started.argv
+    assert [argument for argument in started.argv[1:] if not argument.isascii()] == []
+    [load] = whisper.loads
+    assert f"./{relative.as_posix()}".encode() in load
+    assert "José".encode() not in load  # nor the absolute path
+    assert (text, whisper.transcriptions) == ("Hello there.", 1)

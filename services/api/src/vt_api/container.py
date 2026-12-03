@@ -281,6 +281,7 @@ async def _local(
         launcher=launcher,
         probe=probe or HttpHealthProbe(engine_http),
         port=free_port,
+        recognition_root=models_dir,  # whisper-server gets ASCII paths relative to it
     )
     # Pushed before the speech and notebook services, so it stops after them.
     stack.push_async_callback(supervisor.aclose)
@@ -301,9 +302,8 @@ async def _local(
         model_aliases={LOCAL_VOICE.model_id: KOKORO_ALIAS},
     )
     recognition = EnsuredGpuSpeechToText(
-        WhisperCppSpeechToText(
-            engine_http, f"{supervisor.base_url('recognition')}/v1", str(models_dir)
-        ),
+        # Relative to whisper-server's working folder, the models folder (see recognition_root).
+        WhisperCppSpeechToText(engine_http, f"{supervisor.base_url('recognition')}/v1", "."),
         supervisor,
     )
     speech = SpeechService(

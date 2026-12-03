@@ -85,6 +85,7 @@ class _Launch:
     binary: Path
     argv: tuple[str, ...]
     env: dict[str, str] | None
+    cwd: Path | None = None
 
 
 class _StartFailedError(Exception):
@@ -147,7 +148,12 @@ class EngineSupervisor:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         windows: bool = sys.platform == "win32",
+        recognition_root: Path | None = None,
     ) -> None:
+        """`recognition_root`: the models folder. whisper-server runs there and is given its
+        model's path relative to it, which is ASCII: on Windows it reads its arguments in the
+        system's code page, so a user folder like `José Pérez` would not reach it."""
+        self._recognition_root = recognition_root
         self._engines_dir = engines_dir
         self._run_dir = run_dir
         self._models = models
@@ -317,8 +323,12 @@ class EngineSupervisor:
         launch = None
         if models.recognition is not None:
             binary = executable(self._engines_dir, "whisper", windows=self._windows)
-            argv = whisper_argv(binary, port=recognition.port, model=models.recognition)
-            launch = _Launch(binary, tuple(argv), None)
+            model, cwd = models.recognition, None
+            root = self._recognition_root
+            if root is not None and model.is_relative_to(root):
+                model, cwd = model.relative_to(root), root
+            argv = whisper_argv(binary, port=recognition.port, model=model)
+            launch = _Launch(binary, tuple(argv), None, cwd)
         changed = launch != recognition.launch
         recognition.launch = launch
         return changed
@@ -368,7 +378,7 @@ class EngineSupervisor:
         try:
             try:
                 process = await self._launcher.start(
-                    launch.argv, log_file=e.log_file, env=launch.env
+                    launch.argv, log_file=e.log_file, env=launch.env, cwd=launch.cwd
                 )
             except OSError as error:
                 raise _StartFailedError(

@@ -17,6 +17,7 @@ guard against a hang.
 
 import asyncio
 import contextlib
+import functools
 import itertools
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -113,6 +114,8 @@ class Attempt:
     at: float
     preset: str | None
     """For the router: the preset file's text when it was launched."""
+    cwd: Path | None = None
+    """The working folder it was started in; `None`: the api's."""
 
 
 class FakeProcess:
@@ -164,10 +167,10 @@ def _engine_of(argv: Sequence[str]) -> EngineName:
     return "recognition"
 
 
-def _preset_of(argv: Sequence[str]) -> str | None:
+def _preset_of(argv: Sequence[str], cwd: Path | None = None) -> str | None:
     if "--models-preset" not in argv:
         return None
-    path = Path(argv[list(argv).index("--models-preset") + 1])
+    path = (cwd or Path.cwd()) / argv[list(argv).index("--models-preset") + 1]
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
@@ -186,7 +189,12 @@ class FakeLauncher:
         self._pids = itertools.count(4_100)
 
     async def start(
-        self, argv: Sequence[str], *, log_file: Path, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        *,
+        log_file: Path,
+        env: Mapping[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> FakeProcess:
         await asyncio.sleep(0)  # a real start awaits the OS
         engine = _engine_of(argv)
@@ -197,7 +205,8 @@ class FakeLauncher:
                 env=None if env is None else dict(env),
                 log_file=log_file,
                 at=self.clock(),
-                preset=_preset_of(argv) if engine == "router" else None,
+                preset=_preset_of(argv, cwd) if engine == "router" else None,
+                cwd=cwd,
             )
         )
         if self.gate is not None:
@@ -442,7 +451,7 @@ class Harness:
         assert [task for task in asyncio.all_tasks() if task is not current] == []
 
 
-def _build(root: Path, *, windows: bool = False) -> Harness:
+def _build(root: Path, *, windows: bool = False, recognition_root: Path | None = None) -> Harness:
     clock = FakeClock()
     launcher = FakeLauncher(clock)
     probe = FakeProbe(launcher)
@@ -452,7 +461,8 @@ def _build(root: Path, *, windows: bool = False) -> Harness:
     models = FakeModels(EVERYTHING)
     for folder in ("engines", "run", "logs"):
         (root / folder).mkdir()
-    supervisor = EngineSupervisor(
+    make = functools.partial(
+        EngineSupervisor,
         engines_dir=root / "engines",
         run_dir=root / "run",
         log_dir=root / "logs",
@@ -465,6 +475,7 @@ def _build(root: Path, *, windows: bool = False) -> Harness:
         sleep=sleep,
         windows=windows,
     )
+    supervisor = make() if recognition_root is None else make(recognition_root=recognition_root)
     probe.supervisor = supervisor
     return Harness(root, windows, clock, launcher, probe, sleep, ports, keys, models, supervisor)
 
@@ -560,6 +571,115 @@ async def test_windows_runs_the_exe_files(tmp_path: Path) -> None:
         ]
     finally:
         await h.close()
+
+
+# ---------------------------------------------------------------- recognition's working folder
+#
+# Task 9 ruling: the official whisper-server.exe reads its arguments in the ANSI code page, so
+# "José Pérez" in a model path reaches it as "Jos? P?rez" and it exits (0xC0000409). It runs in
+# the models folder instead, and only ever gets paths relative to it (Hugging Face cache names:
+# ASCII), on start (`-m`) and on `/load`.
+
+SNAPSHOT = Path("models--ggerganov--whisper.cpp") / "snapshots" / "5359861c739e955e79d9a303bcbc"
+"""Where a whisper.cpp file sits in the models folder: ASCII, whoever the learner is."""
+SMALL_IN_THE_FOLDER = MODELS / SNAPSHOT / "ggml-small.en-q8_0.bin"
+BASE_IN_THE_FOLDER = MODELS / SNAPSHOT / "ggml-base.en-q8_0.bin"
+
+
+def _ascii_arguments(attempt: Attempt) -> bool:
+    """Every argument but the binary's own path, which the engine opens by the wide API."""
+    return all(argument.isascii() for argument in attempt.argv[1:])
+
+
+@pytest.fixture
+async def rooted(tmp_path: Path) -> AsyncIterator[Harness]:
+    """A supervisor whose recognition runs in the models folder."""
+    harness = _build(tmp_path, recognition_root=MODELS)
+    harness.models.current = EngineModels(router=(KOKORO, CHAT), recognition=SMALL_IN_THE_FOLDER)
+    yield harness
+    await harness.close()
+
+
+async def test_recognition_runs_in_the_models_folder_on_a_relative_path(rooted: Harness) -> None:
+    h = rooted
+    await h.start()
+    await h.running("router", "recognition")
+
+    [recognition] = h.attempts("recognition")
+    assert recognition.cwd == MODELS
+    assert recognition.argv == whisper_argv(
+        h.binary("recognition"),
+        port=h.port("recognition"),
+        model=SMALL_IN_THE_FOLDER.relative_to(MODELS),  # OS-native separators
+    )
+    assert _ascii_arguments(recognition)
+    # The router reads every path itself (it handles UTF-8): as before.
+    [router] = h.attempts("router")
+    assert router.cwd is None
+    assert router.argv == llama_argv(
+        h.binary("router"), port=h.port("router"), preset=h.run_dir / "models.ini"
+    )
+
+
+async def test_recognition_keeps_its_working_folder_across_restarts(rooted: Harness) -> None:
+    """After a crash, after `models_changed` (another model), and after a given-up engine's
+    `ensure`: the same working folder, a relative path each time."""
+    h = rooted
+    await h.start()
+    await h.running("router", "recognition")
+
+    h.launcher.latest("recognition").exit(1)  # a crash
+    await h.relaunched("recognition", 2)
+    h.models.current = EngineModels(router=(KOKORO, CHAT), recognition=BASE_IN_THE_FOLDER)
+    await within(h.supervisor.models_changed())
+    await h.relaunched("recognition", 3)
+    for launches in range(4, GIVE_UP_FAILURES + 4):
+        h.launcher.latest("recognition").exit(1)
+        if launches < GIVE_UP_FAILURES + 3:
+            await h.relaunched("recognition", launches)
+    await eventually(lambda: h.state("recognition") == "failed", "recognition given up")
+    await within(h.supervisor.ensure("recognition"))
+
+    attempts = h.attempts("recognition")
+    assert {attempt.cwd for attempt in attempts} == {MODELS}
+    assert all(_ascii_arguments(attempt) for attempt in attempts)
+    model = attempts[0].argv.index("-m") + 1
+    assert [attempt.argv[model] for attempt in attempts] == [
+        str(SNAPSHOT / "ggml-small.en-q8_0.bin"),
+        str(SNAPSHOT / "ggml-small.en-q8_0.bin"),
+        *[str(SNAPSHOT / "ggml-base.en-q8_0.bin")] * (len(attempts) - 2),
+    ]
+
+
+async def test_a_recognition_model_outside_the_folder_keeps_its_absolute_path(
+    rooted: Harness,
+) -> None:
+    """A file the models folder does not hold (a configured one, elsewhere): it cannot be named
+    relative to the folder, so it is named as before, and whisper runs where the api runs."""
+    h = rooted
+    elsewhere = Path("/opt/whisper models/ggml-small.en-q8_0.bin")
+    h.models.current = EngineModels(router=(KOKORO,), recognition=elsewhere)
+
+    await h.start()
+    await h.running("router", "recognition")
+
+    [recognition] = h.attempts("recognition")
+    assert recognition.cwd is None
+    assert recognition.argv == whisper_argv(
+        h.binary("recognition"), port=h.port("recognition"), model=elsewhere
+    )
+
+
+async def test_without_a_recognition_root_recognition_runs_as_before(h: Harness) -> None:
+    """Docker never runs engines; a supervisor built without the root keeps absolute paths."""
+    await h.start()
+    await h.running("router", "recognition")
+
+    [recognition] = h.attempts("recognition")
+    assert recognition.cwd is None
+    assert recognition.argv == whisper_argv(
+        h.binary("recognition"), port=h.port("recognition"), model=SMALL_EN
+    )
 
 
 async def test_ports_and_key_are_fixed_for_the_api_life(h: Harness) -> None:

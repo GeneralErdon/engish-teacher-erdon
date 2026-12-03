@@ -124,10 +124,12 @@ def _wait_for_a_new_whisper(api: LocalApi, before: int, *, after: str) -> None:
         time.sleep(POLL_S)
 
 
-def _whisper_model(api: LocalApi) -> Path:
-    """The file whisper-server was started on: its `-m` (Linux: its command line in /proc)."""
+def _whisper_model(api: LocalApi) -> tuple[str, Path]:
+    """whisper-server's `-m` as the api gave it, and the folder whisper-server runs in, which a
+    relative `-m` is read against (Linux: its command line and working folder in /proc)."""
     whisper = next(p for p in api.engines() if p.name == "whisper-server" and p.parent == api.pid)
-    return Path(whisper.argv[whisper.argv.index("-m") + 1])
+    argument = whisper.argv[whisper.argv.index("-m") + 1]
+    return argument, Path(f"/proc/{whisper.pid}/cwd").readlink()
 
 
 @pytest.fixture(scope="module")
@@ -219,7 +221,8 @@ def test_model_switch(local_api: LocalApi, mic_speech: bytes) -> None:
 
             _wait_for_a_new_whisper(local_api, before, after=f"choosing {model_id}")
             if sys.platform == "linux":  # the command line is in /proc
-                assert _whisper_model(local_api).name == Path(model_id).name
+                argument, _ = _whisper_model(local_api)
+                assert Path(argument).name == Path(model_id).name, argument
             heard = _heard(local_api, mic_speech)
             assert HEARD in heard.lower(), (model_id, heard)
     finally:
@@ -255,10 +258,15 @@ def test_paths_with_spaces_and_accents(local_api: LocalApi) -> None:
     for path in paths:
         assert path.is_relative_to(data.models), preset
         assert path.is_file(), path
-    if sys.platform == "linux":  # the command line is in /proc
-        model = _whisper_model(local_api)
-        assert model.is_relative_to(data.models), model
-        assert model.is_file(), model
+    if sys.platform == "linux":  # the command line and working folder are in /proc
+        # whisper-server.exe reads its arguments in the ANSI code page on Windows (the Task 9
+        # ruling): it runs in the models folder, accents and all, and gets an ASCII `-m` there.
+        argument, folder = _whisper_model(local_api)
+        assert argument.isascii(), argument
+        assert not Path(argument).is_absolute(), argument
+        assert folder == data.models.resolve(), folder
+        assert "José Pérez" in folder.parts
+        assert (folder / argument).is_file(), folder / argument
     for log in ("api.log", "router.log", "recognition.log"):
         assert (data.logs / log).stat().st_size > 0, log
     assert data.database.is_file()
@@ -310,7 +318,8 @@ def test_model_switch_survives_a_whisper_crash(local_apps: LocalApps) -> None:
 
     _wait_for_a_new_whisper(api, killed, after="it was killed")
     if sys.platform == "linux":  # the command line is in /proc
-        assert _whisper_model(api).name == Path(BASE).name
+        argument, _ = _whisper_model(api)
+        assert Path(argument).name == Path(BASE).name, argument
     assert HEARD in _heard(api, mic).lower()
 
 

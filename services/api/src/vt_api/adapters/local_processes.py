@@ -66,7 +66,12 @@ class SubprocessLauncher:
         self._job: Any = _windows_job() if sys.platform == "win32" else None  # pragma: no cover
 
     async def start(
-        self, argv: Sequence[str], *, log_file: Path, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        *,
+        log_file: Path,
+        env: Mapping[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> EngineProcess:
         log_file.parent.mkdir(parents=True, exist_ok=True)
         environment = self._environment(env)
@@ -78,6 +83,7 @@ class SubprocessLauncher:
                     stdout=log,
                     stderr=asyncio.subprocess.STDOUT,
                     env=environment,
+                    cwd=cwd,
                     creationflags=_CREATE_NO_WINDOW,
                 )
                 try:
@@ -94,6 +100,7 @@ class SubprocessLauncher:
                     stdout=log,
                     stderr=asyncio.subprocess.STDOUT,
                     env=environment,
+                    cwd=cwd,
                     preexec_fn=_die_with_parent(os.getpid()),
                 )
         return _Process(process)

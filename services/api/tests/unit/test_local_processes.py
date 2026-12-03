@@ -80,6 +80,11 @@ def _text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _same_folder(reported: str, folder: Path) -> bool:
+    """Whether a child's `os.getcwd()` is `folder` (short or resolved names aside)."""
+    return Path(reported).samefile(folder)
+
+
 def _exists(path: Path) -> bool:
     return path.exists()
 
@@ -145,10 +150,16 @@ async def _run(
     argv: Sequence[str],
     log_file: Path,
     env: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
 ) -> tuple[int, str]:
     """Starts a short child through the port, waits for it, and returns its exit status and
     its log."""
-    child = reaped(await launcher.start(argv, log_file=log_file, env=env))
+    starting = (
+        launcher.start(argv, log_file=log_file, env=env)
+        if cwd is None
+        else launcher.start(argv, log_file=log_file, env=env, cwd=cwd)
+    )
+    child = reaped(await starting)
     returncode = await asyncio.wait_for(child.wait(), WAIT_S)
     return returncode, _text(log_file)
 
@@ -215,6 +226,66 @@ async def test_start_keeps_each_argument_whole(
 
     assert returncode == 0, log
     assert json.loads(log) == arguments
+
+
+# Task 9 ruling: the official whisper-server.exe reads its arguments in the ANSI code page, so a
+# model path under "José Pérez" reaches it as "Jos? P?rez". It runs in the models folder instead,
+# with a path relative to it (Hugging Face cache names: ASCII).
+
+PRINT_WHERE = (
+    "import json, os, sys; "
+    "print(json.dumps([os.getcwd(), open(sys.argv[1], encoding='utf-8').read()]))"
+)
+"""Prints the child's working folder, and the file its one argument names, opened as given."""
+
+
+async def test_start_runs_the_child_in_its_working_folder(
+    launcher: SubprocessLauncher, reaped: Reaper, logs: Path, tmp_path: Path
+) -> None:
+    """A working folder with spaces and accents: the child runs there, and a relative path in its
+    arguments opens the file in it."""
+    models = tmp_path / "José Pérez" / "voice tutor" / "models"
+    relative = Path("models--ggerganov--whisper.cpp", "snapshots", "5359861c", "ggml-small.bin")
+    (models / relative).parent.mkdir(parents=True)
+    (models / relative).write_text("the model", encoding="utf-8")
+
+    returncode, log = await _run(
+        launcher,
+        reaped,
+        [PYTHON, "-c", PRINT_WHERE, str(relative)],
+        logs / "recognition.log",
+        cwd=models,
+    )
+
+    assert returncode == 0, log
+    where, read = json.loads(log)
+    assert _same_folder(where, models)
+    assert read == "the model"
+
+
+async def test_start_without_a_working_folder_keeps_the_apis(
+    launcher: SubprocessLauncher, reaped: Reaper, logs: Path, tmp_path: Path
+) -> None:
+    """The router: its paths are absolute, and it runs where the api runs."""
+    here = tmp_path / "here.txt"
+    here.write_text("found", encoding="utf-8")
+
+    returncode, log = await _run(
+        launcher, reaped, [PYTHON, "-c", PRINT_WHERE, str(here)], logs / "router.log"
+    )
+
+    assert returncode == 0, log
+    assert _same_folder(json.loads(log)[0], Path.cwd())
+
+
+async def test_start_in_a_missing_working_folder_raises_oserror(
+    launcher: SubprocessLauncher, logs: Path, tmp_path: Path
+) -> None:
+    """As a binary that cannot start: the supervisor counts a failure, with its message."""
+    with pytest.raises(OSError):  # noqa: PT011 (the OS's own error, whichever it is)
+        await launcher.start(
+            [PYTHON, "-c", SLEEPER], log_file=logs / "recognition.log", cwd=tmp_path / "gone"
+        )
 
 
 def _missing(folder: Path) -> Path:

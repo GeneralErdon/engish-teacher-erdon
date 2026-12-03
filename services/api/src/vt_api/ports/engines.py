@@ -24,10 +24,16 @@ class EngineProcess(Protocol):
 
 class ProcessLauncher(Protocol):
     async def start(
-        self, argv: Sequence[str], *, log_file: Path, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        *,
+        log_file: Path,
+        env: Mapping[str, str] | None = None,
+        cwd: Path | None = None,
     ) -> EngineProcess:
-        """Start `argv` with its output appended to `log_file` and `env` added to its
-        environment. It never outlives the api. Raises `OSError` when it cannot start."""
+        """Start `argv` in `cwd` (default: the api's), with its output appended to `log_file`
+        and `env` added to its environment. It never outlives the api. Raises `OSError` when it
+        cannot start."""
         ...
 
 
