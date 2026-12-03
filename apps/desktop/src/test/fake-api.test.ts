@@ -5,20 +5,26 @@ import type { Schemas } from '@/lib/api/client'
 import {
   ANTHROPIC_AT_WORK,
   API_HOME,
+  API_WORKDIR,
   DASHBOARD,
   ENVIRONMENT,
   LIBRARY,
   LIBRARY_MODIFIED,
   LLAMA_AT_HOME,
   NOTEBOOK,
+  NOTES_DIR,
   ODD_NOTE,
   PROTECTED_REASON,
   READ_ONLY_MESSAGE,
   REJECTED_KEY,
   SAME_FOLDER,
   fakeApi,
+  notListable,
   savedSettings,
+  unreachable,
   unusableFolder,
+  writeVerdicts,
+  type ExerciseRecord,
   type FakeApi,
 } from './fake-api'
 import { TEST_KEY } from './language-model'
@@ -639,6 +645,200 @@ describe('fakeApi: notebook routes', () => {
   })
 })
 
+/**
+ * `GET /v1/notebook/folders` keeps to `NotebookService.folders`, `LocalFolderBrowser` and
+ * `FolderNotListableError`: folder names only, and the api's own 422 text.
+ */
+describe('fakeApi: the folder browser', () => {
+  const browse = (api: FakeApi, path?: string) =>
+    call(
+      api,
+      'GET',
+      path === undefined
+        ? '/v1/notebook/folders'
+        : `/v1/notebook/folders?path=${encodeURIComponent(path)}`,
+    )
+
+  it('with no path, lists the folder in use, else the home; an empty path is the working folder', async () => {
+    const api = fakeApi()
+
+    expect(await browse(api)).toEqual({
+      status: 200,
+      body: { path: NOTES_DIR, parent: '/data', folders: ['exercises', 'guides', 'sessions'] },
+    })
+
+    // A saved folder that is gone (a drive unplugged): the api user's home.
+    api.notebook = { ...api.notebook, folder: '/media/usb/notes', folder_source: 'saved' }
+    expect(await browse(api)).toEqual({
+      status: 200,
+      body: { path: API_HOME, parent: '/home', folders: ['Documents', 'english', 'notes'] },
+    })
+
+    // `?path=` is not "no path": pathlib takes "" as the working folder.
+    expect(await browse(api, '')).toEqual({
+      status: 200,
+      body: { path: API_WORKDIR, parent: '/', folders: [] },
+    })
+  })
+
+  it('goes into folders and up to the root, whose parent is null', async () => {
+    const api = fakeApi()
+
+    expect(await browse(api, `${API_HOME}/notes`)).toEqual({
+      status: 200,
+      body: { path: `${API_HOME}/notes`, parent: API_HOME, folders: ['Spanish'] },
+    })
+    expect(await browse(api, `${API_HOME}/notes/Spanish`)).toEqual({
+      status: 200,
+      body: { path: `${API_HOME}/notes/Spanish`, parent: `${API_HOME}/notes`, folders: [] },
+    })
+    expect(await browse(api, '/home')).toEqual({
+      status: 200,
+      body: { path: '/home', parent: '/', folders: ['learner'] },
+    })
+    expect(await browse(api, '/')).toEqual({
+      status: 200,
+      body: { path: '/', parent: null, folders: ['app', 'data', 'home'] },
+    })
+  })
+
+  it('takes ~, repeated slashes, . parts and a trailing slash as pathlib does', async () => {
+    const api = fakeApi()
+    const home = { path: API_HOME, parent: '/home', folders: ['Documents', 'english', 'notes'] }
+
+    expect((await browse(api, '~')).body).toEqual(home)
+    expect((await browse(api, '~/')).body).toEqual(home)
+    expect((await browse(api, '/home///learner/./')).body).toEqual(home)
+    expect((await browse(api, '~/notes/')).body).toMatchObject({ path: `${API_HOME}/notes` })
+    // Relative: from the api's working folder.
+    expect(await browse(api, 'notes')).toEqual({
+      status: 422,
+      body: { detail: '/app/notes is not a folder that can be read (it does not exist).' },
+    })
+  })
+
+  it("answers 422 with the api's reason for a folder that is missing, unreadable or nobody's home", async () => {
+    const api = fakeApi()
+    api.computerFolders.push(`${API_HOME}/private`)
+    api.unreadableFolders.add(`${API_HOME}/private`)
+
+    // Listed in its parent (names only), refused when opened.
+    expect((await browse(api, API_HOME)).body).toMatchObject({
+      folders: ['Documents', 'english', 'notes', 'private'],
+    })
+    expect(await browse(api, `${API_HOME}/private`)).toEqual({
+      status: 422,
+      body: {
+        detail: '/home/learner/private is not a folder that can be read (Permission denied).',
+      },
+    })
+    expect(await browse(api, `${API_HOME}/nope/`)).toEqual({
+      status: 422,
+      body: { detail: notListable(`${API_HOME}/nope`, 'it does not exist') },
+    })
+    expect(await browse(api, '~nobody//notes/')).toEqual({
+      status: 422,
+      body: {
+        detail:
+          '~nobody/notes is not a folder that can be read (Could not determine home directory).',
+      },
+    })
+    expect(notListable('/x', 'Permission denied. ')).toBe(
+      '/x is not a folder that can be read (Permission denied).',
+    )
+  })
+
+  it('an unreadable folder in use falls back to the home too', async () => {
+    const api = fakeApi()
+    api.unreadableFolders.add(NOTES_DIR)
+
+    expect((await browse(api)).body).toMatchObject({ path: API_HOME })
+  })
+
+  it('sorts ignoring case, hides dot-folders, keeps names as written, and lists at most 500', async () => {
+    const api = fakeApi()
+    const odd = `${API_HOME}/notes/Guía #2 100%?`
+    api.computerFolders.push(
+      `${API_HOME}/notes/apuntes`,
+      `${API_HOME}/notes/.obsidian`,
+      `${odd}/Unidad 1`,
+    )
+
+    expect((await browse(api, `${API_HOME}/notes`)).body).toEqual({
+      path: `${API_HOME}/notes`,
+      parent: API_HOME,
+      folders: ['apuntes', 'Guía #2 100%?', 'Spanish'],
+    })
+    expect(await browse(api, odd)).toEqual({
+      status: 200,
+      body: { path: odd, parent: `${API_HOME}/notes`, folders: ['Unidad 1'] },
+    })
+
+    const many = Array.from(
+      { length: 501 },
+      (_, index) => `/srv/many/f${String(index).padStart(3, '0')}`,
+    )
+    api.computerFolders.push(...many)
+    const listed = (await browse(api, '/srv/many')).body as Schemas['FolderListing']
+    expect(listed.folders).toHaveLength(500)
+    expect(listed.folders.at(-1)).toBe('f499')
+  })
+
+  it('saving a folder makes it, so the browser finds it; a refused one is not made', async () => {
+    const api = fakeApi()
+    api.unusableFolders.add('/root/notes')
+
+    expect((await browse(api, '/tmp/x')).status).toBe(422)
+    await call(api, 'PUT', '/v1/notebook', { folder: '/tmp/x/', auto_material: false })
+    await call(api, 'PUT', '/v1/notebook', { folder: '/root/notes', auto_material: false })
+
+    expect(await browse(api, '/tmp/x')).toEqual({
+      status: 200,
+      body: { path: '/tmp/x', parent: '/tmp', folders: [] },
+    })
+    expect((await browse(api, '/root/notes')).status).toBe(422)
+    // With no path, the saved folder is the folder in use.
+    expect((await browse(api)).body).toMatchObject({ path: '/tmp/x' })
+  })
+
+  it('an override answers instead, and one that returns nothing lets the fake answer', async () => {
+    await expect(browse(fakeApi({ folders: unreachable }))).rejects.toThrow('Failed to fetch')
+
+    const api = fakeApi({ folders: () => undefined })
+    expect((await browse(api)).body).toMatchObject({ path: NOTES_DIR })
+    expect(api.calls('GET /v1/notebook/folders')).toBe(1)
+  })
+
+  // The spec's security note: the browser shows folder names only, never a file.
+  it('lists folder names only: each one opens as a folder, and no note is ever listed', async () => {
+    const api = fakeApi()
+    const notesHere = (folder: string) =>
+      Object.keys(api.library.notes)
+        .filter((note) => !note.slice(folder.length).includes('/') && note.startsWith(folder))
+        .map((note) => note.slice(folder.length))
+
+    for (const [path, inLibrary] of [
+      [undefined, ''],
+      [NOTES_DIR, ''],
+      [`${NOTES_DIR}/sessions`, 'sessions/'],
+      ['/', null],
+      [API_HOME, null],
+    ] as const) {
+      const listed = (await browse(api, path)).body as Schemas['FolderListing']
+      expect(Object.keys(listed).toSorted()).toEqual(['folders', 'parent', 'path'])
+      if (inLibrary !== null) {
+        expect(notesHere(inLibrary)).not.toHaveLength(0)
+        for (const note of notesHere(inLibrary)) expect(listed.folders).not.toContain(note)
+      }
+      for (const name of listed.folders) {
+        expect(name).not.toMatch(/[/]|\.md$/)
+        const inside = listed.path === '/' ? `/${name}` : `${listed.path}/${name}`
+        expect((await browse(api, inside)).status).toBe(200)
+      }
+    }
+  })
+})
+
 /** The library routes keep to `vt_api.http.library`, `LibraryService` and `domain.library`. */
 describe('fakeApi: library routes', () => {
   const read = (api: FakeApi, path: string) =>
@@ -1225,5 +1425,236 @@ describe('fakeApi: library writes', () => {
     expect(api.sent.get('PUT /v1/library/file')).toEqual([
       { path: 'Hotel.md', text: '', version: null },
     ])
+  })
+})
+
+/**
+ * Exercise files keep to `LibraryService` and `domain.notebook.exercises`: a note lists the items
+ * the note-taker recorded and counts the filled ones not judged yet; `POST /v1/library/check`
+ * grades the exact answers at once and leaves the rest to the note-taker.
+ */
+describe('fakeApi: exercise checks', () => {
+  const PATH = 'exercises/preterito.md'
+  const CHECK = '/v1/library/check'
+  const record = (
+    set: number,
+    number: number,
+    prompt: string,
+    answers: string[],
+    verdict: ExerciseRecord['verdict'] = null,
+    path = PATH,
+  ): ExerciseRecord => ({
+    id: `preterito/${String(set)}/${String(number)}`,
+    path,
+    set,
+    number,
+    prompt,
+    answers,
+    verdict,
+  })
+  const RECORDS = [
+    record(1, 1, 'Ayer ____ al cine.', ['fui']),
+    record(1, 2, 'Ella ____ razón.', ['tuvo']),
+    record(1, 3, 'Nosotros ____ a la playa.', ['fuimos']),
+    record(1, 4, 'Él ____ tarde.', ['vino'], 'right'),
+    record(1, 5, 'Ellos ____ tarde.', ['vinieron']),
+    record(1, 6, 'Tú ____ la tarea.', ['hiciste']),
+    record(2, 1, 'Yo ____ al cine.', ['fui']),
+  ]
+  const TEXT = [
+    '---',
+    'type: exercises',
+    'key: preterito',
+    '---',
+    '',
+    '# Pretérito',
+    '',
+    '## Set 1 · 2026-12-01',
+    '',
+    '1. Ayer   FUI  al cine.', // exact: case and spacing do not count
+    '   > [!success]- Solution',
+    '   > fui',
+    '2. Ella tenía razón.', // filled, for the model to judge
+    '   > [!success]- Solution',
+    '   > tuvo',
+    '3. Nosotros ____ a la playa.', // not filled
+    '4. Él vino tarde.', // judged on the record
+    '   ✓',
+    '5. Ellos vinieron tarde.', // a verdict line under it already: judged, whoever wrote it
+    '   ✗ vinieron: Ellos takes the plural.',
+    '6. Hice algo distinto.', // rewritten beyond recognition
+    '',
+    '## Set 2 · 2026-12-02',
+    '',
+    '1. Yo fui al cine.', // exact
+    '',
+  ].join('\n')
+  const withExercises = () => {
+    const api = fakeApi()
+    api.library.notes[PATH] = TEXT
+    api.exercises = [
+      ...structuredClone(RECORDS),
+      record(1, 1, 'Ayer ____ al cine.', ['fui'], null, 'exercises/otro.md'),
+    ]
+    return api
+  }
+  const read = async (api: FakeApi, path = PATH) =>
+    (await call(api, 'GET', `/v1/library/file?path=${encodeURIComponent(path)}`))
+      .body as Schemas['LibraryFile']
+
+  it('lists the recorded items of the file, and counts the filled ones not judged yet', async () => {
+    const file = await read(withExercises())
+
+    expect(file.items).toEqual(
+      RECORDS.map(({ id, set, number, verdict }) => ({ id, set, number, verdict })),
+    )
+    expect(file.checkable).toBe(3) // Set 1 items 1 and 2, Set 2 item 1
+    expect(file).toMatchObject({ checking: false, check_error: null })
+  })
+
+  it('finds an item by "## Set N" (anything after a space) and its number: Set 12 is not Set 1', async () => {
+    const api = fakeApi()
+    api.library.notes[PATH] =
+      '## Set 12\n\n1. Ayer fui al cine.\n\n## Set 1\n\n10. Ayer fui al cine.\n'
+    api.exercises = [record(1, 1, 'Ayer ____ al cine.', ['fui'])]
+
+    expect((await read(api)).checkable).toBe(0)
+
+    api.library.notes[PATH] = '## Set 1 (repaso)\r\n\r\n1. Ayer fui al cine.\r\n'
+    expect((await read(api)).checkable).toBe(1)
+  })
+
+  it('says a check is queued or failed, from `checking` and `checkErrors`, for that file only', async () => {
+    const api = withExercises()
+    api.checking.add(PATH)
+    api.checkErrors.set(PATH, 'The Notes model is not set up.')
+
+    expect(await read(api)).toMatchObject({
+      checking: true,
+      check_error: 'The Notes model is not set up.',
+    })
+    expect(await read(api, 'Weekly plan.md')).toMatchObject({
+      items: [],
+      checkable: 0,
+      checking: false,
+      check_error: null,
+    })
+  })
+
+  it("answers a write with the note's items and count", async () => {
+    const api = withExercises()
+    const before = await read(api)
+    const text = TEXT.replace('3. Nosotros ____ a la playa.', '3. Nosotros fuimos a la playa.')
+
+    const written = await call(api, 'PUT', '/v1/library/file', {
+      path: PATH,
+      text,
+      version: before.version,
+    })
+
+    expect(written.status).toBe(200)
+    expect(written.body).toMatchObject({ items: before.items, checkable: 4 })
+    const stale = await call(api, 'PUT', '/v1/library/file', {
+      path: PATH,
+      text: TEXT,
+      version: before.version,
+    })
+    expect(stale.status).toBe(409)
+    expect((stale.body as Schemas['LibraryConflict']).current).toMatchObject({ checkable: 4 })
+  })
+
+  it('grades the exact answers at once, a ✓ under each, and queues the rest: 202', async () => {
+    const api = withExercises()
+
+    const answer = await call(api, 'POST', CHECK, { path: PATH })
+
+    const checked = TEXT.replace(
+      '1. Ayer   FUI  al cine.\n',
+      '1. Ayer   FUI  al cine.\n   ✓\n',
+    ).replace('1. Yo fui al cine.\n', '1. Yo fui al cine.\n   ✓\n')
+    expect(answer.status).toBe(202)
+    expect(answer.body).toMatchObject({ path: PATH, text: checked, checking: true, checkable: 1 })
+    expect(api.library.notes[PATH]).toBe(checked)
+    const verdicts = Object.fromEntries(api.exercises.map((item) => [item.id, item.verdict]))
+    expect(verdicts).toMatchObject({
+      'preterito/1/1': 'right',
+      'preterito/1/2': null,
+      'preterito/2/1': 'right',
+    })
+    expect(api.checking).toEqual(new Set([PATH]))
+    expect(await read(api)).toMatchObject({ text: checked, checking: true, checkable: 1 })
+    expect(api.sent.get(`POST ${CHECK}`)).toEqual([{ path: PATH }])
+  })
+
+  it('queues nothing when every filled answer is exact, or nothing is filled', async () => {
+    const api = fakeApi()
+    api.library.notes[PATH] = '## Set 1\n\n1. Ayer fui al cine.\n2. Ella ____ razón.\n'
+    api.exercises = [
+      record(1, 1, 'Ayer ____ al cine.', ['fui']),
+      record(1, 2, 'Ella ____ razón.', ['tuvo']),
+    ]
+
+    const first = await call(api, 'POST', CHECK, { path: PATH })
+    expect(first.status).toBe(202)
+    expect(first.body).toMatchObject({
+      text: '## Set 1\n\n1. Ayer fui al cine.\n   ✓\n2. Ella ____ razón.\n',
+      checking: false,
+      checkable: 0,
+    })
+
+    const again = await call(api, 'POST', CHECK, { path: PATH })
+    expect(again.body).toMatchObject({ text: api.library.notes[PATH], checking: false })
+    expect(api.checking.size).toBe(0)
+  })
+
+  it('refuses a check as the route does, changing nothing', async () => {
+    const api = withExercises()
+    const before = structuredClone({ library: api.library, exercises: api.exercises })
+
+    expect(await call(api, 'POST', CHECK, { path: 'exercises/gone.md' })).toEqual({
+      status: 404,
+      body: { detail: 'exercises/gone.md does not exist.' },
+    })
+    expect(await call(api, 'POST', CHECK, { path: '../preterito.md' })).toEqual({
+      status: 422,
+      body: { detail: "'../preterito.md' leads out of the learning folder." },
+    })
+    expect(await call(api, 'POST', CHECK, {})).toEqual({
+      status: 422,
+      body: { detail: [{ loc: ['body', 'path'], msg: 'Field required', type: 'missing' }] },
+    })
+    expect({ library: api.library, exercises: api.exercises }).toEqual(before)
+    expect(api.checking.size).toBe(0)
+  })
+
+  it('answers with the check override instead, changing nothing', async () => {
+    const refused = () => Response.json({ detail: unusableFolder() }, { status: 422 })
+    const api = fakeApi({ check: refused })
+    api.library.notes[PATH] = TEXT
+    api.exercises = structuredClone(RECORDS)
+
+    expect(await call(api, 'POST', CHECK, { path: PATH })).toEqual({
+      status: 422,
+      body: { detail: unusableFolder() },
+    })
+    expect(api.library.notes[PATH]).toBe(TEXT)
+    expect(api.checking.size).toBe(0)
+  })
+
+  it('writes a wrong verdict as "✗ <first answer>: <why>" on one line, under its item', () => {
+    const [first, second] = RECORDS
+    if (!first || !second) throw new Error('RECORDS has two items')
+    const text = '## Set 1\n\n1. Ayer voy al cine.\n   > [!success]- Solution\n2. Ella tenía razón.'
+
+    const written = writeVerdicts(text, [
+      { record: second, correct: false, explanation: 'Tener in the\npreterite is  tuvo.' },
+      { record: first, correct: true, explanation: '' },
+      { record: record(3, 1, 'X ____.', ['y']), correct: true, explanation: '' }, // not there
+    ])
+
+    expect(written).toBe(
+      '## Set 1\n\n1. Ayer voy al cine.\n   ✓\n   > [!success]- Solution\n' +
+        '2. Ella tenía razón.\n   ✗ tuvo: Tener in the preterite is tuvo.\n',
+    )
   })
 })

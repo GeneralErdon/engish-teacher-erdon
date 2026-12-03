@@ -4,7 +4,7 @@ import {
   ContextMenu as ContextMenuPrimitive,
   DropdownMenu as DropdownMenuPrimitive,
 } from 'radix-ui'
-import { useId, useRef, type ComponentType, type ReactNode } from 'react'
+import { useId, useRef, type ComponentType, type ReactNode, type Ref } from 'react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -119,35 +119,50 @@ function useMenuFocus({ onRename, onDelete, onDismiss }: Omit<MenuActions, 'node
 }
 
 /**
- * An entry's "⋯" button and its menu. Not a tab stop (the tree has one, its entry): from the
- * keyboard, Shift+F10 or the menu key opens it (`open`).
+ * An entry's "⋯" button and its menu. In the tree (`row`) it is not a tab stop (the tree has
+ * one, its entry): from the keyboard, Shift+F10 or the menu key opens it (`open`). In a note's
+ * header it is an ordinary button, always shown.
  */
 export function EntryActions({
   open,
   onOpenChange,
+  variant = 'row',
+  triggerRef,
   ...actions
-}: MenuActions & { open: boolean; onOpenChange: (open: boolean) => void }) {
+}: MenuActions & {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  variant?: 'row' | 'header'
+  triggerRef?: Ref<HTMLButtonElement>
+}) {
   const { onChosen, onCloseAutoFocus } = useMenuFocus(actions)
+  const header = variant === 'header'
   return (
     // Not modal: a small menu beside its entry; the tree stays readable and clickable.
     <DropdownMenuPrimitive.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <DropdownMenuPrimitive.Trigger asChild>
         <button
+          ref={triggerRef}
           type="button"
-          tabIndex={-1}
+          {...(header ? {} : { tabIndex: -1 })}
           aria-label={`Actions for ${displayName(actions.node)}`}
           onClick={(event) => {
             // The entry's row opens the note or the folder: the "⋯" only opens its menu.
             event.stopPropagation()
           }}
-          className="text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-ring/50 ml-auto shrink-0 rounded p-0.5 opacity-0 outline-none group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+          className={cn(
+            'text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 shrink-0 rounded outline-none focus-visible:ring-2',
+            header
+              ? 'hover:bg-accent border p-1.5'
+              : 'hover:bg-background ml-auto p-0.5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+          )}
         >
           <Ellipsis aria-hidden="true" className="size-4" />
         </button>
       </DropdownMenuPrimitive.Trigger>
       <DropdownMenuPrimitive.Portal>
         <DropdownMenuPrimitive.Content
-          align="start"
+          align={header ? 'end' : 'start'}
           sideOffset={4}
           onCloseAutoFocus={onCloseAutoFocus}
           className={CONTENT}

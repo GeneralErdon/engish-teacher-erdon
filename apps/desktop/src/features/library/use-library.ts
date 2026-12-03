@@ -21,6 +21,9 @@ export const treeQuery = {
   refetchInterval: LIBRARY_TREE_POLL_MS,
 }
 
+/** How often an open note is read again while the note-taker writes its notes or checks it. */
+export const NOTE_POLL_MS = 5_000
+
 /** One note as it is on disk now (`GET /v1/library/file`). */
 export function fileQuery(path: string) {
   return {

@@ -105,8 +105,14 @@ export function expectRefused(field: HTMLElement, why: string | RegExp) {
   )
 }
 
-/** An entry's "⋯" button, "Actions for <name>" (a note's `.md` shown or not). */
-export const actionsButton = (name: string, scope: Scope = screen) =>
+/** Queries inside the learning folder's tree (not the open note's header beside it). */
+export const inTree = (): Scope => within(screen.getByRole('tree', { name: 'Learning folder' }))
+
+/**
+ * An entry's "⋯" button, "Actions for <name>" (a note's `.md` shown or not): the tree's, unless
+ * `scope` says where else (the open note's header has one of the same name).
+ */
+export const actionsButton = (name: string, scope: Scope = inTree()) =>
   scope.getByRole('button', { name: new RegExp(`^Actions for ${escapeRegExp(name)}(\\.md)?$`) })
 
 /** An entry's menu, from its "⋯" button (shown on hover or focus, so hovered first). */

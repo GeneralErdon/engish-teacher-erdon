@@ -19,6 +19,8 @@ use crate::permissions;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Links in notes open in the system browser (`opener:allow-open-url`, http(s)/mailto).
+        .plugin(tauri_plugin_opener::init())
         .on_permission_request(|webview, kind| on_permission_request(&webview, kind))
         .setup(|app| {
             setup(app)?;
