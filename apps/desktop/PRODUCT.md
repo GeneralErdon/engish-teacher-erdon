@@ -26,6 +26,7 @@ Everything runs on the learner's own machine: speech recognition, the tutor's vo
 - Call mode: hands-free full-screen voice call, an orb that follows whoever is talking, live captions, corrections kept for after the call.
 - Settings: language model provider and model, speech recognition model and tutor voice (download, preview, uninstall), turn length, learner level and explanation language, theme, backend address.
 - Home: welcome, backend / model / voice status, getting-started steps.
+- Library: the learning folder. A progress panel (streak, the week's figures, exercises, goals, frequent mistakes, recent notes, Generate material), a file tree with search and Obsidian-like actions (new note or folder, rename, delete to the trash), notes in reading mode (sanitised Markdown, callouts, `[[links]]`, tasks, exercise blanks with Check answers) and editing mode (CodeMirror live preview, autosave, a conflict banner when the note changed elsewhere).
 - Sessions are personal and repeated, often in a quiet room, sometimes with headphones in the evening.
 
 ## Capabilities and Constraints
@@ -34,7 +35,7 @@ Everything runs on the learner's own machine: speech recognition, the tutor's vo
 - Stack: React 19, TanStack Router and Query, Tailwind CSS v4 with shadcn/ui tokens in `src/styles.css`, Radix primitives, Motion, lucide icons.
 - Light and dark themes, plus "follow the system" (`src/lib/theme.ts`).
 - WCAG AA contrast in both themes; `prefers-reduced-motion` respected.
-- Planned, not built: pronunciation drills with phoneme-level feedback, Markdown session notes, a progress dashboard, a first-run setup screen. Do not design them as if they existed.
+- Planned, not built: pronunciation drills with phoneme-level feedback, weak phonemes in the progress panel, a first-run setup screen. Do not design them as if they existed.
 
 ## Brand Commitments
 

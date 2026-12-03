@@ -135,7 +135,7 @@ voice-tutor/
 │       ├── src/
 │       │   ├── styles.css       # Tailwind 4 + design tokens (OKLCH, light/dark)
 │       │   ├── app/             # providers, router (hash history), query client, motion features
-│       │   ├── routes/          # file-based routes: __root (app shell), index (Home), settings
+│       │   ├── routes/          # file-based routes: __root (app shell), index (Home), library (panel, notes), settings
 │       │   ├── components/
 │       │   │   ├── ui/          # shadcn/ui components (Radix), owned and edited here
 │       │   │   └── layout/      # sidebar (desktop) and tab bar (phone), animated highlight
@@ -144,9 +144,11 @@ voice-tutor/
 │       │   │   ├── status/      # api health polling
 │       │   │   ├── conversation/# talk screen, live transcript, corrections
 │       │   │   ├── drills/      # pronunciation practice with phoneme highlighting
-│       │   │   ├── notes/       # Markdown notes list + viewer
-│       │   │   ├── progress/    # charts, weak phonemes, streak
-│       │   │   └── settings/    # language model (providers, keys, test), appearance, backend
+│       │   │   ├── library/     # the learning folder: progress panel, file tree, search, Generate material,
+│       │   │   │                #   reading mode (markdown/: sanitised Markdown, callouts, [[links]], tasks, exercises)
+│       │   │   │                #   and editing mode (editor/: CodeMirror live preview, autosave, conflicts; lazy chunk)
+│       │   │   ├── progress/    # charts, weak phonemes (planned)
+│       │   │   └── settings/    # language model (providers, keys, test), appearance, backend, learning folder (browser)
 │       │   ├── lib/
 │       │   │   ├── api/         # openapi-fetch client + typed TanStack Query hooks, ApiError
 │       │   │   ├── theme.ts     # system / light / dark, stored per device
@@ -162,7 +164,7 @@ voice-tutor/
 │       ├── src-tauri/           # Rust: Tauri 2 app
 │       │   ├── Cargo.toml
 │       │   ├── tauri.conf.json
-│       │   ├── capabilities/    # Tauri permission manifests (least privilege: main.json grants nothing yet)
+│       │   ├── capabilities/    # Tauri permission manifests (least privilege: main.json grants only opener's open_url, http(s)/mailto)
 │       │   └── src/
 │       │       ├── main.rs
 │       │       ├── lib.rs
@@ -256,7 +258,7 @@ Tensor shapes are typed with `jaxtyping` and checked at runtime in tests (`beart
   - `progress.md`: goals, focus and advice, changed only through validated operations; the learner's edits win (the agent adds and closes goals, never reopens or retitles one; a focus or advice the learner wrote is theirs).
   - `exercises/<key>.md` (fill-in-the-blank sets the next pass checks) and `guides/<category>/<slug>.md`, made by the **Material** task on request, or by itself with Automatic material on.
   - `.tutor/state.json`: the agent's bookkeeping (what it created, what the learner deleted, items to check, queued requests).
-  - The folder is the single source of truth for learning content and is **not encrypted** (Settings says so). Counts are computed from the notes, never stored. The note-taker runs in the api after conversations, one job at a time, never on a provider an open conversation uses; at the start of a conversation the tutor's prompt carries a short memory read from the folder. The UI renders notes sanitised (`rehype-sanitize`): they include model output.
+  - The folder is the single source of truth for learning content and is **not encrypted** (Settings says so). Counts are computed from the notes, never stored. The note-taker runs in the api after conversations, one job at a time, never on a provider an open conversation uses; at the start of a conversation the tutor's prompt carries a short memory read from the folder. The UI's **Library** reads and edits the folder only through the api (`/v1/library`: tree, notes, folders, renames, trash, search, the progress panel's figures, Check answers), with the same path rules and locks the note-taker uses; it renders notes sanitised (`rehype-sanitize`, no raw HTML): they include model output ([design](superpowers/specs/2026-12-02-library-design.md)).
 
 ## Distribution
 
@@ -296,3 +298,4 @@ The same code ships in two forms. Only *who starts the processes* changes: the a
 | 12 | Speech recognition engines: Speaches and whisper.cpp (Vulkan) behind one port; the api switches between running servers and never manages containers | AMD and Intel GPUs transcribe through Vulkan without ROCm; the api only needs each server's URL and the shared model folder, so Compose, a native process (Phase 4, the same engine) and a remote server all work | The api starting and stopping containers through Docker's socket (root on the host) |
 | 13 | A registry of providers and a provider and model per AI task, stored in the encrypted database; the `VT_LLM_*` provider is a built-in, read-only entry | Each task can run where it fits (a cloud model for corrections frees the GPU for the conversation) and is tried on its own; a key is entered once and reused by every task, bound to its provider and URL; environment secrets never reach the database | One active provider for everything; one provider per kind (no two servers of one kind, the same key entered twice for two models) |
 | 14 | The learning folder is the single source of truth for learning content; the note-taker writes through validated JSON (notes, mistakes, progress operations, exercises, verdicts) and Markdown only for guide bodies, with every path, file name and front matter made by the code | The learner edits, creates and deletes files too, so one store avoids two copies drifting apart; validated JSON works with small local models and keeps the learner's edits and the counts under the code's control; no tool calling is needed from any provider | Progress in the database (drifts from the folder the learner edits); an agent with tools (needs tool calling in every adapter, hard to bound what it touches); everything as JSON (rigid guides) |
+| 15 | The library goes through the api: `/v1/library` lists, reads, writes (each write against the version it was based on: a 409 shows the note as it is now, never merged), renames, trashes (to `.trash/`, never erased) and searches the folder, and computes the panel's figures, reading notes through a cache keyed by each file's stamp (path, mtime, size), so the panel and search re-read only what changed; the UI reads notes with `react-markdown` + `rehype-sanitize` (Obsidian's callouts, `[[links]]`, tasks and exercise blanks as remark plugins, no raw HTML) and edits them with CodeMirror 6 and a live-preview plugin, loaded lazily; the folder browser lists the api's own folders | The folder is on the machine that runs the api, which may not be the one showing the UI (browser, phone, Docker); one writer path shares the note-taker's locks and protections; the note-taker, Obsidian and the editor can all write the same file, so a save must know what it overwrites; notes hold model output, so nothing in them may run; plain Markdown stays plain (a WYSIWYG model would rewrite it) | Tauri's filesystem plugin and a native folder picker (desktop only, and the wrong machine when the api is elsewhere); last write wins (loses the note-taker's or Obsidian's changes); a WYSIWYG editor (ProseMirror/TipTap: rewrites the Markdown); rendering raw HTML |

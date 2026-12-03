@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You check an English learner" }]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "verdicts": [
+        {
+          "item": "phrasal-verbs/1/3",
+          "correct": true,
+          "explanation": "Take care of means the same as look after here."
+        },
+        {
+          "item": "phrasal-verbs/1/4",
+          "correct": false,
+          "explanation": "The past of give is gave."
+        },
+        {
+          "item": "phrasal-verbs/1/5",
+          "correct": false,
+          "explanation": "There is no answer to check."
+        }
+      ]
+    }
+  }
+}

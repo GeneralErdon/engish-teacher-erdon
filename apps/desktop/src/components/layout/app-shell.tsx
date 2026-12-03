@@ -10,12 +10,16 @@ import { NavLink } from './nav-link'
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 
+/** The library sits beside the menu at full width: a file tree and a note need the room. */
+const isLibrary = (pathname: string) => pathname === '/library' || pathname.startsWith('/library/')
+
 /**
  * Responsive frame: a sidebar from `md` up; below it, a top bar and a thumb-friendly tab bar.
  * Pages fade and rise in on navigation (opacity and transform only: GPU-composited).
  */
 export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const library = isLibrary(pathname)
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
@@ -39,9 +43,10 @@ export function AppShell() {
         </header>
 
         <main className="flex-1 px-4 pt-6 pb-28 sm:px-6 md:px-10 md:pt-10 md:pb-12">
-          <div className="mx-auto w-full max-w-5xl">
+          <div className={library ? 'w-full' : 'mx-auto w-full max-w-5xl'}>
             <m.div
-              key={pathname}
+              // Moving between the library's notes keeps its layout (and the tree) in place.
+              key={library ? '/library' : pathname}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.35, ease: EASE_OUT }}

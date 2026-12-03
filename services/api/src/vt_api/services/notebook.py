@@ -18,7 +18,6 @@ from vt_api.domain.notebook.progress import BrokenProgressError, ProgressData, r
 from vt_api.domain.notebook.session import (
     SessionMeta,
     SessionRecord,
-    read_session_meta,
     render_session_note,
 )
 from vt_api.domain.notebook.state import (
@@ -29,13 +28,17 @@ from vt_api.domain.notebook.state import (
     parse_state,
 )
 from vt_api.ports.notebook import (
+    FolderBrowser,
+    FolderNotListableError,
     FolderStore,
     FolderStoreFactory,
     FolderUnavailableError,
     NotebookSettingsRepository,
     PathOutsideFolderError,
 )
+from vt_api.services.folder_cache import FolderCache
 from vt_api.services.provider_gate import ProviderGate
+from vt_contracts.library import FolderListing
 from vt_contracts.notebook import FailedRequestView, NotebookSettings, NotebookView
 
 logger = logging.getLogger(__name__)
@@ -62,6 +65,14 @@ def _absolute_folder(folder: str) -> Path:
     if not path.is_absolute():
         raise InvalidFolderError("The folder must be an absolute path.")
     return path
+
+
+def _browsable(path: str) -> Path:
+    """A folder to list: `~` expanded, a relative one taken from the api's working folder."""
+    try:
+        return Path(path).expanduser().absolute()
+    except RuntimeError as error:  # `~someone` with no such user
+        raise FolderNotListableError(Path(path), str(error)) from None
 
 
 class InvalidFolderError(ValueError):
@@ -98,14 +109,9 @@ class NoteTaker(Protocol):
     async def run(self) -> None: ...
 
 
-async def session_metas(store: FolderStore) -> list[SessionMeta]:
-    """Every readable session note in the folder."""
-    metas: list[SessionMeta] = []
-    for path in await store.list(SESSIONS_DIR):
-        read = await store.read(path)
-        if read is not None and (meta := read_session_meta(path, read.text)) is not None:
-            metas.append(meta)
-    return metas
+async def session_metas(store: FolderStore, cache: FolderCache) -> list[SessionMeta]:
+    """Every readable session note in the folder, through the shared read cache."""
+    return await cache.session_metas(store)
 
 
 def _cannot_read(folder: Path, reason: str) -> str:
@@ -145,8 +151,13 @@ class NotebookService:
         now: Callable[[], datetime] = _local_now,
         new_id: Callable[[], str] = lambda: uuid4().hex,
         state_lock: asyncio.Lock | None = None,
+        cache: FolderCache | None = None,
+        browser: FolderBrowser | None = None,
     ) -> None:
         self._repository = repository
+        self._browser = browser
+        self.cache = cache or FolderCache()
+        """The read cache every reader of the folder shares."""
         self._folders = folders
         self._default = default_folder
         self._worker = worker
@@ -204,7 +215,9 @@ class NotebookService:
         state = NotebookState()
         unreadable: str | None = None
         try:
-            pending_notes = sum(meta.notes == "pending" for meta in await session_metas(store))
+            pending_notes = sum(
+                meta.notes == "pending" for meta in await session_metas(store, self.cache)
+            )
             state = await load_state(store)
         except FolderUnavailableError as error:
             unreadable = _cannot_read(folder, error.reason)
@@ -222,6 +235,24 @@ class NotebookService:
             ],
             last_error=self._error or unreadable or self._start_error or self._worker.last_error,
             state_rebuilt=self._rebuilt or self._worker.state_rebuilt,
+        )
+
+    async def folders(self, path: str | None) -> FolderListing:
+        """Folders on the machine that runs the api, for choosing the learning folder: inside
+        `path`, or else the folder in use, or else the api user's home."""
+        if self._browser is None:
+            msg = "Browsing folders is not available."
+            raise FolderNotListableError(Path(path or "."), msg)
+        if path is not None:
+            listed = await self._browser.listing(_browsable(path))
+        else:
+            try:
+                listed = await self._browser.listing((await self._folder()).absolute())
+            except FolderNotListableError:
+                listed = await self._browser.listing(Path.home())
+        where, parent, names = listed
+        return FolderListing(
+            path=str(where), parent=str(parent) if parent is not None else None, folders=names
         )
 
     # ------------------------------------------------------------ conversations
@@ -242,7 +273,7 @@ class NotebookService:
                 progress = read_progress(read.text) if read is not None else None
             except BrokenProgressError:
                 progress = None
-            metas = await session_metas(store)
+            metas = await session_metas(store, self.cache)
         except Exception as error:  # never stop a conversation from starting
             logger.warning("The tutor starts without the learning folder's memory: %s", error)
             return ""

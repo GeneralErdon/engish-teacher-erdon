@@ -343,6 +343,22 @@ describe('Speech recognition models', () => {
     expect(await recognition()).toBeInTheDocument()
   })
 
+  it('reports a model catalogue it cannot load, and loads it again', async () => {
+    let down = true
+    const { user } = renderApp(
+      '/settings',
+      fakeApi({ speechModels: () => (down ? failure(503, 'no catalogue')() : undefined) }),
+    )
+    expect(await screen.findByText('no catalogue')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Loading voice settings')).not.toBeInTheDocument()
+
+    down = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await recognition()).toBeInTheDocument()
+    expect(screen.queryByText('no catalogue')).not.toBeInTheDocument()
+  })
+
   it('reports voices it cannot load, and loads them again', async () => {
     let down = true
     const { user } = renderApp(
@@ -905,6 +921,21 @@ describe('Speech recognition engine', () => {
     expect(
       await screen.findByText(
         'Your saved speech recognition model is not installed: Whisper small (English) is used meanwhile.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says the default is used when the catalogue lists no default for the missing model', async () => {
+    const api = fakeApi()
+    api.speechSettings.missing = ['recognition']
+    api.speechModels.models = api.speechModels.models.map((model) =>
+      model.kind === 'recognition' ? { ...model, default: false } : model,
+    )
+    renderApp('/settings', api)
+
+    expect(
+      await screen.findByText(
+        'Your saved speech recognition model is not installed: the default is used meanwhile.',
       ),
     ).toBeInTheDocument()
   })

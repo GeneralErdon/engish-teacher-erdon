@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import type { Schemas } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 
-import { LoadError } from './load-error'
+import { LoadError } from '@/components/load-error'
 import { useSpeechStatus } from './use-speech'
 import { VoiceSettings } from './voice-settings'
 

@@ -11,11 +11,11 @@
 
 export type Task = 'conversation' | 'corrections'
 /**
- * What a chat request is for: a task, the connection test of Settings (`TEST_PROMPT`), or one of
+ * What a chat request is for: a task, the connection test of Settings (`TEST_PROMPT`), one of
  * the note-taker's calls after a conversation (the Notes pass; then, for material, the plan, the
- * exercises and the guide).
+ * exercises and the guide), or its check of the answers the learner asked to have checked.
  */
-export type Prompt = Task | 'test' | 'notes' | 'plan' | 'exercises' | 'guide'
+export type Prompt = Task | 'test' | 'notes' | 'plan' | 'exercises' | 'guide' | 'check'
 
 /** A phrase of each prompt, which the request body carries. */
 export const PROMPT_PHRASE: Record<Prompt, string> = {
@@ -26,6 +26,7 @@ export const PROMPT_PHRASE: Record<Prompt, string> = {
   plan: 'You plan study material',
   exercises: 'You write fill-in-the-blank exercises',
   guide: 'You write a short guide',
+  check: 'You check an English learner',
 }
 
 export interface Mapping {

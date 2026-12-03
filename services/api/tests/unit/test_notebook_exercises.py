@@ -558,3 +558,86 @@ def test_filled_items_and_verdicts_with_spanish_answers() -> None:
 )
 def test_answer_matches_unicode(answer: str, accepted: list[str]) -> None:
     assert answer_matches(answer, accepted)
+
+
+# ---------------------------------------------------------------- the library: never judged twice
+
+
+def test_an_item_followed_by_a_verdict_is_not_filled_again() -> None:
+    # Library spec: "An item whose next line is already a verdict counts as judged, whoever
+    # wrote it", so a check job and a Notes pass near each other never duplicate a line. The
+    # records still say "no verdict": the writer that judged them has not saved state.json yet.
+    text, records = _first_set()
+    filled_text = _filled_in(text)
+    filled = filled_items(filled_text, records)
+    written = write_verdicts(
+        filled_text,
+        [
+            (filled[0], Verdict(records[0].id, correct=True, explanation="")),
+            (filled[1], Verdict(records[1].id, correct=False, explanation="irregular past")),
+        ],
+    )
+
+    assert all(record.verdict is None for record in records)
+    assert filled_items(written, records) == []
+    assert filled_items(written.replace("\n", "\r\n"), records) == []
+
+
+def test_only_the_judged_item_is_skipped() -> None:
+    text, records = _first_set()
+    answered = text.replace(ITEM_1, ITEM_1_WENT, 1)
+    [first] = filled_items(answered, records)
+    judged = write_verdicts(answered, [(first, Verdict(records[0].id, True, ""))])
+    # The learner then answers item 2.
+    later = judged.replace(ITEM_2, ITEM_2_GOED, 1)
+
+    assert filled_items(later, records) == [FilledItem(records[1], "goed")]
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    ["✓", "   ✓", "\t✓ ", "      ✗ went: irregular past", "✗", "   ✓ right!"],
+    ids=["bare", "indented", "tab", "wrong, deeper", "bare cross", "with text"],
+)
+def test_a_verdict_written_by_hand_counts_as_judged(verdict: str) -> None:
+    # Whoever wrote it, by hand or in Obsidian, with any indentation.
+    text, records = _first_set()
+    edited = text.replace(ITEM_1, ITEM_1_WENT + verdict + "\n", 1)
+
+    assert filled_items(edited, records) == []
+
+
+def test_a_verdict_further_down_does_not_count() -> None:
+    # Only the line right after the item: here the next line is its solution callout, and
+    # item 2's own blank is untouched.
+    text, records = _first_set()
+    answered = text.replace(ITEM_1, ITEM_1_WENT, 1).replace(ITEM_2, ITEM_2 + "   ✓\n", 1)
+
+    assert filled_items(answered, records) == [FilledItem(records[0], "went")]
+
+
+@pytest.mark.parametrize(
+    "verdict", ["   ✓", "   ✗ didn't sleep: irregular past"], ids=["right", "wrong"]
+)
+def test_a_verdict_on_the_last_line_without_a_newline_counts(verdict: str) -> None:
+    # The file ends on the verdict line, with no final newline (an editor trimmed it).
+    text, records = _first_set()
+    last = text.removesuffix(
+        "5. I ____ (not / sleep) well last night.\n"
+        "   > [!success]- Solution\n"
+        "   > didn't sleep / did not sleep\n"
+    )
+    last += "5. I didn't sleep (not / sleep) well last night.\n" + verdict
+
+    assert filled_items(last, records) == []
+    assert filled_items(last.replace("\n", "\r\n"), records) == []
+
+
+def test_a_judged_item_is_not_filled_again_in_a_later_set() -> None:
+    # Set 1's item 1 has a verdict; set 2's item 1 has the same prompt and none yet.
+    first, records = _first_set()
+    text, more = append_set(first, key=KEY, exercises=SET, set_number=2, today=LATER)
+    set_1_judged = text.replace(ITEM_1, ITEM_1_WENT + "   ✓\n", 1)
+    both = set_1_judged.replace(ITEM_1, ITEM_1_WENT, 1)  # the next one is set 2's
+
+    assert filled_items(both, [*records, *more]) == [FilledItem(more[0], "went")]

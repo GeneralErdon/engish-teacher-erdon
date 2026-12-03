@@ -51,6 +51,7 @@ def test_openapi_lists_notebook_routes() -> None:
         ("/v1/notebook", "put"),
         ("/v1/notebook/requests", "post"),
         ("/v1/notebook/requests/{request_id}", "delete"),
+        ("/v1/notebook/folders", "get"),
     }
     assert all(paths[path][method]["tags"] == ["notebook"] for path, method in operations)
 
@@ -85,6 +86,11 @@ def test_openapi_lists_notebook_routes() -> None:
     }
     # GET takes no input: it never answers 422.
     assert "422" not in paths["/v1/notebook"]["get"]["responses"]
+    # The folder browser: a listing, or 422 for a path that is not a readable folder.
+    assert body("/v1/notebook/folders", "get", "200") == {
+        "$ref": "#/components/schemas/FolderListing"
+    }
+    assert problem in refs(body("/v1/notebook/folders", "get", "422"))
     # The request bodies are the contracts.
     request_bodies = {
         (path, method): paths[path][method]["requestBody"]["content"]["application/json"]["schema"][

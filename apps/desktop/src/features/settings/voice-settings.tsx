@@ -7,7 +7,7 @@ import type { Schemas } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
 
 import { EngineChoice } from './engine-choice'
-import { LoadError } from './load-error'
+import { LoadError } from '@/components/load-error'
 import { ModelList } from './speech-models'
 import { TurnLength } from './turn-length'
 import {

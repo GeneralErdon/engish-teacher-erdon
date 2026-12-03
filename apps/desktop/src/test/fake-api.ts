@@ -9,6 +9,10 @@ type Task = Schemas['LlmTask']
 type TaskView = Schemas['TaskView']
 type Issue = Schemas['ValidationIssue']
 type Notebook = Schemas['NotebookView']
+type EntryKind = Schemas['EntryKind']
+type Protection = Schemas['Protection']
+type LibraryFile = Schemas['LibraryFile']
+type SearchSnippet = Schemas['SearchSnippet']
 
 /** Every preset, in display order, as `GET /v1/llm/presets` lists them. */
 export const PRESETS: Schemas['ProviderInfo'][] = [
@@ -329,6 +333,193 @@ export const NOTEBOOK: Notebook = {
 export const unusableFolder = (reason = 'Permission denied') =>
   `The learning folder could not be used: ${reason}.`
 
+// ------------------------------------------------------------ the folder browser
+
+/** The api's working folder (the image's `WORKDIR`): where a relative folder to list starts. */
+export const API_WORKDIR = '/app'
+
+/**
+ * Folders on the computer that runs the api, as `GET /v1/notebook/folders` browses them:
+ * absolute, and the folders holding them exist too (`/`, `/home`, …). Dot-folders are there, but
+ * never listed.
+ */
+export const COMPUTER_FOLDERS: readonly string[] = [
+  API_WORKDIR,
+  `${NOTES_DIR}/.tutor`,
+  `${NOTES_DIR}/exercises`,
+  `${NOTES_DIR}/guides`,
+  `${NOTES_DIR}/sessions`,
+  `${API_HOME}/.cache`,
+  `${API_HOME}/Documents`,
+  `${API_HOME}/english`,
+  `${API_HOME}/notes/Spanish`,
+]
+
+/** The api's 422 for a folder the browser cannot list (`FolderNotListableError`). */
+export const notListable = (path: string, reason = 'Permission denied') =>
+  `${path} is not a folder that can be read (${reason.replace(/[. ]+$/, '')}).`
+
+/** How many folders one listing holds at most (`LISTED_MAX`). */
+const FOLDERS_LISTED_MAX = 500
+
+// ------------------------------------------------------------ library
+
+/** Why the note-taker's fixed places cannot be renamed or deleted (`domain.library.paths`). */
+export const PROTECTED_REASON = 'The note-taker keeps this here.'
+/** The api's 422 for a rename that would move an entry to another folder (`services.library`). */
+export const SAME_FOLDER = 'Rename keeps an entry in its folder.'
+/** Characters a name given now may have: new notes and folders, renames (`NAME_MAX`). */
+export const NAME_MAX = 120
+/** The folder deleted entries go to, inside the learning folder (`TRASH_DIR`). */
+export const TRASH = '.trash'
+
+const LIBRARY_PATH_MAX = 1024
+/** Characters a note written through the library may hold (`FILE_TEXT_MAX`). */
+const FILE_TEXT_MAX = 1_000_000
+
+/** When every note and folder of the fake's learning folder last changed, as the api sends it. */
+export const LIBRARY_MODIFIED = '2026-12-02T15:32:00Z'
+/** The same instant in nanoseconds: where every note's version starts from. */
+const LIBRARY_MTIME_NS = 1764689520000000000n
+
+/**
+ * A learning folder as the `/v1/library` routes read it: its folders, and its notes' text by
+ * path. Paths are relative and POSIX (`guides/grammar/past-simple.md`).
+ */
+export interface LibraryFolder {
+  folders: string[]
+  notes: Record<string, string>
+}
+
+/** A learning folder as the api reads it once it is in use: its notes and the panel's figures. */
+export interface LearningFolder {
+  library: LibraryFolder
+  dashboard: Schemas['Dashboard']
+}
+
+const sessionNote = (started: string, ended: string, title: string, said: string) =>
+  [
+    '---',
+    'type: session',
+    `title: ${title}`,
+    `started: '${started}'`,
+    `ended: '${ended}'`,
+    'level: B1',
+    'notes: done',
+    '---',
+    '',
+    '## Conversation',
+    '',
+    `**You:** ${said}`,
+    '',
+  ].join('\n')
+
+/** A note named with spaces, an accent, a capital, `#`, `%` and `?` (Review Focus 3). */
+export const ODD_NOTE = 'guides/Guía #2 100%?.md'
+/** `ODD_NOTE` as its `#/library/…` URL: every segment `encodeURIComponent`'d. */
+export const ODD_NOTE_URL = '/library/guides/Gu%C3%ADa%20%232%20100%25%3F.md'
+
+/**
+ * A learning folder after a few weeks: the note-taker's places (sessions, exercises, guides in a
+ * category, `progress.md`), the learner's own folder and notes, and `ODD_NOTE`.
+ *
+ * Listed in no particular order, notes before the folders that hold them: the api walks the
+ * folder, so the UI sorts. Shown sorted, folders first, sessions newest first:
+ *
+ *     exercises/        past-simple-irregular.md
+ *     guides/           grammar/ (past-simple.md), Guía #2 100%?.md
+ *     sessions/         2026-12-02-1532.md, 2026-12-01-1810.md, 2026-11-30-0900.md
+ *     Travel/           Airport phrases.md
+ *     progress.md
+ *     Weekly plan.md
+ */
+export const LIBRARY: LibraryFolder = {
+  notes: {
+    'sessions/2026-11-30-0900.md': sessionNote(
+      '2026-11-30T09:00:00+01:00',
+      '2026-11-30T09:12:00+01:00',
+      'At the doctor',
+      'I have pain in my back since two days.',
+    ),
+    'Weekly plan.md': '# Weekly plan\n\n- Monday: phrasal verbs\n- Friday: a call with the tutor\n',
+    'sessions/2026-12-02-1532.md': sessionNote(
+      '2026-12-02T15:32:00+01:00',
+      '2026-12-02T15:47:00+01:00',
+      'A job interview',
+      'Yesterday I goed to an interview.',
+    ),
+    [ODD_NOTE]: '# Guía número 2\n\nI am 100% sure: the past simple of "go" is "went".\n',
+    'progress.md': '# Progress\n\n## Goals\n\n- Order food at a restaurant\n- Talk about my work\n',
+    'exercises/past-simple-irregular.md':
+      '# Past simple: irregular verbs\n\n## Set 1\n\n1. Yesterday I ____ (go) to the cinema.\n',
+    'sessions/2026-12-01-1810.md': sessionNote(
+      '2026-12-01T18:10:00+01:00',
+      '2026-12-01T18:31:00+01:00',
+      'Weekend plans',
+      'On Saturday I will go to the beach with my friends.',
+    ),
+    'guides/grammar/past-simple.md':
+      '# The past simple\n\nUse it for finished actions: "I went to the cinema yesterday."\n',
+    'Travel/Airport phrases.md': '# Airport phrases\n\nWhere is the gate for the flight to Lima?\n',
+  },
+  folders: ['sessions', 'Travel', 'guides/grammar', 'guides', 'exercises'],
+}
+
+/**
+ * The progress panel's figures for `LIBRARY` on Wednesday 2 December 2026, as
+ * `GET /v1/library/dashboard` sends them: three sessions since Monday, 12 + 21 + 15 minutes.
+ */
+export const DASHBOARD: Schemas['Dashboard'] = {
+  streak_days: 3,
+  practised_today: true,
+  week_sessions: 3,
+  week_minutes: 48,
+  exercises: { judged: 4, right: 3, to_do: 2 },
+  goals: [
+    { id: null, title: 'Order food at a restaurant' },
+    { id: null, title: 'Talk about my work' },
+  ],
+  goals_error: null,
+  mistakes: [
+    {
+      key: 'past-simple-irregular',
+      label: 'Past simple: irregular verbs',
+      sessions: 3,
+      exercises_path: 'exercises/past-simple-irregular.md',
+    },
+  ],
+  recent: [
+    {
+      path: 'sessions/2026-12-02-1532.md',
+      kind: 'session',
+      title: 'A job interview',
+      modified: LIBRARY_MODIFIED,
+    },
+    {
+      path: 'sessions/2026-12-01-1810.md',
+      kind: 'session',
+      title: 'Weekend plans',
+      modified: LIBRARY_MODIFIED,
+    },
+  ],
+}
+
+/**
+ * Whether the learner may rename or delete an entry, as `domain.library.paths.protection` says:
+ * the note-taker finds its material by `sessions/`, `exercises/`, `guides/` and `progress.md`, and
+ * an exercise file's name is its mistake key.
+ */
+export function protectionOf(path: string, kind: EntryKind): Protection {
+  const fixedFolder = kind === 'folder' && ['sessions', 'exercises', 'guides'].includes(path)
+  if (fixedFolder || (kind === 'file' && path === 'progress.md')) {
+    return { rename: PROTECTED_REASON, delete: PROTECTED_REASON }
+  }
+  if (kind === 'file' && /^exercises\/[^/]+$/.test(path)) {
+    return { rename: PROTECTED_REASON, delete: null }
+  }
+  return { rename: null, delete: null }
+}
+
 /**
  * What a route answers instead of the fake's own answer. A function gets the request and the
  * JSON body the UI sent (if any); returning `undefined` lets the fake answer after all (say, once
@@ -374,6 +565,26 @@ interface Overrides {
   requestMaterial?: Reply
   /** `DELETE /v1/notebook/requests/{id}` */
   dismissRequest?: Reply
+  /** `GET /v1/notebook/folders` (the folder browser) */
+  folders?: Reply
+  /** `GET /v1/library/tree` */
+  libraryTree?: Reply
+  /** `GET /v1/library/file` */
+  libraryFile?: Reply
+  /** `GET /v1/library/dashboard` */
+  dashboard?: Reply
+  /** `GET /v1/library/search` */
+  search?: Reply
+  /** `PUT /v1/library/file` */
+  writeFile?: Reply
+  /** `POST /v1/library/folders` */
+  newFolder?: Reply
+  /** `POST /v1/library/move` */
+  moveEntry?: Reply
+  /** `DELETE /v1/library/entries` */
+  trashEntry?: Reply
+  /** `POST /v1/library/check` */
+  check?: Reply
 }
 
 export interface FakeApi {
@@ -398,6 +609,35 @@ export interface FakeApi {
   notebook: Notebook
   /** Absolute folders the api cannot create or write: saving one answers `unusableFolder()`. */
   unusableFolders: Set<string>
+  /**
+   * The computer's folders the folder browser lists (`COMPUTER_FOLDERS` to start with): add one
+   * to make it exist. Saving a folder creates it, as the api does.
+   */
+  computerFolders: string[]
+  /** Folders there the api's user cannot read: listed in their parent, refused when opened. */
+  unreadableFolders: Set<string>
+  /**
+   * The learning folder the `/v1/library` routes read. Change it between requests to stand for
+   * the note-taker (or the learner, in Obsidian) writing to the folder.
+   */
+  library: LibraryFolder
+  /** What `GET /v1/library/dashboard` answers. */
+  dashboard: Schemas['Dashboard']
+  /**
+   * Learning folders other than the one in use, by absolute folder: saving one in Settings (or
+   * going back to `NOTES_DIR`) makes its notes and figures `library` and `dashboard`, and keeps
+   * those of the folder left here, to come back to. A folder not here reads as the one before.
+   */
+  learningFolders: Map<string, LearningFolder>
+  /**
+   * The note-taker's records of the exercise items it wrote (`state.json`'s `items`). A note's
+   * `items` and `checkable` come from them and its text, as the api derives them.
+   */
+  exercises: ExerciseRecord[]
+  /** Exercise files with a check queued or running: each one's `checking`. */
+  checking: Set<string>
+  /** The last failed check of each exercise file (`check_error`), until its next check starts. */
+  checkErrors: Map<string, string>
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
@@ -688,6 +928,28 @@ class Contract {
     if (value === undefined) return undefined
     return this.constrained('text', value.replace(STRIP_NAME, ''), { min: 1, max: 500 })
   }
+
+  /**
+   * `_LibraryPath`: 1–1024 characters, kept as sent. The path's own rules (`library_path`) come
+   * after the contract, as a `ProblemDetail`.
+   */
+  libraryPath(field: string): string | undefined {
+    const value = this.string(field)
+    if (value === undefined) return undefined
+    return this.constrained(field, value, { min: 1, max: LIBRARY_PATH_MAX })
+  }
+
+  /** `FileWrite.text`: at most 1,000,000 characters, kept as sent (empty is a note too). */
+  noteText(): string | undefined {
+    const value = this.string('text')
+    if (value === undefined) return undefined
+    return this.constrained('text', value, { min: 0, max: FILE_TEXT_MAX })
+  }
+
+  /** `FileWrite.version`: required, but `null` (create, only if absent) is a value. */
+  version(): string | null | undefined {
+    return this.body['version'] === null ? null : this.string('version')
+  }
 }
 
 function parseProviderCreate(raw: unknown) {
@@ -777,6 +1039,39 @@ function parseMaterialRequest(raw: unknown) {
   return { text }
 }
 
+function parseFileWrite(raw: unknown) {
+  const body = new Contract(raw, ['path', 'text', 'version'])
+  const path = body.libraryPath('path')
+  const text = body.noteText()
+  const version = body.version()
+  if (path === undefined || text === undefined || version === undefined || body.failed) {
+    return body.refusal()
+  }
+  return { path, text, version }
+}
+
+function parseNewFolder(raw: unknown) {
+  const body = new Contract(raw, ['path'])
+  const path = body.libraryPath('path')
+  if (path === undefined || body.failed) return body.refusal()
+  return { path }
+}
+
+function parseMoveRequest(raw: unknown) {
+  const body = new Contract(raw, ['source', 'target'])
+  const source = body.libraryPath('source')
+  const target = body.libraryPath('target')
+  if (source === undefined || target === undefined || body.failed) return body.refusal()
+  return { source, target }
+}
+
+function parseCheckRequest(raw: unknown) {
+  const body = new Contract(raw, ['path'])
+  const path = body.libraryPath('path')
+  if (path === undefined || body.failed) return body.refusal()
+  return { path }
+}
+
 /**
  * A saved folder as the api resolves it (`_absolute_folder`, `Path(folder).expanduser()`): `~` is
  * the api user's home, repeated `/`, `.` parts and a trailing `/` go, and anything still relative
@@ -798,6 +1093,356 @@ function absoluteFolder(folder: string): string | Response {
       .filter((part) => part !== '' && part !== '.')
       .join('/')
   )
+}
+
+/**
+ * A folder to list as the api takes it (`_browsable`, `Path(path).expanduser().absolute()`): `~`
+ * is the api user's home, a relative folder starts at `API_WORKDIR` (`""` is that folder), and
+ * repeated `/`, `.` parts and a trailing `/` go. `..` is kept, as pathlib keeps it, and not
+ * followed here: such a folder does not exist in the fake. Every `~name` is an unknown user.
+ */
+function browsable(path: string): string | Response {
+  if (path.startsWith('~') && path !== '~' && !path.startsWith('~/')) {
+    const shown = path
+      .split('/')
+      .filter((part) => part !== '' && part !== '.')
+      .join('/')
+    return problem(422, notListable(shown, 'Could not determine home directory.'))
+  }
+  const home = path === '~' || path.startsWith('~/')
+  return absoluteFolder(home || path.startsWith('/') ? path : `${API_WORKDIR}/${path}`)
+}
+
+/** `repr()` of a Python `str`, as the api quotes a path in its messages: `'a/b.md'`. */
+function pythonRepr(text: string): string {
+  const quote = text.includes("'") && !text.includes('"') ? '"' : "'"
+  const escapes: Record<string, string> = { '\\': '\\\\', '\n': '\\n', '\r': '\\r', '\t': '\\t' }
+  const body = Array.from(text, (char) => {
+    if (char === quote) return `\\${quote}`
+    const escaped = escapes[char]
+    if (escaped !== undefined) return escaped
+    const code = char.codePointAt(0) ?? 0
+    return code < 0x20 || code === 0x7f ? `\\x${code.toString(16).padStart(2, '0')}` : char
+  })
+  return `${quote}${body.join('')}${quote}`
+}
+
+/** A C0 control character or DEL, which `_has_control` refuses in a path. */
+const hasControl = (text: string) =>
+  Array.from(text).some((char) => {
+    const code = char.codePointAt(0) ?? 0
+    return code < 0x20 || code === 0x7f
+  })
+
+/**
+ * `raw` as `domain.library.paths.library_path` takes it: a relative POSIX path that stays in the
+ * folder and reaches no hidden entry (`note`: a Markdown file too). Else the api's 422.
+ */
+function libraryPath(raw: string, { note }: { note: boolean }): string | Response {
+  const shown = pythonRepr(raw)
+  if (!raw) return problem(422, 'The path is empty.')
+  if (codePoints(raw) > LIBRARY_PATH_MAX) {
+    return problem(422, `The path is longer than ${String(LIBRARY_PATH_MAX)} characters.`)
+  }
+  if (raw.includes('\\') || hasControl(raw)) {
+    return problem(422, `${shown} holds a character a path cannot have.`)
+  }
+  if (raw.startsWith('/')) return problem(422, `${shown} must be relative to the learning folder.`)
+  for (const segment of raw.split('/')) {
+    if (!segment.replaceAll(' ', '')) return problem(422, `${shown} has an empty part.`)
+    if (segment === '..') return problem(422, `${shown} leads out of the learning folder.`)
+    if (segment.startsWith('.')) {
+      return problem(422, `${shown} names a hidden entry; names cannot start with a dot.`)
+    }
+  }
+  if (note && !raw.endsWith('.md')) return problem(422, `${shown} is not a Markdown note (.md).`)
+  return raw
+}
+
+/** Listed by the api: no segment starting with a dot (`.tutor/`, `.trash/`, `.obsidian/`). */
+const visibleInLibrary = (path: string) => !path.split('/').some((part) => part.startsWith('.'))
+
+/** The folder that holds `path` (`''`: the learning folder itself). */
+const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+/** The last segment of `path`. */
+const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+/** The folders that hold `path`, outermost first. */
+function foldersHolding(path: string): string[] {
+  const parts = path.split('/').slice(0, -1)
+  return parts.map((_, index) => parts.slice(0, index + 1).join('/'))
+}
+
+/** `_check_new_name`: a name given now (a new note or folder, a rename) has at most 120 characters. */
+const longName = (path: string) =>
+  codePoints(nameOf(path)) > NAME_MAX
+    ? problem(422, `The name is longer than ${String(NAME_MAX)} characters.`)
+    : undefined
+
+/** `PurePosixPath.stem` and `.suffix` on Python 3.14: `a.tar.gz` is `a.tar` and `.gz`. */
+function splitSuffix(name: string): [stem: string, suffix: string] {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+}
+
+/**
+ * `domain.library.paths.trash_target`: `.trash/<path>`, numbered ` 2`, ` 3`… before a note's
+ * extension (at the end of a folder's name) while that place is `taken`.
+ */
+function trashTarget(path: string, kind: EntryKind, taken: ReadonlySet<string>): string {
+  const target = `${TRASH}/${path}`
+  if (!taken.has(target)) return target
+  const [stem, suffix] = kind === 'file' ? splitSuffix(nameOf(target)) : [nameOf(target), '']
+  for (let number = 2; ; number += 1) {
+    const candidate = `${parentOf(target)}/${stem} ${String(number)}${suffix}`
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
+/**
+ * What a note's version is built from on disk (`mtime_ns`, `size`): any change to the text gives
+ * another version, as a write gives the file a new mtime. The fake's "mtime" is the folder's
+ * instant plus a hash of the text (FNV-1a), so the same text always has the same version.
+ */
+function versionOf(text: string): string {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0
+  }
+  const size = new TextEncoder().encode(text).length
+  return `${String(LIBRARY_MTIME_NS + BigInt(hash))}-${String(size)}`
+}
+
+/** A YAML scalar as the fake reads front matter: enough for `key: value` lines. */
+function scalar(value: string): Schemas['JsonValue'] {
+  if (value === 'null' || value === '~' || value === '') return null
+  if (value === 'true' || value === 'false') return value === 'true'
+  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value)
+  const quoted = /^'(.*)'$|^"(.*)"$/.exec(value)
+  return quoted ? (quoted[1] ?? quoted[2] ?? '') : value
+}
+
+/** A note's front matter (`null` without one) and its body, split as the api splits them. */
+function frontMatter(text: string): {
+  properties: Record<string, Schemas['JsonValue']> | null
+  body: string
+} {
+  const block = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text)
+  if (!block) return { properties: null, body: text }
+  const properties: Record<string, Schemas['JsonValue']> = {}
+  for (const line of (block[1] ?? '').split('\n')) {
+    const pair = /^([^:#\s][^:]*):\s*(.*)$/.exec(line)
+    if (pair) properties[pair[1] ?? ''] = scalar((pair[2] ?? '').trim())
+  }
+  return { properties, body: text.slice(block[0].length) }
+}
+
+const stem = (path: string) => (path.split('/').at(-1) ?? path).replace(/\.[^.]*$/, '')
+
+/** `domain.library.notes.note_title`: the front matter's title, the first `# ` heading, the name. */
+function noteTitle(path: string, text: string): string {
+  const { properties, body } = frontMatter(text)
+  const title = properties?.['title']
+  if (typeof title === 'string' && title.trim()) return title.trim()
+  for (const line of body.split('\n')) {
+    const heading = line.startsWith('# ') ? line.slice(2).trim() : ''
+    if (heading) return heading
+  }
+  return stem(path)
+}
+
+/** `domain.library.notes.note_kind`. */
+function noteKind(path: string, properties: Record<string, Schemas['JsonValue']> | null) {
+  if (path === 'progress.md') return 'progress'
+  const declared = properties?.['type']
+  if (declared === 'session' || declared === 'exercises' || declared === 'guide') return declared
+  if (path.startsWith('exercises/')) return 'exercises'
+  if (path.startsWith('guides/')) return 'guide'
+  return 'note'
+}
+
+/** A note as `GET /v1/library/file` answers it; its version changes whenever its text does. */
+function libraryFile(path: string, text: string): LibraryFile {
+  const { properties } = frontMatter(text)
+  const kind = noteKind(path, properties)
+  return {
+    path,
+    text,
+    version: versionOf(text),
+    title: noteTitle(path, text),
+    kind,
+    properties,
+    properties_error: null,
+    items: [],
+    checkable: 0,
+    checking: false,
+    check_error: null,
+    notes_pending: kind === 'session' && properties?.['notes'] === 'pending',
+    protection: protectionOf(path, 'file'),
+  }
+}
+
+// ------------------------------------------------------------ exercises (`domain.notebook.exercises`)
+
+/**
+ * An exercise item the note-taker wrote and keeps a record of (`state.json`'s `items`): where it
+ * is (its file, its `## Set N` and its number), its prompt with one `____`, the answers accepted,
+ * and its verdict once judged.
+ */
+export interface ExerciseRecord {
+  id: string
+  path: string
+  set: number
+  number: number
+  prompt: string
+  answers: string[]
+  verdict: Schemas['ExerciseItemView']['verdict']
+}
+
+/** One verdict for the note-taker to write under its item (`write_verdicts`). */
+export interface ExerciseVerdict {
+  record: ExerciseRecord
+  correct: boolean
+  explanation: string
+}
+
+const BLANK = '____'
+const VERDICT_RIGHT = '✓'
+const VERDICT_WRONG = '✗'
+
+/** Python's `str.splitlines(keepends=True)`, which the api finds an item's line with. */
+const PY_BREAKS = '\\n\\r\\v\\f\\x1c-\\x1e\\x85\\u2028\\u2029'
+const PY_LINE = new RegExp(`[^${PY_BREAKS}]*(?:\\r\\n|[${PY_BREAKS}]|$)`, 'gu')
+const pyLines = (text: string) => (text.match(PY_LINE) ?? []).filter((line) => line !== '')
+/** `line.rstrip("\r\n")` */
+const withoutBreak = (line: string) => line.replace(/[\r\n]+$/, '')
+/** Python's `str.strip()` */
+const pyStrip = (text: string) => text.replace(STRIP_KEY, '')
+/** `" ".join(text.split())` */
+const oneLine = (text: string) =>
+  text
+    .split(new RegExp(`[${PYTHON_SPACE}]+`, 'u'))
+    .filter((word) => word !== '')
+    .join(' ')
+
+/** `_item_line`: item `number`'s line inside `## Set <set>` (`## Set <set> <anything>`). */
+function itemLine(lines: readonly string[], set: number, number: number): number | undefined {
+  let inSet = false
+  for (const [index, line] of lines.entries()) {
+    if (line.startsWith('## ')) {
+      const heading = withoutBreak(line)
+      inSet = heading === `## Set ${String(set)}` || heading.startsWith(`## Set ${String(set)} `)
+      continue
+    }
+    if (inSet && line.startsWith(`${String(number)}. `)) return index
+  }
+  return undefined
+}
+
+/** `_answer`: what the learner wrote in place of the blank, if the line still reads as the prompt. */
+function writtenAnswer(line: string, number: number, prompt: string): string | null {
+  const content = withoutBreak(line).slice(`${String(number)}. `.length)
+  if (content.includes(BLANK)) return null
+  const at = prompt.indexOf(BLANK)
+  const before = pyStrip(prompt.slice(0, at))
+  const after = pyStrip(prompt.slice(at + BLANK.length))
+  const written = pyStrip(content)
+  if (written.length < before.length + after.length) return null
+  if (!(written.startsWith(before) && written.endsWith(after))) return null
+  const answer = pyStrip(written.slice(before.length, written.length - after.length))
+  return answer || null
+}
+
+/** `_judged`: the item's next line is already a verdict, whoever wrote it. */
+function judgedLine(lines: readonly string[], index: number): boolean {
+  const following = pyStrip(lines[index + 1] ?? '')
+  return following.startsWith(VERDICT_RIGHT) || following.startsWith(VERDICT_WRONG)
+}
+
+/** `filled_items`: the unjudged items whose blank the learner replaced, with what they wrote. */
+function filledItems(text: string, records: readonly ExerciseRecord[]) {
+  const lines = pyLines(text)
+  const filled: { record: ExerciseRecord; answer: string }[] = []
+  for (const record of records) {
+    if (record.verdict !== null) continue
+    const index = itemLine(lines, record.set, record.number)
+    if (index === undefined || judgedLine(lines, index)) continue
+    const answer = writtenAnswer(lines[index] ?? '', record.number, record.prompt)
+    if (answer !== null) filled.push({ record, answer })
+  }
+  return filled
+}
+
+/** `answer_matches`: equal to an accepted answer, ignoring case, spacing and final punctuation. */
+function answerMatches(answer: string, accepted: readonly string[]): boolean {
+  const normal = (text: string) => oneLine(fold(text)).replace(/[.!? ]+$/, '')
+  return accepted.some((candidate) => normal(candidate) === normal(answer))
+}
+
+/** `write_verdicts`: one line under each item, before its callout: `✓`, or `✗ <answer>: <why>`. */
+export function writeVerdicts(text: string, verdicts: readonly ExerciseVerdict[]): string {
+  const lines = pyLines(text)
+  const inserts: [number, string][] = []
+  for (const { record, correct, explanation } of verdicts) {
+    const index = itemLine(lines, record.set, record.number)
+    if (index === undefined) continue
+    const expected = oneLine(record.answers[0] ?? '')
+    const mark = correct
+      ? `   ${VERDICT_RIGHT}`
+      : `   ${VERDICT_WRONG} ${expected}: ${oneLine(explanation)}`
+    inserts.push([index, mark])
+  }
+  for (const [index, mark] of inserts.toSorted(([a], [b]) => b - a)) {
+    if (!(lines[index] ?? '').endsWith('\n')) lines[index] = `${lines[index] ?? ''}\n`
+    lines.splice(index + 1, 0, `${mark}\n`)
+  }
+  return lines.join('')
+}
+
+const SEARCH_MIN = 2
+const SEARCH_LIMIT = 50
+const SNIPPETS_PER_NOTE = 2
+const SNIPPET_SIDE = 60
+
+/** One character without case or accents (`domain.library.search`): "Í" is "i". */
+const foldChar = (char: string) => fold(char.normalize('NFKD').replace(/\p{M}/gu, ''))
+const foldText = (text: string) => Array.from(text, foldChar).join('')
+
+/** Where `needle` starts in `haystack` at or after `from`, by code points; -1 if nowhere. */
+function findFrom(haystack: string[], needle: string[], from: number) {
+  for (let start = from; start + needle.length <= haystack.length; start += 1) {
+    if (needle.every((char, offset) => haystack[start + offset] === char)) return start
+  }
+  return -1
+}
+
+/** Up to two `(before, match, after)` snippets around `query` in `text`, as the note wrote it. */
+function snippetsOf(query: string, text: string): SearchSnippet[] {
+  const chars = Array.from(text)
+  const folded: string[] = []
+  const origins: number[] = []
+  chars.forEach((char, index) => {
+    for (const piece of Array.from(foldChar(char))) {
+      folded.push(piece)
+      origins.push(index)
+    }
+  })
+  const wanted = Array.from(query)
+  const found: SearchSnippet[] = []
+  let start = findFrom(folded, wanted, 0)
+  while (start !== -1 && found.length < SNIPPETS_PER_NOTE) {
+    const first = origins[start] ?? 0
+    let last = (origins[start + wanted.length - 1] ?? 0) + 1
+    while (last < chars.length && !foldChar(chars[last] ?? '')) last += 1
+    found.push({
+      before: chars.slice(Math.max(0, first - SNIPPET_SIDE), first).join(''),
+      match: chars.slice(first, last).join(''),
+      after: chars.slice(last, last + SNIPPET_SIDE).join(''),
+    })
+    const next = origins.findIndex((origin) => origin >= last + SNIPPET_SIDE)
+    start = next === -1 ? -1 : findFrom(folded, wanted, next)
+  }
+  return found
 }
 
 /**
@@ -837,6 +1482,14 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     advancing: new Set(),
     notebook: structuredClone(NOTEBOOK),
     unusableFolders: new Set(),
+    computerFolders: [...COMPUTER_FOLDERS],
+    unreadableFolders: new Set(),
+    library: structuredClone(LIBRARY),
+    dashboard: structuredClone(DASHBOARD),
+    learningFolders: new Map(),
+    exercises: [],
+    checking: new Set(),
+    checkErrors: new Map(),
     learner: { level: 'B1', explanations: 'native', native_language: 'es', source: 'environment' },
     speech: {
       recognition: {
@@ -1023,6 +1676,20 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
       if (path.includes('\0')) return problem(422, unusableFolder('embedded null byte'))
       if (api.unusableFolders.has(path)) return problem(422, unusableFolder())
       folder = path
+      // Saving makes the folder (`ensure`): the folder browser finds it from now on.
+      if (!api.computerFolders.includes(path)) api.computerFolders.push(path)
+    }
+    // The `/v1/library` routes read the folder in use from now on; the one left keeps its notes.
+    const next = folder ?? NOTES_DIR
+    const contents = api.learningFolders.get(next)
+    if (contents && next !== api.notebook.folder) {
+      api.learningFolders.set(api.notebook.folder, {
+        library: api.library,
+        dashboard: api.dashboard,
+      })
+      api.learningFolders.delete(next)
+      api.library = contents.library
+      api.dashboard = contents.dashboard
     }
     api.notebook = {
       ...api.notebook,
@@ -1052,6 +1719,290 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
       failed_requests: failed.filter((request) => request.id !== id),
     }
     return json(api.notebook)
+  }
+
+  /** Every folder on the computer: those in `computerFolders`, the folders holding them, `/`. */
+  const everyComputerFolder = () => {
+    const all = new Set(['/'])
+    for (const folder of api.computerFolders) {
+      const parts = folder.split('/').filter(Boolean)
+      for (let end = 1; end <= parts.length; end++) all.add(`/${parts.slice(0, end).join('/')}`)
+    }
+    return all
+  }
+
+  /**
+   * `LocalFolderBrowser.listing`: the folders directly in `path` (no dot-folders, sorted ignoring
+   * case, at most 500) and its parent (`null` at the root), or why it cannot be read.
+   */
+  const foldersIn = (path: string): Schemas['FolderListing'] | string => {
+    const all = everyComputerFolder()
+    if (!all.has(path)) return notListable(path, 'it does not exist')
+    if (api.unreadableFolders.has(path)) return notListable(path)
+    const prefix = path === '/' ? '/' : `${path}/`
+    const names = [...all]
+      .filter((folder) => folder.startsWith(prefix) && folder !== prefix)
+      .map((folder) => folder.slice(prefix.length))
+      .filter((name) => !name.includes('/') && !name.startsWith('.'))
+      .sort((a, b) => (fold(a) < fold(b) ? -1 : fold(a) > fold(b) ? 1 : 0))
+    const parent = path === '/' ? null : path.slice(0, path.lastIndexOf('/')) || '/'
+    return { path, parent, folders: names.slice(0, FOLDERS_LISTED_MAX) }
+  }
+
+  /**
+   * `GET /v1/notebook/folders`: inside `path`, or, with no `path` at all, the folder in use, else
+   * the api user's home. An empty `path` is the api's working folder, as for the api.
+   */
+  const listFolders = (path: string | null) => {
+    let listed: Schemas['FolderListing'] | string
+    if (path === null) {
+      listed = foldersIn(api.notebook.folder)
+      if (typeof listed === 'string') listed = foldersIn(API_HOME)
+    } else {
+      const where = browsable(path)
+      if (where instanceof Response) return where
+      listed = foldersIn(where)
+    }
+    return typeof listed === 'string' ? problem(422, listed) : json(listed)
+  }
+
+  // ------------------------------------------------------------ library
+
+  /** The notes the api lists: Markdown files outside hidden folders. */
+  const listedNotes = () =>
+    Object.entries(api.library.notes).filter(
+      ([path]) => visibleInLibrary(path) && path.endsWith('.md'),
+    )
+
+  /**
+   * A note as `LibraryService._view` answers it: with its recorded exercise items, the filled
+   * ones not judged yet (`checkable`), and its check (`checking`, `check_error`).
+   */
+  const fileView = (path: string, text: string): LibraryFile => {
+    const records = api.exercises.filter((record) => record.path === path)
+    return {
+      ...libraryFile(path, text),
+      items: records.map(({ id, set, number, verdict }) => ({ id, set, number, verdict })),
+      checkable: filledItems(text, records).length,
+      checking: api.checking.has(path),
+      check_error: api.checkErrors.get(path) ?? null,
+    }
+  }
+
+  /** `GET /v1/library/tree`: every folder and note, flat, in the folder's own order. */
+  const libraryTree = () => {
+    const entry = (path: string, kind: EntryKind): Schemas['TreeEntry'] => ({
+      path,
+      kind,
+      modified: LIBRARY_MODIFIED,
+      protection: protectionOf(path, kind),
+    })
+    return json({
+      entries: [
+        ...listedNotes().map(([path]) => entry(path, 'file')),
+        ...api.library.folders.filter(visibleInLibrary).map((path) => entry(path, 'folder')),
+      ],
+    } satisfies Schemas['LibraryTree'])
+  }
+
+  /** `GET /v1/library/file?path=`: the note as it is now, 404 when it is not there. */
+  const readNote = (raw: string | null) => {
+    if (raw === null) return malformed([issue(['query', 'path'], 'Field required', 'missing')])
+    const path = libraryPath(raw, { note: true })
+    if (path instanceof Response) return path
+    const text = api.library.notes[path]
+    if (text === undefined) return problem(404, `${path} does not exist.`)
+    return json(fileView(path, text))
+  }
+
+  /** `GET /v1/library/search?q=`: name matches first, then content matches, at most 50. */
+  const searchNotes = (raw: string | null) => {
+    if (raw === null) return malformed([issue(['query', 'q'], 'Field required', 'missing')])
+    const wanted = foldText(raw.trim())
+    const byName: Schemas['SearchResult'][] = []
+    const byText: Schemas['SearchResult'][] = []
+    if (codePoints(wanted) >= SEARCH_MIN) {
+      for (const [path, text] of listedNotes()) {
+        const title = noteTitle(path, text)
+        const nameMatch = foldText(title).includes(wanted) || foldText(stem(path)).includes(wanted)
+        const snippets = snippetsOf(wanted, text)
+        if (nameMatch) byName.push({ path, title, name_match: true, snippets })
+        else if (snippets.length > 0) byText.push({ path, title, name_match: false, snippets })
+      }
+    }
+    return json({
+      results: [...byName, ...byText].slice(0, SEARCH_LIMIT),
+    } satisfies Schemas['SearchResults'])
+  }
+
+  /** Every path on the fake's disk: files of any kind, folders, and the folders holding them. */
+  const onDisk = () => {
+    const paths = new Set(api.library.folders)
+    for (const path of Object.keys(api.library.notes)) {
+      paths.add(path)
+      for (const folder of foldersHolding(path)) paths.add(folder)
+    }
+    return paths
+  }
+
+  /** What the api's scan finds at `path`: a folder, a note (`.md` only), or nothing. */
+  const kindAt = (path: string): EntryKind | undefined => {
+    const paths = onDisk()
+    if (!paths.has(path)) return undefined
+    if (api.library.notes[path] === undefined) return 'folder'
+    return path.endsWith('.md') ? 'file' : undefined
+  }
+
+  /** `path` and the folders holding it exist afterwards, as `mkdir(parents=True)` leaves them. */
+  const makeFolders = (path: string) => {
+    for (const folder of [...foldersHolding(path), path]) {
+      if (folder && !api.library.folders.includes(folder)) api.library.folders.push(folder)
+    }
+  }
+
+  /** A file (not a folder) on the way to `path`: the disk cannot make folders through it. */
+  const fileOnTheWay = (path: string) =>
+    foldersHolding(path).some((folder) => api.library.notes[folder] !== undefined)
+
+  /** `os.rename`: `source` and everything inside it go to `target`. */
+  const relocate = (source: string, target: string) => {
+    const moved = (path: string) =>
+      path === source
+        ? target
+        : path.startsWith(`${source}/`)
+          ? target + path.slice(source.length)
+          : path
+    makeFolders(parentOf(target))
+    api.library.notes = Object.fromEntries(
+      Object.entries(api.library.notes).map(([path, text]) => [moved(path), text]),
+    )
+    api.library.folders = api.library.folders.map(moved)
+  }
+
+  /**
+   * `PUT /v1/library/file`: written only over the version it was based on; `version: null`
+   * creates the note, only if nothing is there. Otherwise 409 `LibraryConflict` with the note as
+   * it is now (`null`: gone), and nothing is written.
+   */
+  const writeNote = (raw: unknown) => {
+    const write = parseFileWrite(raw)
+    if (write instanceof Response) return write
+    const path = libraryPath(write.path, { note: true })
+    if (path instanceof Response) return path
+    if (write.version === null) {
+      const refused = longName(path)
+      if (refused) return refused
+    }
+    const text = api.library.notes[path]
+    if (text === undefined && kindAt(path) === 'folder') {
+      return problem(422, 'The learning folder could not be read: Is a directory.')
+    }
+    const current = text === undefined ? null : fileView(path, text)
+    if ((current?.version ?? null) !== write.version) {
+      return json({ current } satisfies Schemas['LibraryConflict'], 409)
+    }
+    if (fileOnTheWay(path)) {
+      return problem(422, 'The learning folder could not be written: File exists.')
+    }
+    makeFolders(parentOf(path))
+    api.library.notes[path] = write.text
+    return json(fileView(path, write.text))
+  }
+
+  /** `POST /v1/library/folders`: 201 with no content, 409 when anything is there already. */
+  const makeFolder = (raw: unknown) => {
+    const folder = parseNewFolder(raw)
+    if (folder instanceof Response) return folder
+    const path = libraryPath(folder.path, { note: false })
+    if (path instanceof Response) return path
+    const refused = longName(path)
+    if (refused) return refused
+    if (onDisk().has(path)) return problem(409, `${path} already exists.`)
+    if (fileOnTheWay(path)) {
+      return problem(422, 'The learning folder could not be written: Not a directory.')
+    }
+    makeFolders(path)
+    return json(null, 201)
+  }
+
+  /**
+   * `POST /v1/library/move`: a rename within the entry's folder, refused in `LibraryService.move`'s
+   * order: the paths, the same folder, the source there, a note stays a note, the new name's
+   * length, the note-taker's places, then nothing at the target.
+   */
+  const moveEntry = (raw: unknown) => {
+    const move = parseMoveRequest(raw)
+    if (move instanceof Response) return move
+    const source = libraryPath(move.source, { note: false })
+    if (source instanceof Response) return source
+    const target = libraryPath(move.target, { note: false })
+    if (target instanceof Response) return target
+    if (parentOf(source) !== parentOf(target)) return problem(422, SAME_FOLDER)
+    const kind = kindAt(source)
+    if (kind === undefined) return problem(404, `${source} does not exist.`)
+    if (kind === 'file') {
+      const note = libraryPath(target, { note: true })
+      if (note instanceof Response) return note
+    }
+    const tooLong = longName(target)
+    if (tooLong) return tooLong
+    const kept = protectionOf(source, kind).rename
+    if (kept) return problem(409, kept)
+    if (onDisk().has(target)) return problem(409, `${target} already exists.`)
+    relocate(source, target)
+    return json({ path: target } satisfies Schemas['MoveResult'])
+  }
+
+  /**
+   * `DELETE /v1/library/entries?path=`: the entry moves to `.trash/<its path>`, numbered when
+   * that place is taken. Nothing is erased; the trash is hidden from every listing.
+   */
+  const trashEntry = (raw: string | null) => {
+    if (raw === null) return malformed([issue(['query', 'path'], 'Field required', 'missing')])
+    const path = libraryPath(raw, { note: false })
+    if (path instanceof Response) return path
+    const kind = kindAt(path)
+    if (kind === undefined) return problem(404, `${path} does not exist.`)
+    const kept = protectionOf(path, kind).delete
+    if (kept) return problem(409, kept)
+    const place = parentOf(`${TRASH}/${path}`)
+    const taken = new Set([...onDisk()].filter((entry) => parentOf(entry) === place))
+    const destination = trashTarget(path, kind, taken)
+    relocate(path, destination)
+    return json({ trashed_to: destination } satisfies Schemas['TrashResult'])
+  }
+
+  /**
+   * `POST /v1/library/check` (`LibraryService.check`): the exact answers are graded at once, a
+   * `✓` under each; the rest go to the note-taker, whose check stays queued (`checking`) until
+   * the test ends it. 202 with the note as it is then.
+   */
+  const checkAnswers = (raw: unknown) => {
+    const check = parseCheckRequest(raw)
+    if (check instanceof Response) return check
+    const path = libraryPath(check.path, { note: true })
+    if (path instanceof Response) return path
+    const text = api.library.notes[path]
+    if (text === undefined) return problem(404, `${path} does not exist.`)
+    const filled = filledItems(
+      text,
+      api.exercises.filter((record) => record.path === path),
+    )
+    const exact = filled.filter(({ record, answer }) => answerMatches(answer, record.answers))
+    let checked = text
+    if (exact.length > 0) {
+      checked = writeVerdicts(
+        text,
+        exact.map(({ record }) => ({ record, correct: true, explanation: '' })),
+      )
+      api.library.notes[path] = checked
+      const right = new Set(exact.map(({ record }) => record.id))
+      api.exercises = api.exercises.map((record) =>
+        right.has(record.id) ? { ...record, verdict: 'right' } : record,
+      )
+    }
+    if (filled.length > exact.length) api.checking.add(path)
+    return json(fileView(path, checked), 202)
   }
 
   // ------------------------------------------------------------ speech
@@ -1098,7 +2049,7 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
   }
 
   api.fetch.mockImplementation(async (request: Request) => {
-    const { pathname } = new URL(request.url)
+    const { pathname, searchParams } = new URL(request.url)
     const route = `${request.method} ${pathname}`
     requests.push(route)
     let body: unknown = undefined
@@ -1172,6 +2123,28 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
         return reply(request, body, overrides.saveNotebook, () => saveNotebook(body))
       case 'POST /v1/notebook/requests':
         return reply(request, body, overrides.requestMaterial, () => requestMaterial(body))
+      case 'GET /v1/notebook/folders':
+        return reply(request, body, overrides.folders, () => listFolders(searchParams.get('path')))
+      case 'GET /v1/library/tree':
+        return reply(request, body, overrides.libraryTree, libraryTree)
+      case 'GET /v1/library/file':
+        return reply(request, body, overrides.libraryFile, () => readNote(searchParams.get('path')))
+      case 'GET /v1/library/dashboard':
+        return reply(request, body, overrides.dashboard, () => json(api.dashboard))
+      case 'GET /v1/library/search':
+        return reply(request, body, overrides.search, () => searchNotes(searchParams.get('q')))
+      case 'PUT /v1/library/file':
+        return reply(request, body, overrides.writeFile, () => writeNote(body))
+      case 'POST /v1/library/folders':
+        return reply(request, body, overrides.newFolder, () => makeFolder(body))
+      case 'POST /v1/library/move':
+        return reply(request, body, overrides.moveEntry, () => moveEntry(body))
+      case 'DELETE /v1/library/entries':
+        return reply(request, body, overrides.trashEntry, () =>
+          trashEntry(searchParams.get('path')),
+        )
+      case 'POST /v1/library/check':
+        return reply(request, body, overrides.check, () => checkAnswers(body))
       default: {
         const failedRequest = /^\/v1\/notebook\/requests\/([^/]+)$/.exec(pathname)
         if (failedRequest && request.method === 'DELETE') {

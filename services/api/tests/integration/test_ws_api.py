@@ -48,7 +48,9 @@ from vt_api.main import create_app
 from vt_api.ports.notebook import FileText
 from vt_api.ports.speech import ModelFiles
 from vt_api.realtime import session as realtime_session
+from vt_api.services.folder_cache import FolderCache
 from vt_api.services.learner import LearnerService
+from vt_api.services.library import LibraryService
 from vt_api.services.llm import LlmService
 from vt_api.services.notebook import NotebookService
 from vt_api.services.notebook_worker import NotebookWorker
@@ -196,9 +198,10 @@ def _notebook(
     database: Database, llm: LlmService, learner: LearnerService, notes_dir: Path
 ) -> tuple[NotebookService, WatchedWorker, WatchedGate]:
     """As `build_container` wires them: the worker built first, with a closure over the service
-    for Automatic material; one gate and one `state.json` lock for both."""
+    for Automatic material; one gate, one `state.json` lock and one read cache for both."""
     gate = WatchedGate()
     state_lock = asyncio.Lock()
+    cache = FolderCache()
     ids = itertools.count(1)
 
     async def auto_material() -> bool:
@@ -213,6 +216,7 @@ def _notebook(
         now=lambda: datetime.now().astimezone(),
         new_id=lambda: f"w{next(ids)}",
         state_lock=state_lock,
+        cache=cache,
     )
     notebook = NotebookService(
         repository=SqlNotebookSettingsRepository(database),
@@ -221,6 +225,7 @@ def _notebook(
         worker=worker,
         gate=gate,
         state_lock=state_lock,
+        cache=cache,
     )
     return notebook, worker, gate
 
@@ -306,6 +311,7 @@ def _wiring(
         learner=learner_service,
         speech=speech,
         notebook=notebook,
+        library=LibraryService(notebook=notebook, worker=worker, cache=notebook.cache),
     )
     return Wiring(container, notebook, worker, gate, notes_dir)
 

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You check an English learner" }]
+  },
+  "response": {
+    "status": 500,
+    "headers": { "Content-Type": "application/json", "x-should-retry": "false" },
+    "jsonBody": {
+      "error": {
+        "message": "The model crashed while serving {{request.headers.Authorization}}",
+        "type": "server_error",
+        "code": null
+      }
+    },
+    "transformers": ["response-template"]
+  }
+}

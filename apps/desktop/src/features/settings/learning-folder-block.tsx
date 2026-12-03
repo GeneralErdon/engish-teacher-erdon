@@ -11,7 +11,10 @@ import { api, type Schemas } from '@/lib/api/client'
 import { ApiError, errorMessage } from '@/lib/api/errors'
 
 import { Field } from './field'
-import { LoadError } from './load-error'
+import { FolderBrowserDialog } from './folder-browser-dialog'
+import { LoadError } from '@/components/load-error'
+import { isLibraryQuery } from '@/features/library/use-library'
+
 import { notebookQuery } from './use-notebook'
 
 type NotebookView = Schemas['NotebookView']
@@ -64,7 +67,16 @@ function FolderSettings({ view }: { view: NotebookView }) {
   const setView = (next: NotebookView) => {
     queryClient.setQueryData(notebookQuery.queryKey, next)
   }
-  const save = api.useMutation('put', '/v1/notebook', { onSuccess: setView })
+  const save = api.useMutation('put', '/v1/notebook', {
+    onSuccess: (next) => {
+      const switched = next.folder !== view.folder
+      setView(next)
+      // Another folder: nothing the library read from the last one may show again.
+      if (switched) {
+        queryClient.removeQueries({ predicate: (query) => isLibraryQuery(query.queryKey) })
+      }
+    },
+  })
   const dismiss = api.useMutation('delete', '/v1/notebook/requests/{request_id}', {
     onSuccess: (next) => {
       setView(next)
@@ -251,18 +263,28 @@ function FolderForm({
         error={error}
       >
         {(control) => (
-          <Input
-            {...control}
-            ref={inputRef}
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value)
-            }}
-            placeholder={view.folder_source === 'environment' ? view.folder : undefined}
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono"
-          />
+          <div className="flex gap-2">
+            <Input
+              {...control}
+              ref={inputRef}
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value)
+              }}
+              placeholder={view.folder_source === 'environment' ? view.folder : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+            />
+            {/* Fills the field; saving stays the learner's choice. */}
+            <FolderBrowserDialog
+              start={draft}
+              onPick={(path) => {
+                setDraft(path)
+                inputRef.current?.focus()
+              }}
+            />
+          </div>
         )}
       </Field>
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

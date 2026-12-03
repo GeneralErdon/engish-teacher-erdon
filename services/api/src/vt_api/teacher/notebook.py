@@ -57,6 +57,17 @@ class NotesAnswer(BaseModel):
         return [] if value is None else value
 
 
+class CheckAnswer(BaseModel):
+    """What a check of the learner's answers returns: the same verdicts as the Notes pass."""
+
+    verdicts: list[VerdictAnswer] = []
+
+    @field_validator("verdicts", mode="before")
+    @classmethod
+    def _null_is_empty(cls, value: object) -> object:
+        return [] if value is None else value
+
+
 class MaterialPlan(BaseModel):
     """What a material request becomes: exercises on a key, or a guide in a category. The file
     name comes from the title."""
@@ -122,6 +133,19 @@ def notes_messages(
         items=_items(to_check),
         transcript=transcript,
     )
+    return [ChatMessage("system", system), ChatMessage("user", user)]
+
+
+def check_messages(
+    *, profile: LearnerProfile, native_language: str, to_check: Sequence[FilledItem]
+) -> list[ChatMessage]:
+    """Judge the answers the learner asked to have checked, outside any conversation."""
+    system = prompts.CHECK.substitute(
+        level=profile.level,
+        language=explanation_language(profile, native_language),
+        json_only=prompts.JSON_ONLY,
+    )
+    user = prompts.CHECK_CONTEXT.substitute(items=_items(to_check))
     return [ChatMessage("system", system), ChatMessage("user", user)]
 
 

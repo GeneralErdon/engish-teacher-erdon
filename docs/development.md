@@ -83,7 +83,7 @@ CI (`.github/workflows/ci.yml`) runs `just check-*` and `just test-*` per stack,
 ### Desktop app notes
 
 - The window's Content Security Policy (`src-tauri/tauri.conf.json`) only allows `connect-src` to `localhost:8080` / `127.0.0.1:8080`, so a desktop build talks to the local backend only. Pointing it at a home-lab server (`VITE_BACKEND_URL`, or the backend-URL setting planned for Phase 1) also needs that host in `connect-src`.
-- `capabilities/main.json` grants no Tauri permissions: the UI talks to the api over HTTP/WebSocket. Add the one permission a feature needs, never a whole plugin's defaults.
+- `capabilities/main.json` grants one Tauri permission: the opener's `open_url`, scoped to `https://`, `http://` and `mailto:` links, which notes open in the system browser. Everything else goes to the api over HTTP/WebSocket. Add the one permission a feature needs, never a whole plugin's defaults.
 
 ### Adding dependencies
 

@@ -44,6 +44,12 @@ Variables use the `VT_` prefix and are validated at startup by `vt_api.config.Se
 
 `just dev-api` runs the api on your machine, so it overrides the model URLs with the ports Compose publishes on `127.0.0.1` (stt and tts `8000`, llm `8081`, pron `8001`) and stores data in `./data` (`data/voice-tutor.db`, `data/secret.key` when there is no keyring).
 
+### The learning folder from the app
+
+**Settings → Learning** saves another folder than `VT_NOTES_DIR`, and **Browse…** picks it from the folders of the computer that runs the api: the api lists them (`GET /v1/notebook/folders`), so the browser works the same from the desktop app, a browser, a phone or Docker, and shows the folders the api itself sees (hidden ones left out). Saving checks the folder can be written. Inside Docker those are the container's folders: mount your notes (for example your Obsidian vault) and choose the mounted path.
+
+The browser shows **folder names only** (never files or their contents) for any folder the api's user can read. Like the rest of the api it has no login: anyone who can reach the api can list those names, so keep the api on a trusted network, as the [README](../README.md) says for phones on the LAN. The **Library** reads and writes notes inside the learning folder only; hidden folders (`.tutor/`, `.trash/`) and links that lead out of it are never reachable from the app.
+
 ### Encryption
 
 Everything saved from the app lives in one SQLite database, and nothing in it is readable without the master key:

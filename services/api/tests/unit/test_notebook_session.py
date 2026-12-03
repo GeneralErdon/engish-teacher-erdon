@@ -202,6 +202,7 @@ def test_read_session_meta_of_a_fresh_note() -> None:
         summary=None,
         mistakes=(),
         requests=(),
+        ended=ENDED,
     )
 
 
@@ -619,3 +620,111 @@ def test_an_empty_correction_does_not_erase_a_real_one() -> None:
     record.correction("t1", "I goed home.", [])
 
     assert record.turns[0].correction == NoteCorrection(corrected="I went home.", items=(GOED,))
+
+
+# ---------------------------------------------------------------- the library: when it ended
+
+
+def _note_ended(line: str) -> str:
+    return (
+        "---\ntype: session\nstarted: '2026-12-01T15:30:12-03:00'\n"
+        f"{line}notes: pending\n---\n\n## Conversation\n"
+    )
+
+
+def test_read_session_meta_reads_when_it_ended() -> None:
+    # The panel's practice time is `ended - started` (library spec: "The panel and index").
+    meta = read_session_meta(PATH, render_session_note(_record(), ENDED))
+
+    assert meta is not None
+    assert meta.ended is not None
+    assert meta.ended == ENDED
+    assert meta.ended.utcoffset() == timedelta(hours=-3)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["ended: 2026-12-01T15:52:40-03:00\n", "ended: '2026-12-01T15:52:40-03:00'\n"],
+    ids=["yaml-timestamp", "quoted"],
+)
+def test_read_session_meta_reads_an_end_written_either_way(line: str) -> None:
+    meta = read_session_meta(PATH, _note_ended(line))
+
+    assert meta is not None
+    assert meta.ended == ENDED
+
+
+def test_read_session_meta_without_an_end() -> None:
+    meta = read_session_meta(PATH, _note_ended(""))
+
+    assert meta is not None
+    assert meta.started == STARTED
+    assert meta.ended is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "ended: soon\n",
+        "ended: 42\n",
+        "ended: [2026-12-01]\n",
+        "ended: null\n",
+        "ended: ''\n",
+        "ended: {at: '2026-12-01T15:52:40-03:00'}\n",
+    ],
+    ids=["text", "number", "list", "null", "empty", "mapping"],
+)
+def test_an_unreadable_end_is_none_and_the_note_still_reads(line: str) -> None:
+    # A hand-edited `ended` must not make the session vanish from the panel: it counts, with
+    # no practice time.
+    meta = read_session_meta(PATH, _note_ended(line))
+
+    assert meta is not None
+    assert meta.started == STARTED
+    assert meta.ended is None
+
+
+def test_a_session_meta_has_no_end_unless_given() -> None:
+    meta = SessionMeta(
+        path=PATH,
+        started=STARTED,
+        notes="pending",
+        attempts=0,
+        title=None,
+        summary=None,
+    )
+
+    assert meta.ended is None
+
+
+@pytest.mark.usefixtures("local_zone_minus_3")
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("ended: 2026-12-01T15:52:40\n", ENDED),
+        ("ended: '2026-12-01T15:52:40'\n", ENDED),
+        ("ended: 2026-12-01\n", datetime(2026, 12, 1, tzinfo=BUENOS_AIRES)),
+    ],
+    ids=["naive", "quoted naive", "date-only"],
+)
+def test_an_end_without_an_offset_is_local_time(line: str, expected: datetime) -> None:
+    # The panel subtracts `started` from `ended`: a naive end against an aware start would raise
+    # TypeError (Review Focus 4: the panel never answers 500).
+    meta = read_session_meta(PATH, _note_ended(line))
+
+    assert meta is not None
+    assert meta.ended == expected
+    assert meta.ended is not None
+    assert meta.ended.utcoffset() == timedelta(hours=-3)
+    assert meta.ended - meta.started == expected - STARTED
+
+
+@pytest.mark.usefixtures("local_zone_minus_3")
+@pytest.mark.parametrize("value", ["0001-01-01", "'9999-12-31T23:59'"])
+def test_an_end_out_of_range_is_none_and_the_note_still_reads(value: str) -> None:
+    # Unlike an out-of-range start, an odd end leaves the session counted, with no time.
+    meta = read_session_meta(PATH, _note_ended(f"ended: {value}\n"))
+
+    assert meta is not None
+    assert meta.started == STARTED
+    assert meta.ended is None

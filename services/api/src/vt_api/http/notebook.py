@@ -3,10 +3,15 @@ requests. Every answer is the whole notebook view."""
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from vt_api.ports.notebook import FolderUnavailableError, PathOutsideFolderError
+from vt_api.ports.notebook import (
+    FolderNotListableError,
+    FolderUnavailableError,
+    PathOutsideFolderError,
+)
 from vt_api.services.notebook import InvalidFolderError, NotebookService, UnknownRequestError
+from vt_contracts.library import FolderListing
 from vt_contracts.llm import ProblemDetail, ValidationProblem
 from vt_contracts.notebook import MaterialRequest, NotebookSettings, NotebookView
 
@@ -64,3 +69,14 @@ async def dismiss_request(request_id: str, notebook: Notebook) -> NotebookView:
         raise HTTPException(status.HTTP_404_NOT_FOUND, error.message) from error
     except (FolderUnavailableError, PathOutsideFolderError) as error:
         raise _unusable(error) from error
+
+
+@router.get("/folders", responses=_INVALID)
+async def list_folders(
+    notebook: Notebook, path: Annotated[str | None, Query()] = None
+) -> FolderListing:
+    """Folders on the machine that runs the api, for choosing the learning folder."""
+    try:
+        return await notebook.folders(path)
+    except FolderNotListableError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, error.message) from error

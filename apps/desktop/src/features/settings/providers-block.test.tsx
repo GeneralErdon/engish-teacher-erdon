@@ -6,6 +6,7 @@ import type { Schemas } from '@/lib/api/client'
 import {
   ANTHROPIC_AT_WORK,
   LLAMA_AT_HOME,
+  PRESETS,
   fakeApi,
   pending,
   savedSettings,
@@ -869,6 +870,26 @@ describe('Providers: presets', () => {
     await user.click(providersBlock().getByRole('button', { name: 'Edit llama.cpp at home' }))
     expect(
       providerForm('Edit llama.cpp at home').getByText(fullText('Preset: OpenAI-compatible')),
+    ).toBeInTheDocument()
+  })
+
+  it("names a provider's kind when the api's presets no longer list it", async () => {
+    const api = withProviders(
+      fakeApi({
+        presets: () => Response.json(PRESETS.filter((preset) => preset.kind !== 'anthropic')),
+      }),
+    )
+    const { user } = await openLanguageModel(api)
+
+    const row = providerRow('Anthropic at work')
+    const kind = row.getByText('anthropic')
+    expect(commonLine(row.getByText('https://api.anthropic.com'), kind)).toContainElement(
+      row.getByText(/…a1b2/),
+    )
+
+    await user.click(providersBlock().getByRole('button', { name: 'Edit Anthropic at work' }))
+    expect(
+      providerForm('Edit Anthropic at work').getByText(fullText('Preset: anthropic')),
     ).toBeInTheDocument()
   })
 })

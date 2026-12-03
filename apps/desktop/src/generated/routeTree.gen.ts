@@ -10,12 +10,20 @@
 
 import { Route as rootRouteImport } from './../routes/__root'
 import { Route as IndexRouteImport } from './../routes/index'
+import { Route as LibraryRouteImport } from './../routes/library'
 import { Route as PracticeRouteImport } from './../routes/practice'
 import { Route as SettingsRouteImport } from './../routes/settings'
+import { Route as LibraryIndexRouteImport } from './../routes/library.index'
+import { Route as LibrarySplatRouteImport } from './../routes/library.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LibraryRoute = LibraryRouteImport.update({
+  id: '/library',
+  path: '/library',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PracticeRoute = PracticeRouteImport.update({
@@ -28,33 +36,60 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LibraryIndexRoute = LibraryIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LibraryRoute,
+} as any)
+const LibrarySplatRoute = LibrarySplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => LibraryRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/library': typeof LibraryRouteWithChildren
   '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
+  '/library/$': typeof LibrarySplatRoute
+  '/library/': typeof LibraryIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
+  '/library/$': typeof LibrarySplatRoute
+  '/library': typeof LibraryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/library': typeof LibraryRouteWithChildren
   '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
+  '/library/$': typeof LibrarySplatRoute
+  '/library/': typeof LibraryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/practice' | '/settings'
+  fullPaths:
+    '/' | '/library' | '/practice' | '/settings' | '/library/$' | '/library/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/practice' | '/settings'
-  id: '__root__' | '/' | '/practice' | '/settings'
+  to: '/' | '/practice' | '/settings' | '/library/$' | '/library'
+  id:
+    | '__root__'
+    | '/'
+    | '/library'
+    | '/practice'
+    | '/settings'
+    | '/library/$'
+    | '/library/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LibraryRoute: typeof LibraryRouteWithChildren
   PracticeRoute: typeof PracticeRoute
   SettingsRoute: typeof SettingsRoute
 }
@@ -66,6 +101,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/library': {
+      id: '/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof LibraryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/practice': {
@@ -82,11 +124,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/library/': {
+      id: '/library/'
+      path: '/'
+      fullPath: '/library/'
+      preLoaderRoute: typeof LibraryIndexRouteImport
+      parentRoute: typeof LibraryRoute
+    }
+    '/library/$': {
+      id: '/library/$'
+      path: '/$'
+      fullPath: '/library/$'
+      preLoaderRoute: typeof LibrarySplatRouteImport
+      parentRoute: typeof LibraryRoute
+    }
   }
 }
 
+interface LibraryRouteChildren {
+  LibrarySplatRoute: typeof LibrarySplatRoute
+  LibraryIndexRoute: typeof LibraryIndexRoute
+}
+
+const LibraryRouteChildren: LibraryRouteChildren = {
+  LibrarySplatRoute: LibrarySplatRoute,
+  LibraryIndexRoute: LibraryIndexRoute,
+}
+
+const LibraryRouteWithChildren =
+  LibraryRoute._addFileChildren(LibraryRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LibraryRoute: LibraryRouteWithChildren,
   PracticeRoute: PracticeRoute,
   SettingsRoute: SettingsRoute,
 }

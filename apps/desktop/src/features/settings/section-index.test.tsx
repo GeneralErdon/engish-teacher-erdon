@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+
+import { setPrefersReducedMotion } from '@/test/match-media'
 
 import { SectionIndex } from './section-index'
 import { SETTINGS_SECTIONS } from './sections'
@@ -20,12 +22,19 @@ function Page() {
   )
 }
 
-/** Puts each section's top at `tops[id]` px from the top of a 768px-tall window. */
+/**
+ * Puts each section's top at `tops[id]` px from the top of a 768px-tall window. Returns each
+ * section's `getBoundingClientRect`, to count the reads.
+ */
 function placeSections(tops: Record<string, number>) {
+  const reads: Record<string, MockInstance<() => DOMRect>> = {}
   for (const [id, top] of Object.entries(tops)) {
     const section = document.getElementById(id)
-    if (section) vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({ top } as DOMRect)
+    if (section) {
+      reads[id] = vi.spyOn(section, 'getBoundingClientRect').mockReturnValue({ top } as DOMRect)
+    }
   }
+  return reads
 }
 
 /** A page `height` px tall, scrolled to its end. */
@@ -94,8 +103,16 @@ describe('SectionIndex', () => {
       appearance: 300,
       backend: 560,
     })
-    scrollTo(3000)
+    // Not at the end yet: Learning is the last whose top passed the line (Backend's is far below).
+    fireEvent.scroll(window)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Learning' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      )
+    })
 
+    scrollTo(3000)
     fireEvent.scroll(window)
 
     await waitFor(() => {
@@ -104,7 +121,47 @@ describe('SectionIndex', () => {
         'true',
       )
     })
+    expect(screen.getByRole('button', { name: 'Learning' })).not.toHaveAttribute('aria-current')
   })
+
+  it('reads where the sections are once per frame, however many scroll events come', async () => {
+    render(<Page />)
+    const reads = placeSections({
+      'language-model': -900,
+      voice: -300,
+      learning: 400,
+      appearance: 700,
+      backend: 1100,
+    })
+
+    fireEvent.scroll(window)
+    fireEvent.scroll(window)
+    fireEvent.scroll(window)
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Voice' })).toHaveAttribute('aria-current', 'true')
+    })
+    expect(reads['voice']).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { reduce: false, behavior: 'smooth' },
+    { reduce: true, behavior: 'auto' },
+  ])(
+    'scrolls to the chosen section with $behavior scrolling (less motion asked: $reduce)',
+    async ({ reduce, behavior }) => {
+      setPrefersReducedMotion(reduce)
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const user = userEvent.setup()
+      render(<Page />)
+
+      await user.click(screen.getByRole('button', { name: 'Voice' }))
+
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts[0]).toBe(document.getElementById('voice'))
+      expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior })
+    },
+  )
 
   it('keeps the chosen section marked while the page scrolls to it', () => {
     vi.useFakeTimers()

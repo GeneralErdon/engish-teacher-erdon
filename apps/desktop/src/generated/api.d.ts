@@ -42,6 +42,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/library/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Check
+         * @description Grade the exact answers now; the Notes model judges the rest when it is free.
+         */
+        post: operations["post_check_v1_library_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dashboard
+         * @description The progress panel's figures, computed from the folder.
+         */
+        get: operations["get_dashboard_v1_library_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Entry
+         * @description Move a note or a folder to `.trash/` in the learning folder.
+         */
+        delete: operations["delete_entry_v1_library_entries_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get File */
+        get: operations["get_file_v1_library_file_get"];
+        /**
+         * Put File
+         * @description Write a note over the version it was based on (`version: null` creates it). When the
+         *     note changed meanwhile, nothing is written and the 409 carries it as it is now.
+         */
+        put: operations["put_file_v1_library_file_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Folder */
+        post: operations["post_folder_v1_library_folders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Move
+         * @description Rename a note or a folder within its folder.
+         */
+        post: operations["post_move_v1_library_move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Search */
+        get: operations["get_search_v1_library_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tree
+         * @description Every folder and note, as a flat list.
+         */
+        get: operations["get_tree_v1_library_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/llm/models": {
         parameters: {
             query?: never;
@@ -219,6 +375,26 @@ export interface paths {
         get: operations["get_notebook_v1_notebook_get"];
         /** Save Notebook */
         put: operations["save_notebook_v1_notebook_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Folders
+         * @description Folders on the machine that runs the api, for choosing the learning folder.
+         */
+        get: operations["list_folders_v1_notebook_folders_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -497,6 +673,13 @@ export interface components {
         };
         /** @enum {string} */
         CefrLevel: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+        /**
+         * CheckRequest
+         * @description Body of `POST /v1/library/check`.
+         */
+        CheckRequest: {
+            path: components["schemas"]["_LibraryPath"];
+        };
         ClientEvent: components["schemas"]["SessionStart"] | components["schemas"]["SessionUpdate"] | components["schemas"]["InputText"] | components["schemas"]["InputCommit"] | components["schemas"]["InputInterrupt"] | components["schemas"]["SessionEnd"];
         /**
          * ConnectionTestResult
@@ -549,6 +732,30 @@ export interface components {
         };
         /** @enum {string} */
         CorrectionKind: "grammar" | "vocabulary" | "spelling" | "naturalness";
+        /**
+         * Dashboard
+         * @description Body of `GET /v1/library/dashboard`: the progress panel's figures, computed from the
+         *     folder in the api's local time.
+         */
+        Dashboard: {
+            exercises: components["schemas"]["ExerciseStats"];
+            /** Goals */
+            goals: components["schemas"]["GoalView"][];
+            /** Goals Error */
+            goals_error: string | null;
+            /** Mistakes */
+            mistakes: components["schemas"]["MistakeView"][];
+            /** Practised Today */
+            practised_today: boolean;
+            /** Recent */
+            recent: components["schemas"]["RecentNote"][];
+            /** Streak Days */
+            streak_days: number;
+            /** Week Minutes */
+            week_minutes: number;
+            /** Week Sessions */
+            week_sessions: number;
+        };
         /** DownloadProgress */
         DownloadProgress: {
             /** Done Bytes */
@@ -564,6 +771,8 @@ export interface components {
              */
             activate: boolean;
         };
+        /** @enum {string} */
+        EntryKind: "file" | "folder";
         /** @enum {string} */
         ErrorCode: "bad_event" | "not_started" | "llm_failed" | "stt_failed" | "tts_failed" | "no_speech" | "audio_too_short" | "speech_model_missing" | "speech_engine_unavailable" | "corrections_failed";
         /** ErrorEvent */
@@ -585,6 +794,29 @@ export interface components {
              */
             v: 1;
         };
+        /**
+         * ExerciseItemView
+         * @description An exercise item the note-taker wrote and keeps records of, so it can be checked.
+         */
+        ExerciseItemView: {
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Set */
+            set: number;
+            /** Verdict */
+            verdict: ("right" | "wrong") | null;
+        };
+        /** ExerciseStats */
+        ExerciseStats: {
+            /** Judged */
+            judged: number;
+            /** Right */
+            right: number;
+            /** To Do */
+            to_do: number;
+        };
         /** @enum {string} */
         ExplanationLanguage: "english" | "native";
         /**
@@ -598,6 +830,37 @@ export interface components {
             id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * FileWrite
+         * @description Body of `PUT /v1/library/file`.
+         */
+        FileWrite: {
+            path: components["schemas"]["_LibraryPath"];
+            /** Text */
+            text: string;
+            /** Version */
+            version: string | null;
+        };
+        /**
+         * FolderListing
+         * @description Body of `GET /v1/notebook/folders`: the folders inside `path`, on the machine that runs
+         *     the api.
+         */
+        FolderListing: {
+            /** Folders */
+            folders: string[];
+            /** Parent */
+            parent: string | null;
+            /** Path */
+            path: string;
+        };
+        /** GoalView */
+        GoalView: {
+            /** Id */
+            id: string | null;
+            /** Title */
+            title: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -678,6 +941,7 @@ export interface components {
              */
             v: 1;
         };
+        JsonValue: unknown;
         /**
          * LearnerProfile
          * @description What the learner can change from the UI. Body of `PUT /v1/learner`.
@@ -700,6 +964,55 @@ export interface components {
              * @enum {string}
              */
             source: "environment" | "saved";
+        };
+        /**
+         * LibraryConflict
+         * @description Body of the `409` of `PUT /v1/library/file`: the file changed since `version` (or is
+         *     gone: `current` is `None`). Nothing was written.
+         */
+        LibraryConflict: {
+            current: components["schemas"]["LibraryFile"] | null;
+        };
+        /**
+         * LibraryFile
+         * @description A note as it is on disk now. Body of `GET`/`PUT /v1/library/file` and of the check's
+         *     `202`.
+         */
+        LibraryFile: {
+            /** Check Error */
+            check_error: string | null;
+            /** Checkable */
+            checkable: number;
+            /** Checking */
+            checking: boolean;
+            /** Items */
+            items: components["schemas"]["ExerciseItemView"][];
+            kind: components["schemas"]["NoteKind"];
+            /** Notes Pending */
+            notes_pending: boolean;
+            /** Path */
+            path: string;
+            /** Properties */
+            properties: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Properties Error */
+            properties_error: string | null;
+            protection: components["schemas"]["Protection"];
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * LibraryTree
+         * @description Body of `GET /v1/library/tree`: every folder and note, as a flat list.
+         */
+        LibraryTree: {
+            /** Entries */
+            entries: components["schemas"]["TreeEntry"][];
         };
         /**
          * LlmSettingsView
@@ -725,6 +1038,17 @@ export interface components {
         MaterialRequest: {
             /** Text */
             text: string;
+        };
+        /** MistakeView */
+        MistakeView: {
+            /** Exercises Path */
+            exercises_path: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Sessions */
+            sessions: number;
         };
         /**
          * ModelList
@@ -752,6 +1076,28 @@ export interface components {
             /** Reachable */
             reachable: boolean;
         };
+        /**
+         * MoveRequest
+         * @description Body of `POST /v1/library/move`: a rename within the same folder.
+         */
+        MoveRequest: {
+            source: components["schemas"]["_LibraryPath"];
+            target: components["schemas"]["_LibraryPath"];
+        };
+        /** MoveResult */
+        MoveResult: {
+            /** Path */
+            path: string;
+        };
+        /**
+         * NewFolder
+         * @description Body of `POST /v1/library/folders`.
+         */
+        NewFolder: {
+            path: components["schemas"]["_LibraryPath"];
+        };
+        /** @enum {string} */
+        NoteKind: "session" | "exercises" | "guide" | "progress" | "note";
         /**
          * NotebookSettings
          * @description What the learner can change from Settings. Body of `PUT /v1/notebook`.
@@ -797,6 +1143,17 @@ export interface components {
         ProblemDetail: {
             /** Detail */
             detail: string;
+        };
+        /**
+         * Protection
+         * @description Whether the learner may rename or delete an entry: `None` when allowed, else why not
+         *     (the note-taker finds its own material by these paths).
+         */
+        Protection: {
+            /** Delete */
+            delete?: string | null;
+            /** Rename */
+            rename?: string | null;
         };
         /**
          * ProviderConnection
@@ -881,6 +1238,19 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** RecentNote */
+        RecentNote: {
+            kind: components["schemas"]["NoteKind"];
+            /**
+             * Modified
+             * Format: date-time
+             */
+            modified: string;
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+        };
         /**
          * RegisteredProviderView
          * @description A registered provider, without its key.
@@ -899,6 +1269,37 @@ export interface components {
             kind: components["schemas"]["ProviderKind"];
             /** Name */
             name: string;
+        };
+        /** SearchResult */
+        SearchResult: {
+            /** Name Match */
+            name_match: boolean;
+            /** Path */
+            path: string;
+            /** Snippets */
+            snippets: components["schemas"]["SearchSnippet"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * SearchResults
+         * @description Body of `GET /v1/library/search`: name matches first, then content matches.
+         */
+        SearchResults: {
+            /** Results */
+            results: components["schemas"]["SearchResult"][];
+        };
+        /**
+         * SearchSnippet
+         * @description The text around a match, in three parts, as the note wrote it.
+         */
+        SearchSnippet: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Match */
+            match: string;
         };
         ServerEvent: components["schemas"]["SessionReady"] | components["schemas"]["TranscriptFinal"] | components["schemas"]["AssistantTextDelta"] | components["schemas"]["AssistantTextDone"] | components["schemas"]["AssistantAudioStarted"] | components["schemas"]["AssistantAudioDone"] | components["schemas"]["Correction"] | components["schemas"]["TurnMetrics"] | components["schemas"]["ErrorEvent"];
         /** SessionEnd */
@@ -1167,6 +1568,23 @@ export interface components {
             v: 1;
         };
         /**
+         * TrashResult
+         * @description Where the entry went: deleting moves it to `.trash/` in the learning folder.
+         */
+        TrashResult: {
+            /** Trashed To */
+            trashed_to: string;
+        };
+        /** TreeEntry */
+        TreeEntry: {
+            kind: components["schemas"]["EntryKind"];
+            /** Modified */
+            modified: string | null;
+            /** Path */
+            path: string;
+            protection: components["schemas"]["Protection"];
+        };
+        /**
          * TurnMetrics
          * @description Latency of the tutor's reply, in milliseconds, from the learner's message (Phase 0).
          *
@@ -1253,6 +1671,7 @@ export interface components {
         };
         /** @enum {string} */
         WireProtocol: "openai" | "ollama" | "anthropic";
+        _LibraryPath: string;
     };
     responses: never;
     parameters: never;
@@ -1331,6 +1750,361 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_check_v1_library_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFile"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_dashboard_v1_library_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    delete_entry_v1_library_entries_delete: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_file_v1_library_file_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFile"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    put_file_v1_library_file_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFile"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryConflict"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    post_folder_v1_library_folders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFolder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    post_move_v1_library_move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_search_v1_library_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_tree_v1_library_tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTree"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
                 };
             };
         };
@@ -1738,6 +2512,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    list_folders_v1_notebook_folders_get: {
+        parameters: {
+            query?: {
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderListing"];
                 };
             };
             /** @description Unprocessable Content */

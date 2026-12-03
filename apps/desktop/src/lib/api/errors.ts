@@ -1,11 +1,14 @@
 /** A non-2xx answer from the api, with the message it sent (FastAPI's `{"detail": ...}`). */
 export class ApiError extends Error {
   readonly status: number
+  /** The answer's JSON body, as sent: a 409 `LibraryConflict` carries the note as it is now. */
+  readonly body: unknown
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body: unknown = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.body = body
   }
 }
 
@@ -40,7 +43,7 @@ function detailOf(body: unknown): string | undefined {
 }
 
 export function toApiError(status: number, body: unknown): ApiError {
-  return new ApiError(status, detailOf(body) ?? `Request failed with HTTP ${String(status)}`)
+  return new ApiError(status, detailOf(body) ?? `Request failed with HTTP ${String(status)}`, body)
 }
 
 /** A message to show for any failure: api errors carry theirs, network errors become a hint. */
