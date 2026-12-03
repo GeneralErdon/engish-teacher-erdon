@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { fakeApi, pending, type FakeApi } from '@/test/fake-api'
+import { holding } from '@/test/panel'
 import { renderApp } from '@/test/render-app'
 
 const STT = 'Systran/faster-distil-whisper-small.en'
@@ -70,6 +71,31 @@ describe('Voice settings', () => {
     await user.click(section().getByRole('button', { name: /check again/i }))
 
     expect(await screen.findByText(TTS)).toBeInTheDocument()
+  })
+
+  it('locks Check again, its icon turning, until the check answers', async () => {
+    const api = fakeApi()
+    notReady(api, 'synthesis')
+    const { user } = renderApp('/settings', api)
+    expect(await screen.findByText('Not ready.')).toBeInTheDocument()
+    const checks = holding(api, 'GET /v1/speech/status')
+    const checkAgain = () => section().getByRole('button', { name: /check again/i })
+
+    api.speech = fakeApi().speech
+    await user.click(checkAgain())
+
+    await waitFor(() => {
+      expect(checkAgain()).toBeDisabled()
+    })
+    expect(checkAgain().querySelector('svg')).toHaveClass('animate-spin')
+    expect(checks.arrived.length).toBeGreaterThan(0)
+
+    checks.release()
+    expect(await screen.findByText(TTS)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(checkAgain()).toBeEnabled()
+    })
+    expect(checkAgain().querySelector('svg')).not.toHaveClass('animate-spin')
   })
 
   it('names whisper.cpp and its start command when it transcribes', async () => {

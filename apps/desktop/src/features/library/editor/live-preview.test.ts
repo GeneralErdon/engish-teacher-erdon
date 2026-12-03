@@ -1,4 +1,5 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { forceParsing } from '@codemirror/language'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { within } from '@testing-library/react'
@@ -52,7 +53,9 @@ afterEach(() => {
 
 /**
  * `doc` in an editor with the Markdown language (GFM) and `livePreview()` only, and `selection`:
- * by default, the cursor on the empty last line.
+ * by default, the cursor on the empty last line. The whole of `doc` is parsed before it returns:
+ * CodeMirror parses for a few milliseconds when the editor opens and the rest in the background,
+ * so on a busy machine the last lines would otherwise be drawn only later.
  */
 function mount(
   doc: string = NOTE,
@@ -68,6 +71,7 @@ function mount(
       extensions: [markdown({ base: markdownLanguage }), livePreview()],
     }),
   })
+  if (!forceParsing(mounted, doc.length, 5_000)) throw new Error('The note could not be parsed')
   return mounted
 }
 

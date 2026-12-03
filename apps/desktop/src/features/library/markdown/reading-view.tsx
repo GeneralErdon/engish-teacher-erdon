@@ -346,6 +346,21 @@ export function ReadingView({ file }: { file: LibraryFile }) {
   }
 
   const fileKey = fileQuery(file.path).queryKey
+  // Leaving the note (Back, another page) with an answer still in its field saves it.
+  const unsaved = useRef<{ drafts: Record<string, string>; submit: Answers['submit'] }>({
+    drafts: {},
+    submit: () => undefined,
+  })
+  useEffect(
+    () => () => {
+      const { drafts: left, submit } = unsaved.current
+      for (const [itemId, value] of Object.entries(left)) {
+        if (value.trim()) submit(itemId, value)
+      }
+    },
+    [],
+  )
+
   const answers: Answers = {
     drafts,
     saving,
@@ -395,6 +410,10 @@ export function ReadingView({ file }: { file: LibraryFile }) {
       void inOrder(file.path, save)
     },
   }
+
+  useEffect(() => {
+    unsaved.current = { drafts, submit: answers.submit }
+  })
 
   const links: NoteLinks = {
     path: file.path,

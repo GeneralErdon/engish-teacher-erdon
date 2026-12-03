@@ -15,7 +15,7 @@ import { EntryActions, TrashDialog } from './entry-menu'
 import { ReadingView } from './markdown/reading-view'
 import { NameInput } from './name-input'
 import { joinPath, withMd } from './names'
-import { flushNote } from './note-writes'
+import { afterWrites, flushNote } from './note-writes'
 import { parentOf, type TreeNode } from './tree-model'
 import { displayName } from './tree-storage'
 import { NOTE_POLL_MS, fileQuery, treeQuery } from './use-library'
@@ -28,6 +28,25 @@ const MODES = [
   { value: 'read', label: 'Reading', icon: BookOpen },
   { value: 'edit', label: 'Editing', icon: PencilLine },
 ] as const
+
+/**
+ * Switches the note between reading and editing. An answer still in its field is handed over
+ * first (leaving the field saves it), and the switch waits for the note's queued writes, so the
+ * editor opens on the text with them.
+ */
+function useSwitchMode(path: string) {
+  const navigate = useNavigate()
+  return async (next: Mode) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await afterWrites(path)
+    await navigate({
+      to: '/library/$',
+      params: { _splat: path },
+      search: { mode: next === 'edit' ? 'edit' : undefined },
+      replace: true,
+    })
+  }
+}
 
 /** The open note's folders, outermost first, under the library. */
 function Breadcrumbs({ path }: { path: string }) {
@@ -69,6 +88,7 @@ function Missing() {
 /** The note's header: where it is, its title, Reading | Editing, and its actions. */
 function NoteHeader({ file, mode, titleId }: { file: LibraryFile; mode: Mode; titleId: string }) {
   const navigate = useNavigate()
+  const switchMode = useSwitchMode(file.path)
   const queryClient = useQueryClient()
   const actions = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
@@ -116,12 +136,7 @@ function NoteHeader({ file, mode, titleId }: { file: LibraryFile; mode: Mode; ti
             options={MODES}
             value={mode}
             onChange={(next) => {
-              void navigate({
-                to: '/library/$',
-                params: { _splat: file.path },
-                search: { mode: next === 'edit' ? 'edit' : undefined },
-                replace: true,
-              })
+              void switchMode(next)
             }}
           />
           <EntryActions
@@ -203,27 +218,22 @@ export function NotePage() {
   const search = useSearch({ from: '/library/$' })
   const mode: Mode = search.mode === 'edit' ? 'edit' : 'read'
   const titleId = useId()
-  const navigate = useNavigate()
 
   // Ctrl/Cmd+E switches between reading and editing, as in Obsidian (editing saves first: the
   // editing view holds the way out until what is pending is saved).
+  const switchMode = useSwitchMode(path)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
       if (event.key.toLowerCase() !== 'e' || !path) return
       event.preventDefault()
-      void navigate({
-        to: '/library/$',
-        params: { _splat: path },
-        search: { mode: mode === 'edit' ? undefined : 'edit' },
-        replace: true,
-      })
+      void switchMode(mode === 'edit' ? 'read' : 'edit')
     }
     document.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [navigate, path, mode])
+  }, [switchMode, path, mode])
 
   const file = useQuery({
     ...fileQuery(path),

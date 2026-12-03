@@ -13,6 +13,8 @@ import { ApiError, errorMessage } from '@/lib/api/errors'
 import { Field } from './field'
 import { FolderBrowserDialog } from './folder-browser-dialog'
 import { LoadError } from '@/components/load-error'
+import { isLibraryQuery } from '@/features/library/use-library'
+
 import { notebookQuery } from './use-notebook'
 
 type NotebookView = Schemas['NotebookView']
@@ -65,7 +67,16 @@ function FolderSettings({ view }: { view: NotebookView }) {
   const setView = (next: NotebookView) => {
     queryClient.setQueryData(notebookQuery.queryKey, next)
   }
-  const save = api.useMutation('put', '/v1/notebook', { onSuccess: setView })
+  const save = api.useMutation('put', '/v1/notebook', {
+    onSuccess: (next) => {
+      const switched = next.folder !== view.folder
+      setView(next)
+      // Another folder: nothing the library read from the last one may show again.
+      if (switched) {
+        queryClient.removeQueries({ predicate: (query) => isLibraryQuery(query.queryKey) })
+      }
+    },
+  })
   const dismiss = api.useMutation('delete', '/v1/notebook/requests/{request_id}', {
     onSuccess: (next) => {
       setView(next)

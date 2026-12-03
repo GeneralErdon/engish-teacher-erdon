@@ -20,6 +20,11 @@ export function inOrder<T>(path: string, task: () => Promise<T>): Promise<T> {
   return run
 }
 
+/** Once every write queued so far for the note at `path` has finished (whatever its outcome). */
+export function afterWrites(path: string): Promise<void> {
+  return (queues.get(path) ?? Promise.resolve()).then(() => undefined)
+}
+
 /** How to save each open editor's pending text now, by the note's path. */
 const flushers = new Map<string, () => Promise<boolean>>()
 

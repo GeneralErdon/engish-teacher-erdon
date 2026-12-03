@@ -516,6 +516,43 @@ describe('fakeApi: notebook routes', () => {
     expect((await call(api, 'PUT', '/v1/notebook', { folder: null })).body).toEqual(NOTEBOOK)
   })
 
+  it('reads another learning folder once it is saved, and the first one again after null', async () => {
+    const api = fakeApi()
+    const spanish = {
+      library: { notes: { 'Plan.md': '# Plan\n' }, folders: [] },
+      dashboard: { ...DASHBOARD, week_sessions: 1 },
+    }
+    api.learningFolders.set(`${API_HOME}/spanish`, spanish)
+    const tree = async () =>
+      ((await call(api, 'GET', '/v1/library/tree')).body as Schemas['LibraryTree']).entries.map(
+        (entry) => entry.path,
+      )
+
+    await call(api, 'PUT', '/v1/notebook', { folder: '~/spanish', auto_material: false })
+    expect(await tree()).toEqual(['Plan.md'])
+    expect((await call(api, 'GET', '/v1/library/dashboard')).body).toEqual(spanish.dashboard)
+    // Saving the folder in use again changes nothing.
+    await call(api, 'PUT', '/v1/notebook', { folder: '~/spanish', auto_material: true })
+    expect(await tree()).toEqual(['Plan.md'])
+
+    await call(api, 'PUT', '/v1/notebook', { folder: null, auto_material: false })
+    expect((await tree()).toSorted()).toEqual(
+      [...LIBRARY.folders, ...Object.keys(LIBRARY.notes)].toSorted(),
+    )
+    expect((await call(api, 'GET', '/v1/library/dashboard')).body).toEqual(DASHBOARD)
+    expect(api.learningFolders.get(`${API_HOME}/spanish`)).toEqual(spanish)
+  })
+
+  it('keeps reading the same notes when the folder saved has none of its own', async () => {
+    const api = fakeApi()
+    api.library.notes['Mine.md'] = '# Mine\n'
+
+    await call(api, 'PUT', '/v1/notebook', { folder: '/srv/notes', auto_material: false })
+
+    expect(api.library.notes['Mine.md']).toBe('# Mine\n')
+    expect(api.learningFolders.size).toBe(0)
+  })
+
   it('refuses a relative folder, an unknown home and a folder it cannot write', async () => {
     const api = fakeApi()
     api.unusableFolders.add('/root/notes')

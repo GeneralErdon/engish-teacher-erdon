@@ -21,6 +21,10 @@ export const treeQuery = {
   refetchInterval: LIBRARY_TREE_POLL_MS,
 }
 
+/** A query of the library's routes (`/v1/library/…`): its data belongs to one learning folder. */
+export const isLibraryQuery = (key: readonly unknown[]) =>
+  typeof key[1] === 'string' && key[1].startsWith('/v1/library/')
+
 /** How often an open note is read again while the note-taker writes its notes or checks it. */
 export const NOTE_POLL_MS = 5_000
 

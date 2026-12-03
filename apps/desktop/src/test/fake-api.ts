@@ -391,6 +391,12 @@ export interface LibraryFolder {
   notes: Record<string, string>
 }
 
+/** A learning folder as the api reads it once it is in use: its notes and the panel's figures. */
+export interface LearningFolder {
+  library: LibraryFolder
+  dashboard: Schemas['Dashboard']
+}
+
 const sessionNote = (started: string, ended: string, title: string, said: string) =>
   [
     '---',
@@ -617,6 +623,12 @@ export interface FakeApi {
   library: LibraryFolder
   /** What `GET /v1/library/dashboard` answers. */
   dashboard: Schemas['Dashboard']
+  /**
+   * Learning folders other than the one in use, by absolute folder: saving one in Settings (or
+   * going back to `NOTES_DIR`) makes its notes and figures `library` and `dashboard`, and keeps
+   * those of the folder left here, to come back to. A folder not here reads as the one before.
+   */
+  learningFolders: Map<string, LearningFolder>
   /**
    * The note-taker's records of the exercise items it wrote (`state.json`'s `items`). A note's
    * `items` and `checkable` come from them and its text, as the api derives them.
@@ -1474,6 +1486,7 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     unreadableFolders: new Set(),
     library: structuredClone(LIBRARY),
     dashboard: structuredClone(DASHBOARD),
+    learningFolders: new Map(),
     exercises: [],
     checking: new Set(),
     checkErrors: new Map(),
@@ -1665,6 +1678,18 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
       folder = path
       // Saving makes the folder (`ensure`): the folder browser finds it from now on.
       if (!api.computerFolders.includes(path)) api.computerFolders.push(path)
+    }
+    // The `/v1/library` routes read the folder in use from now on; the one left keeps its notes.
+    const next = folder ?? NOTES_DIR
+    const contents = api.learningFolders.get(next)
+    if (contents && next !== api.notebook.folder) {
+      api.learningFolders.set(api.notebook.folder, {
+        library: api.library,
+        dashboard: api.dashboard,
+      })
+      api.learningFolders.delete(next)
+      api.library = contents.library
+      api.dashboard = contents.dashboard
     }
     api.notebook = {
       ...api.notebook,

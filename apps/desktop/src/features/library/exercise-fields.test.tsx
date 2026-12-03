@@ -12,19 +12,26 @@ import {
   versionOf,
   windowBack,
 } from '@/test/exercises'
+import { currentEditor, findEditor, textOf } from '@/test/editor'
 import { fakeApi, unusableFolder } from '@/test/fake-api'
 import { blurOnDisable } from '@/test/focus-fixup'
+import { clickEntry, findTree } from '@/test/library'
 import {
   CHANGED,
   FILE_ROUTE,
   WRITE_ROUTE,
   holdAnswers,
+  modeControl,
   noteRegion,
   noteView,
+  openNote,
   readFile,
   verdicts,
   writes,
 } from '@/test/note'
+import { renderApp } from '@/test/render-app'
+
+import { libraryHref } from './use-library'
 
 /**
  * The blanks of an exercise file in reading mode, through the whole app: each blank of an item the
@@ -492,5 +499,156 @@ describe('Exercises in reading mode: saving answers', () => {
     await waitFor(() => {
       expect(api.library.notes[PATH]).toBe(exercises({ second: 'fuiste' }))
     })
+  })
+})
+
+/**
+ * Leaving reading mode while an answer is still in its field (no Enter, no leaving the field):
+ * Ctrl/Cmd+E, the Mode control, the tree, Back. What is typed is written on the way out, after
+ * the writes already queued for the note, and editing mode opens on the note with it.
+ */
+describe('Exercises in reading mode: leaving with an answer typed', () => {
+  const ANSWERED = exercises({ second: 'fui' })
+
+  /**
+   * The exercise file opened in editing mode first, then in reading mode with the Mode control:
+   * the editor's code is loaded, so editing mode opens at once from now on, and its loading
+   * cannot hide a write still on its way.
+   */
+  async function openAfterEditing() {
+    const api = fakeApi()
+    api.exercises.push(...RECORDS)
+    const view = await openNote(PATH, { text: TEXT, api, url: `${libraryHref(PATH)}?mode=edit` })
+    await findEditor()
+    await view.user.click(modeControl().getByRole('radio', { name: 'Reading' }))
+    await noteView(TITLE).findByRole('textbox', { name: 'Answer to item 2' })
+    return view
+  }
+
+  it('writes the answer when Ctrl+E is pressed in its field, and the editor opens on the note with it', async () => {
+    const { user, api, file } = await openAfterEditing()
+    const held = holdWrites(api)
+    await user.type(answerField(TITLE, 2), 'fui')
+    expect(answerField(TITLE, 2)).toHaveFocus()
+
+    await user.keyboard('{Control>}e{/Control}')
+
+    await waitFor(() => {
+      expect(held.putCalls()).toBe(1)
+    })
+    held.release()
+    await findEditor()
+    await waitFor(() => {
+      expect(textOf(currentEditor())).toBe(ANSWERED)
+    })
+    expect(writes(api)).toEqual([{ path: PATH, text: ANSWERED, version: file.version }])
+    expect(api.library.notes[PATH]).toBe(ANSWERED)
+  })
+
+  it('writes the answer when the Mode control switches to Editing, and the editor opens on the note with it', async () => {
+    const { user, api, file } = await openAfterEditing()
+    const held = holdWrites(api)
+    await user.type(answerField(TITLE, 2), 'fui')
+
+    await user.click(modeControl().getByRole('radio', { name: 'Editing' }))
+
+    await waitFor(() => {
+      expect(held.putCalls()).toBe(1)
+    })
+    held.release()
+    await findEditor()
+    await waitFor(() => {
+      expect(textOf(currentEditor())).toBe(ANSWERED)
+    })
+    expect(writes(api)).toEqual([{ path: PATH, text: ANSWERED, version: file.version }])
+  })
+
+  it('writes an answer typed while the one before it saves after it, on the version it left, and the editor opens on both', async () => {
+    const { user, api, file, queryClient } = await openAfterEditing()
+    const held = holdWrites(api)
+    await user.type(answerField(TITLE, 1, 0), 'fuimos{Enter}')
+    await user.type(answerField(TITLE, 2), 'fui')
+
+    await user.keyboard('{Control>}e{/Control}')
+    held.release()
+
+    const first = exercises({ first: 'fuimos' })
+    const both = exercises({ first: 'fuimos', second: 'fui' })
+    await findEditor()
+    await waitFor(() => {
+      expect(textOf(currentEditor())).toBe(both)
+    })
+    await quiet(queryClient)
+    expect(writes(api)).toEqual([
+      { path: PATH, text: first, version: file.version },
+      { path: PATH, text: both, version: await versionOf(PATH, first) },
+    ])
+    expect(api.library.notes[PATH]).toBe(both)
+    expect(screen.queryByText(CHANGED)).not.toBeInTheDocument()
+  })
+
+  it('writes the answer to its note when another note is opened from the tree', async () => {
+    const { user, api, file } = await openExercises(PATH, TEXT, RECORDS)
+    await user.type(answerField(TITLE, 2), 'fui')
+
+    await clickEntry(user, 'Weekly plan')
+    await screen.findByRole('region', { name: 'Weekly plan' })
+
+    await waitFor(() => {
+      expect(writes(api)).toEqual([{ path: PATH, text: ANSWERED, version: file.version }])
+    })
+    expect(api.library.notes[PATH]).toBe(ANSWERED)
+  })
+
+  it('writes the answer to its note when the learner goes Back, the field still focused', async () => {
+    const api = fakeApi()
+    api.exercises.push(...RECORDS)
+    api.library.notes[PATH] = TEXT
+    const { user, router } = renderApp('/library', api)
+    await findTree()
+    await act(() => router.navigate({ to: '/library/$', params: { _splat: PATH } }))
+    await screen.findByRole('region', { name: TITLE })
+    await user.type(answerField(TITLE, 2), 'fui')
+    expect(answerField(TITLE, 2)).toHaveFocus()
+
+    act(() => {
+      router.history.back()
+    })
+    await screen.findByRole('heading', { level: 1, name: 'Progress' })
+
+    await waitFor(() => {
+      expect(api.library.notes[PATH]).toBe(ANSWERED)
+    })
+    expect(writes(api)).toEqual([
+      { path: PATH, text: ANSWERED, version: await versionOf(PATH, TEXT) },
+    ])
+  })
+
+  it('writes only the answers typed: a field emptied, or holding spaces only, writes nothing on the way out', async () => {
+    const { user, api, file, queryClient } = await openExercises(PATH, TEXT, RECORDS)
+    await user.type(answerField(TITLE, 1, 0), 'x{Backspace}')
+    await user.type(answerField(TITLE, 1, 1), '   ')
+    await user.type(answerField(TITLE, 2), 'fui')
+
+    await user.keyboard('{Control>}e{/Control}')
+    await findEditor()
+    await quiet(queryClient)
+
+    expect(writes(api)).toEqual([{ path: PATH, text: ANSWERED, version: file.version }])
+    expect(api.library.notes[PATH]).toBe(ANSWERED)
+  })
+
+  it('writes nothing on the way out when every field is empty or holds spaces only', async () => {
+    const { user, api, queryClient } = await openExercises(PATH, TEXT, RECORDS)
+    await user.type(answerField(TITLE, 1, 0), 'x{Backspace}')
+    await user.type(answerField(TITLE, 2), '   ')
+
+    await user.keyboard('{Control>}e{/Control}')
+    await findEditor()
+    await quiet(queryClient)
+
+    expect(api.calls(WRITE_ROUTE)).toBe(0)
+    expect(textOf(currentEditor())).toBe(TEXT)
+    expect(api.library.notes[PATH]).toBe(TEXT)
   })
 })
