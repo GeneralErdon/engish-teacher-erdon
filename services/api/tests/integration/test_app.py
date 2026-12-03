@@ -27,7 +27,7 @@ from vt_api.domain.notebook.frontmatter import split_front_matter
 from vt_api.domain.notebook.paths import session_path
 from vt_api.domain.notebook.session import SessionRecord, render_session_note
 from vt_api.main import create_app
-from vt_api.ports.notebook import Stamp
+from vt_api.ports.notebook import Entry, Stamp
 from vt_api.services.notebook_worker import NotebookWorker
 from vt_api.teacher import prompts
 from vt_contracts.health import HealthResponse
@@ -258,20 +258,36 @@ async def test_the_api_starts_while_its_learning_folder_hangs(
     Settings and conversations from opening."""
     _pending_note(tmp_path / "notes")
     drive_wakes = threading.Event()
-    listing = LocalFolderStore._list
+    asked = threading.Event()
+    """The drive was looked at, and is hanging."""
+    listing, scanning = LocalFolderStore._list, LocalFolderStore._scan
 
+    # Both walks of the folder hang: the pending notes are found through `scan` (the read
+    # cache), other listings go through `list`.
     def hung_list(
         store: LocalFolderStore, directory: PurePosixPath, recursive: bool
     ) -> list[PurePosixPath]:
+        asked.set()
         drive_wakes.wait(TIMEOUT_S)
         return listing(store, directory, recursive)
 
+    def hung_scan(
+        store: LocalFolderStore, directory: PurePosixPath, recursive: bool
+    ) -> list[Entry]:
+        asked.set()
+        drive_wakes.wait(TIMEOUT_S)
+        return scanning(store, directory, recursive)
+
     monkeypatch.setattr(LocalFolderStore, "_list", hung_list)
+    monkeypatch.setattr(LocalFolderStore, "_scan", hung_scan)
     settings = _local(tmp_path, keyring=False, llm_base_url=_closed_port_url())
     started, leave = asyncio.Event(), asyncio.Event()
+    hanging: list[bool] = []
+    """Whether a look at the folder was hanging when the api came up."""
 
     async def api() -> None:
         async with build_container(settings):
+            hanging.append(asked.is_set())
             started.set()
             await leave.wait()
 
@@ -286,6 +302,7 @@ async def test_the_api_starts_while_its_learning_folder_hangs(
         waiting.cancel()
 
     assert done, "the api waited for the learning folder before starting"
+    assert hanging == [True], "nothing was waiting for the folder: the test proved nothing"
 
 
 def _sse(texts: Sequence[str]) -> bytes:

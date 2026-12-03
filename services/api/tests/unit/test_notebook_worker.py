@@ -63,6 +63,7 @@ from vt_api.domain.notebook.state import (
     dump_state,
     parse_state,
 )
+from vt_api.ports import notebook as ports
 from vt_api.ports.llm import ChatModel
 from vt_api.ports.notebook import FileText, FolderStore, FolderUnavailableError, Stamp
 from vt_api.services.learner import LearnerService
@@ -136,6 +137,8 @@ PROGRESS = PurePosixPath("progress.md")
 STATE = PurePosixPath(".tutor/state.json")
 PHRASAL_FILE = PurePosixPath("exercises/phrasal-verbs.md")
 K_FILE = PurePosixPath("exercises/k.md")
+TOP = PurePosixPath()
+"""The learning folder itself, as the directory to scan."""
 
 TIMEOUT_S = 10.0
 """Long enough never to fire on a working worker; a broken one fails instead of hanging."""
@@ -409,6 +412,20 @@ class PassThrough:
         self, directory: PurePosixPath, *, recursive: bool = False
     ) -> builtins.list[PurePosixPath]:
         return await self._inner.list(directory, recursive=recursive)
+
+    async def scan(
+        self, directory: PurePosixPath = TOP, *, recursive: bool = True
+    ) -> builtins.list[ports.Entry]:
+        return await self._inner.scan(directory, recursive=recursive)
+
+    async def make_folder(self, path: PurePosixPath) -> None:
+        await self._inner.make_folder(path)
+
+    async def move(self, source: PurePosixPath, target: PurePosixPath) -> None:
+        await self._inner.move(source, target)
+
+    async def trash(self, path: PurePosixPath) -> PurePosixPath:
+        return await self._inner.trash(path)
 
 
 class EditOnFirstWrite(PassThrough):

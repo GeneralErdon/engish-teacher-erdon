@@ -8,10 +8,21 @@ import os
 import stat
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 import anyio
 
-from vt_api.ports.notebook import FileText, FolderUnavailableError, PathOutsideFolderError, Stamp
+from vt_api.domain.library.paths import TRASH_DIR, trash_target
+from vt_api.ports.notebook import (
+    FOLDER_ROOT,
+    Entry,
+    EntryExistsError,
+    EntryMissingError,
+    FileText,
+    FolderUnavailableError,
+    PathOutsideFolderError,
+    Stamp,
+)
 
 _LISTED = frozenset({".md", ".json"})
 
@@ -181,3 +192,130 @@ class LocalFolderStore:
                     continue  # a link leading out of the folder is not listed, so never read
                 found.append(PurePosixPath(path.relative_to(self._root).as_posix()))
         return sorted(found)
+
+    # ------------------------------------------------------------ the library's operations
+
+    async def scan(
+        self, directory: PurePosixPath = FOLDER_ROOT, *, recursive: bool = True
+    ) -> builtins.list[Entry]:
+        self._check(directory, file=False)
+        return await anyio.to_thread.run_sync(self._scan, directory, recursive)
+
+    def _scan(self, directory: PurePosixPath, recursive: bool) -> builtins.list[Entry]:
+        start = self._target(directory, file=False)
+        if not start.is_dir():
+            return []
+        try:
+            next(start.iterdir(), None)  # an unreadable folder is reported, not listed empty
+        except OSError as error:
+            raise _unavailable(error, "read") from None
+        root = self._root.resolve()
+        found: builtins.list[Entry] = []
+        for folder, subfolders, files in os.walk(start):
+            kept: builtins.list[str] = []
+            for name in sorted(subfolders):
+                path = Path(folder) / name
+                if name.startswith(".") or not _utf8(name) or not _inside(path, root):
+                    continue
+                kept.append(name)
+                if (entry := self._entry(path, "folder")) is not None:
+                    found.append(entry)
+            subfolders[:] = kept if recursive else []
+            for name in files:
+                path = Path(folder) / name
+                if (
+                    path.suffix not in _LISTED
+                    or name.startswith(".")
+                    or not _utf8(name)
+                    or not _inside(path, root)
+                ):
+                    continue
+                if (entry := self._entry(path, "file")) is not None:
+                    found.append(entry)
+        return sorted(found, key=lambda entry: entry.path)
+
+    def _entry(self, path: Path, kind: Literal["file", "folder"]) -> Entry | None:
+        try:
+            status = path.stat()
+        except OSError:
+            return None  # gone since it was listed, or a dangling link
+        return Entry(
+            path=PurePosixPath(path.relative_to(self._root).as_posix()),
+            kind=kind,
+            stamp=Stamp(mtime_ns=status.st_mtime_ns, size=status.st_size),
+        )
+
+    async def make_folder(self, path: PurePosixPath) -> None:
+        self._check(path)
+        await anyio.to_thread.run_sync(self._make_folder, path)
+
+    def _make_folder(self, path: PurePosixPath) -> None:
+        target = self._target(path, file=False)
+        if target.exists() or target.is_symlink():
+            raise EntryExistsError(path)
+        try:
+            target.mkdir(parents=True)
+        except FileExistsError:
+            raise EntryExistsError(path) from None
+        except OSError as error:
+            raise _unavailable(error, "written") from None
+        self._target(path, file=False)  # the folders made still lead inside
+
+    async def move(self, source: PurePosixPath, target: PurePosixPath) -> None:
+        self._check(source)
+        self._check(target)
+        await anyio.to_thread.run_sync(self._move, source, target)
+
+    def _move(self, source: PurePosixPath, target: PurePosixPath) -> None:
+        if source in target.parents:  # refused before any folder on the way is made
+            msg = "A folder cannot be moved into itself."
+            raise FolderUnavailableError(msg, reason=msg)
+        origin = self._target(source)
+        destination = self._target(target)
+        if not (origin.exists() or origin.is_symlink()):
+            raise EntryMissingError(source)
+        if destination.exists() or destination.is_symlink():
+            raise EntryExistsError(target)  # `rename` would replace a file or an empty folder
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            self._target(target)  # the folders made (or found) still lead inside
+            origin.rename(destination)
+        except OSError as error:
+            raise _unavailable(error, "written") from None
+
+    async def trash(self, path: PurePosixPath) -> PurePosixPath:
+        self._check(path)
+        return await anyio.to_thread.run_sync(self._trash, path)
+
+    def _trash(self, path: PurePosixPath) -> PurePosixPath:
+        origin = self._target(path)
+        if not (origin.exists() or origin.is_symlink()):
+            raise EntryMissingError(path)
+        kind: Literal["file", "folder"] = "folder" if origin.is_dir() else "file"
+        place = TRASH_DIR / path.parent
+        here = self._target(place, file=False)  # a `.trash` leading out is refused, not made
+        try:
+            taken = (
+                {str(place / child.name) for child in here.iterdir()} if here.is_dir() else set()
+            )
+        except OSError as error:
+            raise _unavailable(error, "read") from None
+        destination = trash_target(path, kind, taken)
+        self._move(path, destination)
+        return destination
+
+
+def _utf8(name: str) -> bool:
+    """Whether a name read from the disk is text: one that is not valid UTF-8 comes back with
+    surrogate escapes, which no JSON answer can carry."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether `path`, links followed, is still inside the folder `root` (already resolved)."""
+    resolved = path.resolve()
+    return resolved == root or root in resolved.parents

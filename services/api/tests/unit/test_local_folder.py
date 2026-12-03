@@ -15,12 +15,13 @@ from collections.abc import Awaitable, Callable, Iterator
 from functools import partial
 from pathlib import Path, PurePosixPath
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 import pytest
 
 from vt_api.adapters.local_folder import LocalFolderStore
+from vt_api.ports import notebook as ports
 from vt_api.ports.notebook import (
     FileText,
     FolderStore,
@@ -947,3 +948,558 @@ async def test_a_relative_folder_is_taken_from_where_the_api_runs(
     with pytest.raises(PathOutsideFolderError):
         await store.write(PurePosixPath("../escaped.md"), "x\n")
     assert _files(tmp_path) == {"data/notes/sessions/2026-12-01-1530.md": "notes: pending\n"}
+
+
+# ---------------------------------------------------------------- the library: scan
+#
+# Library Task 2 (spec: "API" → "The read cache", "Concurrency and the agent's records"). The
+# library's tree, panel and search see the folder through one `scan`: paths with their stamps in
+# one walk. Renames, new folders and deletions (to `.trash/`) go through the store too, so the
+# UI never touches the disk and nothing can lead outside the folder.
+
+
+def _entry(root: Path, relative: str, kind: Literal["file", "folder"]) -> ports.Entry:
+    """What `scan` gives for `relative`: its path, its kind and its stamp on disk now."""
+    return ports.Entry(path=PurePosixPath(relative), kind=kind, stamp=_stamp(root / relative))
+
+
+async def test_scan_lists_folders_and_notes(root: Path, store: FolderStore, outside: Path) -> None:
+    """Every folder and every `.md` and `.json` file, each with its stamp (a folder's own mtime
+    and size), relative to the learning folder and sorted by path. Dot-entries are not the
+    learner's material (`.tutor/`, `.trash/`, `.obsidian/`, a temporary file an interrupted write
+    left), other files are not notes, and a link leading out of the folder (`link/`, `secret.md`
+    and `dangling.md` at the top, and the two below) is never listed, so nothing goes on to read
+    it. `recursive=False` lists one level; a missing folder lists nothing."""
+    for relative in (
+        "progress.md",
+        "data.json",
+        "picture.png",
+        "sessions/2026-12-01-1530.md",
+        "sessions/.2026-12-02-0900.md.k2j3h4ab",
+        "guides/grammar/past-simple.md",
+        "guides/.drafts/idea.md",
+        ".tutor/state.json",
+        ".trash/notes/a.md",
+        ".obsidian/workspace.json",
+    ):
+        _put(root, relative, b"x\n")
+    (root / "exercises").mkdir()  # empty, and still a folder of the tree
+    (root / "guides" / "elsewhere").symlink_to(outside, target_is_directory=True)
+    (root / "sessions" / "secret.md").symlink_to(outside / "secret.md")
+
+    everything = await store.scan()
+    top = await store.scan(recursive=False)
+    guides = await store.scan(PurePosixPath("guides"))
+    guides_top = await store.scan(PurePosixPath("guides"), recursive=False)
+
+    assert everything == [
+        _entry(root, "data.json", "file"),
+        _entry(root, "exercises", "folder"),
+        _entry(root, "guides", "folder"),
+        _entry(root, "guides/grammar", "folder"),
+        _entry(root, "guides/grammar/past-simple.md", "file"),
+        _entry(root, "progress.md", "file"),
+        _entry(root, "sessions", "folder"),
+        _entry(root, "sessions/2026-12-01-1530.md", "file"),
+    ]
+    assert await store.scan(PurePosixPath("."), recursive=True) == everything
+    assert top == [
+        _entry(root, "data.json", "file"),
+        _entry(root, "exercises", "folder"),
+        _entry(root, "guides", "folder"),
+        _entry(root, "progress.md", "file"),
+        _entry(root, "sessions", "folder"),
+    ]
+    assert guides == [
+        _entry(root, "guides/grammar", "folder"),
+        _entry(root, "guides/grammar/past-simple.md", "file"),
+    ]
+    assert guides_top == [_entry(root, "guides/grammar", "folder")]
+    assert await store.scan(PurePosixPath("exercises")) == []
+    assert await store.scan(PurePosixPath("vocabulary/food")) == []
+
+
+@pytest.mark.parametrize("name", ["..", "/etc", "guides/..", "link"])
+async def test_scan_cannot_escape(store: FolderStore, outside: Path, name: str) -> None:
+    with pytest.raises(PathOutsideFolderError):
+        await store.scan(PurePosixPath(name))
+
+
+@_NOT_AS_ROOT
+@pytest.mark.parametrize("directory", ["sessions", "."])
+@pytest.mark.parametrize("recursive", [False, True])
+async def test_scan_reports_a_folder_it_cannot_read(
+    root: Path, store: FolderStore, directory: str, recursive: bool
+) -> None:
+    """As for `list`: a folder that exists but cannot be read is not "no notes". The Settings
+    status counts pending notes through the scan, and must report the folder, not show 0."""
+    _put(root, "sessions/2026-12-01-1530.md", b"notes: pending\n")
+
+    with _mode(root / directory, 0o000), pytest.raises(FolderUnavailableError) as caught:
+        await store.scan(PurePosixPath(directory), recursive=recursive)
+
+    assert caught.value.reason == os.strerror(errno.EACCES)
+    assert caught.value.reason in caught.value.message
+    assert _files(root) == {"sessions/2026-12-01-1530.md": "notes: pending\n"}
+
+
+# ---------------------------------------------------------------- the library: new folders
+
+
+async def test_make_folder(root: Path, store: FolderStore, outside: Path) -> None:
+    """A new folder, with the folders it needs on the way (`mkdir -p`). An entry already there,
+    folder or file, is refused with `EntryExistsError` ("<path> already exists.") and left as it
+    was. A folder under a link leading out is never made."""
+    await store.make_folder(PurePosixPath("guides/vocabulary/food"))
+
+    assert (root / "guides" / "vocabulary" / "food").is_dir()
+    assert _names(root / "guides" / "vocabulary" / "food") == []
+
+    with pytest.raises(ports.EntryExistsError) as caught:
+        await store.make_folder(PurePosixPath("guides/vocabulary/food"))
+
+    assert str(caught.value) == "guides/vocabulary/food already exists."
+
+    _put(root, "notes.md", b"my notes\n")
+    with pytest.raises(ports.EntryExistsError):
+        await store.make_folder(PurePosixPath("notes.md"))
+    assert (root / "notes.md").read_bytes() == b"my notes\n"
+
+    with pytest.raises(PathOutsideFolderError):
+        await store.make_folder(PurePosixPath("link/new"))
+    assert _names(outside) == ["secret.md"]
+
+
+# ---------------------------------------------------------------- the library: moves
+
+
+async def test_move(root: Path, store: FolderStore) -> None:
+    """A rename, a move into another folder, and a folder moved with everything in it."""
+    _put(root, "notes/a.md", b"# A\n")
+    _put(root, "guides/job/interviews.md", b"# Interviews\n")
+    _put(root, "guides/job/cv/tips.md", b"# Tips\n")
+    (root / "archive").mkdir()
+
+    await store.move(PurePosixPath("notes/a.md"), PurePosixPath("notes/b.md"))
+    await store.move(PurePosixPath("notes/b.md"), PurePosixPath("archive/b.md"))
+    await store.move(PurePosixPath("guides/job"), PurePosixPath("guides/work"))
+
+    assert _files(root) == {
+        "archive/b.md": "# A\n",
+        "guides/work/interviews.md": "# Interviews\n",
+        "guides/work/cv/tips.md": "# Tips\n",
+    }
+    assert _names(root / "notes") == []
+    assert _names(root / "guides") == ["work"]
+
+
+async def test_move_of_a_missing_entry(root: Path, store: FolderStore) -> None:
+    """The learner deleted it in Obsidian a moment ago: `EntryMissingError` ("<path> does not
+    exist."), and nothing appears at the target."""
+    _put(root, "notes/a.md", b"# A\n")
+
+    with pytest.raises(ports.EntryMissingError) as caught:
+        await store.move(PurePosixPath("notes/gone.md"), PurePosixPath("notes/b.md"))
+
+    assert str(caught.value) == "notes/gone.md does not exist."
+    assert _names(root / "notes") == ["a.md"]
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("notes/a.md", "notes/b.md"),
+        ("notes/a.md", "guides"),
+        ("guides/job", "exercises"),
+        ("guides/job", "notes/b.md"),
+    ],
+    ids=[
+        "a file onto a file",
+        "a file onto a folder",
+        "a folder onto an empty folder",
+        "a folder onto a file",
+    ],
+)
+async def test_move_never_overwrites(
+    root: Path, store: FolderStore, source: str, target: str
+) -> None:
+    """Anti-goal: "Text the learner typed is lost". A move onto an existing entry is refused
+    with `EntryExistsError`, and both are left as they were. `rename(2)` alone would replace a
+    file, and an empty folder, without a word."""
+    _put(root, "notes/a.md", b"# A\n")
+    _put(root, "notes/b.md", b"# B, the learner's\n")
+    _put(root, "guides/job/interviews.md", b"# Interviews\n")
+    (root / "exercises").mkdir()
+    before = _files(root)
+
+    with pytest.raises(ports.EntryExistsError) as caught:
+        await store.move(PurePosixPath(source), PurePosixPath(target))
+
+    assert str(caught.value) == f"{target} already exists."
+    assert _files(root) == before
+    assert _names(root) == ["exercises", "guides", "notes"]
+    assert _names(root / "exercises") == []
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("notes/a.md", "link/a.md"),
+        ("secret.md", "notes/secret.md"),
+        ("link", "notes/link"),
+    ],
+    ids=[
+        "into a linked folder",
+        "a link to a file outside",
+        "a linked folder",
+    ],
+)
+async def test_move_never_leads_outside(
+    root: Path, store: FolderStore, outside: Path, source: str, target: str
+) -> None:
+    """Anti-goal: "Something outside the folder can be read or written through the library
+    api". Both ends are checked where the move happens: a target through a symlinked folder, or
+    a source that is a link leading out, is refused with `PathOutsideFolderError`, and nothing
+    moves, inside or outside."""
+    _put(root, "notes/a.md", b"# A\n")
+    inside = _names(root)
+
+    with pytest.raises(PathOutsideFolderError):
+        await store.move(PurePosixPath(source), PurePosixPath(target))
+
+    assert _files(outside) == {"secret.md": OUTSIDE_TEXT}
+    assert _names(root) == inside
+    assert _names(root / "notes") == ["a.md"]
+
+
+# ---------------------------------------------------------------- the library: trash
+
+
+async def test_trash(root: Path, store: FolderStore) -> None:
+    """Deleting moves the entry to `.trash/<its path>`, as Obsidian does: nothing is ever erased.
+    A path already in the trash gets ` 2`, then ` 3`, before the file's extension (at the end of
+    a folder's name). A folder goes with everything in it, and the folder a deleted file was in
+    stays. `trash` answers where the entry went."""
+    _put(root, "notes/a.md", b"first\n")
+    first = await store.trash(PurePosixPath("notes/a.md"))
+    _put(root, "notes/a.md", b"second\n")
+    second = await store.trash(PurePosixPath("notes/a.md"))
+    _put(root, "notes/a.md", b"third\n")
+    third = await store.trash(PurePosixPath("notes/a.md"))
+    _put(root, "guides/job/interviews.md", b"# Interviews\n")
+    _put(root, "guides/job/cv/tips.md", b"# Tips\n")
+    folder = await store.trash(PurePosixPath("guides/job"))
+    _put(root, "guides/job/new.md", b"# New\n")
+    folder_again = await store.trash(PurePosixPath("guides/job"))
+
+    assert [first, second, third] == [
+        PurePosixPath(".trash/notes/a.md"),
+        PurePosixPath(".trash/notes/a 2.md"),
+        PurePosixPath(".trash/notes/a 3.md"),
+    ]
+    assert folder == PurePosixPath(".trash/guides/job")
+    assert folder_again == PurePosixPath(".trash/guides/job 2")
+    assert _files(root) == {
+        ".trash/notes/a.md": "first\n",
+        ".trash/notes/a 2.md": "second\n",
+        ".trash/notes/a 3.md": "third\n",
+        ".trash/guides/job/interviews.md": "# Interviews\n",
+        ".trash/guides/job/cv/tips.md": "# Tips\n",
+        ".trash/guides/job 2/new.md": "# New\n",
+    }
+    assert _names(root / "notes") == []
+    assert _names(root / "guides") == []
+
+
+async def test_trash_of_a_missing_entry(root: Path, store: FolderStore) -> None:
+    """`EntryMissingError` ("<path> does not exist."), and the folder is left as it was: no
+    `.trash/` made for nothing."""
+    _put(root, "notes/a.md", b"# A\n")
+
+    with pytest.raises(ports.EntryMissingError) as caught:
+        await store.trash(PurePosixPath("notes/gone.md"))
+
+    assert str(caught.value) == "notes/gone.md does not exist."
+    assert _names(root) == ["notes"]
+    assert _files(root) == {"notes/a.md": "# A\n"}
+
+
+@pytest.mark.parametrize("name", ["secret.md", "link", "link/secret.md"])
+async def test_trash_never_leads_outside(
+    root: Path, store: FolderStore, outside: Path, name: str
+) -> None:
+    """A link leading out of the folder, or a path through one, is refused with
+    `PathOutsideFolderError`; nothing outside moves."""
+    inside = _names(root)
+
+    with pytest.raises(PathOutsideFolderError):
+        await store.trash(PurePosixPath(name))
+
+    assert _files(outside) == {"secret.md": OUTSIDE_TEXT}
+    assert _names(root) == inside
+
+
+async def test_trash_never_moves_a_note_out_through_a_linked_trash(
+    root: Path, store: FolderStore, outside: Path
+) -> None:
+    """`.trash` itself is a link to a folder outside (made by hand, or by a sync tool): the
+    trash target is checked too, so the note is not moved out of the learning folder."""
+    _put(root, "notes/a.md", b"# A\n")
+    (root / ".trash").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(PathOutsideFolderError):
+        await store.trash(PurePosixPath("notes/a.md"))
+
+    assert (root / "notes" / "a.md").read_bytes() == b"# A\n"
+    assert _names(outside) == ["secret.md"]
+
+
+@pytest.mark.parametrize("method", ["scan", "make_folder", "move", "trash"])
+async def test_the_library_operations_resolve_paths_only_in_the_worker_thread(
+    root: Path, store: FolderStore, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """As for reading and writing: the folder may sit on a network share that hangs, so links
+    are followed (`Path.resolve()`) only in the worker thread, never on the event loop that
+    every open conversation shares."""
+    _put(root, "notes/a.md", b"# A\n")
+    loop_thread = threading.get_ident()
+    threads: list[int] = []
+    real_resolve = Path.resolve
+
+    def recording(self: Path, strict: bool = False) -> Path:
+        threads.append(threading.get_ident())
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", recording)
+    calls: dict[str, Callable[[], Awaitable[object]]] = {
+        "scan": partial(store.scan, PurePosixPath(), recursive=True),
+        "make_folder": partial(store.make_folder, PurePosixPath("guides/new")),
+        "move": partial(store.move, PurePosixPath("notes/a.md"), PurePosixPath("notes/b.md")),
+        "trash": partial(store.trash, PurePosixPath("notes/a.md")),
+    }
+
+    await calls[method]()
+
+    assert threads  # not vacuous: the containment check did resolve the path
+    assert loop_thread not in threads
+
+
+# ---------------------------------------------------------------- the library: audit
+#
+# Library Task 2, audit: links that stay inside the folder, folders that cannot be read, and the
+# moves and deletions no button in the library should be able to make go wrong.
+
+
+async def test_scan_skips_links_that_lead_nowhere(root: Path, store: FolderStore) -> None:
+    """A link inside the folder to a note or a folder that is gone (deleted, or on a drive not
+    mounted now), and a link to itself, are no entries: `scan` leaves them out and goes on, so
+    the tree never shows something that cannot be opened, and nothing goes on to read it."""
+    _put(root, "notes/a.md", b"# A\n")
+    (root / "notes" / "gone.md").symlink_to(root / "notes" / "deleted.md")
+    (root / "notes" / "gone-folder").symlink_to(root / "old", target_is_directory=True)
+    _self_link(root, "notes/loop.md")
+    _self_link(root, "notes/loop-folder")
+
+    assert await store.scan() == [
+        _entry(root, "notes", "folder"),
+        _entry(root, "notes/a.md", "file"),
+    ]
+    assert await store.scan(PurePosixPath("notes"), recursive=False) == [
+        _entry(root, "notes/a.md", "file")
+    ]
+
+
+async def test_scan_lists_a_linked_folder_inside_once(root: Path, store: FolderStore) -> None:
+    """A link to a folder inside the learning folder (`shortcut/` → `notes/`, or `notes/up/` →
+    the learning folder itself) is listed as the folder it is, but is not walked: its notes are
+    listed once, where they are, never again through the link, and a link back up never makes
+    the walk go round forever. A link to a note inside is a note (as for `list`)."""
+    _put(root, "notes/a.md", b"# A\n")
+    (root / "shortcut").symlink_to(root / "notes", target_is_directory=True)
+    (root / "notes" / "up").symlink_to(root, target_is_directory=True)
+    (root / "latest.md").symlink_to(root / "notes" / "a.md")
+
+    scanned = await store.scan()
+
+    assert scanned == [
+        _entry(root, "latest.md", "file"),
+        _entry(root, "notes", "folder"),
+        _entry(root, "notes/a.md", "file"),
+        _entry(root, "notes/up", "folder"),
+        _entry(root, "shortcut", "folder"),
+    ]
+
+
+@_NOT_AS_ROOT
+async def test_scan_skips_a_subfolder_it_cannot_read(root: Path, store: FolderStore) -> None:
+    """As for `list`: only the folder asked for must be readable. A subfolder that cannot be read
+    is still a folder of the tree (it is there, and its stamp can be taken), but what it holds is
+    not listed, and the rest of the walk lists everything else: one locked folder does not make
+    the whole library unreadable."""
+    for relative in (
+        "guides/grammar/past-simple.md",
+        "guides/job/interviews.md",
+        "progress.md",
+        "sessions/2026-12-01-1530.md",
+    ):
+        _put(root, relative, b"x\n")
+
+    with _mode(root / "guides" / "job", 0o000), _mode(root / "sessions", 0o000):
+        everything = await store.scan()
+        guides = await store.scan(PurePosixPath("guides"))
+        expected_everything = [
+            _entry(root, "guides", "folder"),
+            _entry(root, "guides/grammar", "folder"),
+            _entry(root, "guides/grammar/past-simple.md", "file"),
+            _entry(root, "guides/job", "folder"),
+            _entry(root, "progress.md", "file"),
+            _entry(root, "sessions", "folder"),
+        ]
+
+    assert everything == expected_everything
+    assert guides == expected_everything[1:4]
+
+
+async def test_scan_of_a_file_lists_nothing(root: Path, store: FolderStore) -> None:
+    """As for `list`: a file where the folder would be (or under it) lists nothing, and is no
+    error. A folder whose name ends in `.md` is a folder, never a note to read."""
+    _put(root, "exercises", b"my own file\n")
+    _put(root, "progress.md", b"# Goals\n")
+    _put(root, "archive.md/old.md", b"# Old\n")
+
+    assert await store.scan(PurePosixPath("exercises")) == []
+    assert await store.scan(PurePosixPath("exercises/sub"), recursive=False) == []
+    assert await store.scan(PurePosixPath("progress.md")) == []
+    assert await store.scan(PurePosixPath("archive.md")) == [
+        _entry(root, "archive.md/old.md", "file")
+    ]
+    assert _entry(root, "archive.md", "folder") in await store.scan()
+
+
+@pytest.mark.parametrize("name", ["notes/a.md", "notes"])
+async def test_a_move_onto_itself_is_refused(root: Path, store: FolderStore, name: str) -> None:
+    """A rename that keeps the name: the target is there (it is the source), so the move is
+    refused with `EntryExistsError` (the api's 409) and nothing changes."""
+    _put(root, "notes/a.md", b"# A\n")
+
+    with pytest.raises(ports.EntryExistsError):
+        await store.move(PurePosixPath(name), PurePosixPath(name))
+
+    assert _files(root) == {"notes/a.md": "# A\n"}
+
+
+@pytest.mark.parametrize("target", ["guides/job/inner", "guides/job/inner/deeper"])
+async def test_a_folder_is_never_moved_into_itself(
+    root: Path, store: FolderStore, target: str
+) -> None:
+    """A folder moved under itself cannot be done (`rename(2)` refuses it). The move is
+    refused, and the folder is left exactly as it was: no folder made on the way to the target
+    stays behind."""
+    _put(root, "guides/job/interviews.md", b"# Interviews\n")
+    _put(root, "guides/job/cv/tips.md", b"# Tips\n")
+    before = _files(root)
+
+    with pytest.raises((FolderUnavailableError, ValueError)):
+        await store.move(PurePosixPath("guides/job"), PurePosixPath(target))
+
+    assert _files(root) == before
+    assert _names(root / "guides" / "job") == ["cv", "interviews.md"]
+
+
+def _case_sensitive(folder: Path) -> bool:
+    probe = folder / "case-probe"
+    probe.touch()
+    try:
+        return not (folder / "CASE-PROBE").exists()
+    finally:
+        probe.unlink()
+
+
+async def test_a_rename_that_changes_only_capitals(root: Path, store: FolderStore) -> None:
+    """On a file system that tells capitals apart (Linux), `a.md` → `A.md` and `job/` → `Job/`
+    are renames like any other: the target is not there, so nothing is refused."""
+    if not _case_sensitive(root):
+        pytest.skip("this file system does not tell capitals apart")
+    _put(root, "notes/a.md", b"# A\n")
+    _put(root, "guides/job/interviews.md", b"# Interviews\n")
+
+    await store.move(PurePosixPath("notes/a.md"), PurePosixPath("notes/A.md"))
+    await store.move(PurePosixPath("guides/job"), PurePosixPath("guides/Job"))
+
+    assert _files(root) == {"notes/A.md": "# A\n", "guides/Job/interviews.md": "# Interviews\n"}
+
+
+@pytest.mark.parametrize("name", ["", "."])
+async def test_the_learning_folder_itself_is_never_trashed(
+    root: Path, store: FolderStore, name: str
+) -> None:
+    """The folder itself is no entry of the library: deleting it is refused before the disk is
+    touched, and nothing moves."""
+    _put(root, "notes/a.md", b"# A\n")
+
+    with pytest.raises(PathOutsideFolderError):
+        await store.trash(PurePosixPath(name))
+
+    assert _files(root) == {"notes/a.md": "# A\n"}
+    assert _names(root) == ["notes"]
+
+
+async def test_the_trash_is_never_trashed_into_itself(root: Path, store: FolderStore) -> None:
+    """`.trash` is out of the library's reach (its paths refuse dot-names), but the store must
+    not lose it either if asked: moving the trash into itself is refused, and everything in it
+    stays where it was."""
+    _put(root, ".trash/notes/a.md", b"first\n")
+    _put(root, "notes/a.md", b"# A\n")
+    before = _files(root)
+
+    with pytest.raises((FolderUnavailableError, ValueError, ports.EntryExistsError)):
+        await store.trash(PurePosixPath(".trash"))
+
+    assert _files(root) == before
+    assert _names(root / ".trash") == ["notes"]
+
+
+async def test_trashing_a_link_moves_the_link_not_what_it_leads_to(
+    root: Path, store: FolderStore
+) -> None:
+    """A link inside the folder to a folder (or a note) inside: deleting the link moves the link
+    to `.trash/`, and the notes it led to stay where they are."""
+    _put(root, "notes/a.md", b"# A\n")
+    (root / "shortcut").symlink_to(root / "notes", target_is_directory=True)
+    (root / "latest.md").symlink_to(root / "notes" / "a.md")
+
+    folder_link = await store.trash(PurePosixPath("shortcut"))
+    note_link = await store.trash(PurePosixPath("latest.md"))
+
+    assert folder_link == PurePosixPath(".trash/shortcut")
+    assert note_link == PurePosixPath(".trash/latest.md")
+    assert (root / ".trash" / "shortcut").is_symlink()
+    assert (root / ".trash" / "latest.md").is_symlink()
+    assert (root / "notes" / "a.md").read_bytes() == b"# A\n"
+    assert _names(root) == [".trash", "notes"]
+
+
+LATIN_1 = os.fsdecode(b"caf\xe9")
+""""café" as an older system wrote it, in Latin-1: not UTF-8, so Python keeps the byte as a
+surrogate escape (`'caf\\udce9'`), which no JSON answer can carry."""
+
+
+async def test_scan_leaves_out_names_that_are_not_utf8(root: Path, store: FolderStore) -> None:
+    """Ruling (Task 2 audit): a file or folder whose name is not UTF-8 (copied from an old disk
+    or a zip made elsewhere) cannot be sent to the UI, so it would turn the tree into a 500.
+    `scan` leaves it out, and with a folder, everything inside it; the rest is listed as ever."""
+    _put(root, "notes/a.md", b"# A\n")
+    try:
+        _put(root, f"notes/{LATIN_1}.md", b"# Caf\xe9\n")
+    except OSError:
+        pytest.skip("this file system refuses names that are not UTF-8")
+    _put(root, f"notes/{LATIN_1}.json", b"{}\n")
+    _put(root, f"{LATIN_1}/inside.md", b"# Inside\n")
+    _put(root, f"{LATIN_1}/deeper/x.md", b"# X\n")
+    _put(root, f"notes/{LATIN_1}/y.md", b"# Y\n")
+
+    everything = await store.scan()
+    notes = await store.scan(PurePosixPath("notes"), recursive=False)
+
+    assert everything == [_entry(root, "notes", "folder"), _entry(root, "notes/a.md", "file")]
+    assert notes == [_entry(root, "notes/a.md", "file")]

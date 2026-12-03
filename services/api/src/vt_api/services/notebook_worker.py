@@ -69,6 +69,7 @@ from vt_api.ports.notebook import (
     FolderUnavailableError,
     PathOutsideFolderError,
 )
+from vt_api.services.folder_cache import FolderCache
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService, TaskModel
 from vt_api.services.notebook import read_state, sentence, session_metas
@@ -164,8 +165,10 @@ class NotebookWorker:
         now: Callable[[], datetime],
         new_id: Callable[[], str],
         state_lock: asyncio.Lock | None = None,
+        cache: FolderCache | None = None,
     ) -> None:
         self._llm = llm
+        self._cache = cache or FolderCache()
         self._learner = learner
         self._folders = folders
         self._gate = gate
@@ -198,7 +201,7 @@ class NotebookWorker:
     async def recover(self, root: Path) -> None:
         """Queue what an earlier run left: pending notes, then queued requests."""
         store = self._folders(root)
-        for meta in await session_metas(store):
+        for meta in await session_metas(store, self._cache):
             if meta.notes == "pending":
                 self.enqueue_notes(root, meta.path)
         state, _ = await read_state(store)
@@ -346,7 +349,7 @@ class NotebookWorker:
         await self._automatic(store, added)
 
     async def _queue_pending(self, root: Path, *, skip: PurePosixPath) -> None:
-        for meta in await session_metas(self._folders(root)):
+        for meta in await session_metas(self._folders(root), self._cache):
             if meta.notes == "pending" and meta.path != skip:
                 self.enqueue_notes(root, meta.path)
 
@@ -362,7 +365,7 @@ class NotebookWorker:
     async def _notes_pass(self, store: FolderStore, path: PurePosixPath, text: str) -> list[str]:
         """Ask, then apply. Returns the titles of the goals this pass added."""
         state = await self._current_state(store, path)
-        counts = key_counts(await session_metas(store))
+        counts = key_counts(await session_metas(store, self._cache))
         progress, _ = await self._progress(store)
         to_check, matched = await self._filled(store, state)
         messages = notes_messages(
@@ -560,7 +563,7 @@ class NotebookWorker:
 
     async def _make_requested(self, store: FolderStore, request: QueuedRequest) -> _Made:
         state, _ = await read_state(store)
-        counts = key_counts(await session_metas(store))
+        counts = key_counts(await session_metas(store, self._cache))
         avoid = [created.path for created in state.deleted]
         plan = await self._ask(
             "material",
@@ -669,7 +672,7 @@ class NotebookWorker:
         existing = await _existing(store)
         state, _ = await read_state(store)
         state = reconcile(state, existing)
-        counts = key_counts(await session_metas(store))
+        counts = key_counts(await session_metas(store, self._cache))
         makers: list[Callable[[], Coroutine[Any, Any, _Made]]] = [
             _bind(self._auto_exercises, store, count, str(exercises_path(count.key)) in existing)
             for count in _exercise_candidates(state, counts, existing)

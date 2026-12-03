@@ -18,7 +18,6 @@ from vt_api.domain.notebook.progress import BrokenProgressError, ProgressData, r
 from vt_api.domain.notebook.session import (
     SessionMeta,
     SessionRecord,
-    read_session_meta,
     render_session_note,
 )
 from vt_api.domain.notebook.state import (
@@ -35,6 +34,7 @@ from vt_api.ports.notebook import (
     NotebookSettingsRepository,
     PathOutsideFolderError,
 )
+from vt_api.services.folder_cache import FolderCache
 from vt_api.services.provider_gate import ProviderGate
 from vt_contracts.notebook import FailedRequestView, NotebookSettings, NotebookView
 
@@ -98,14 +98,9 @@ class NoteTaker(Protocol):
     async def run(self) -> None: ...
 
 
-async def session_metas(store: FolderStore) -> list[SessionMeta]:
-    """Every readable session note in the folder."""
-    metas: list[SessionMeta] = []
-    for path in await store.list(SESSIONS_DIR):
-        read = await store.read(path)
-        if read is not None and (meta := read_session_meta(path, read.text)) is not None:
-            metas.append(meta)
-    return metas
+async def session_metas(store: FolderStore, cache: FolderCache) -> list[SessionMeta]:
+    """Every readable session note in the folder, through the shared read cache."""
+    return await cache.session_metas(store)
 
 
 def _cannot_read(folder: Path, reason: str) -> str:
@@ -145,8 +140,11 @@ class NotebookService:
         now: Callable[[], datetime] = _local_now,
         new_id: Callable[[], str] = lambda: uuid4().hex,
         state_lock: asyncio.Lock | None = None,
+        cache: FolderCache | None = None,
     ) -> None:
         self._repository = repository
+        self.cache = cache or FolderCache()
+        """The read cache every reader of the folder shares."""
         self._folders = folders
         self._default = default_folder
         self._worker = worker
@@ -204,7 +202,9 @@ class NotebookService:
         state = NotebookState()
         unreadable: str | None = None
         try:
-            pending_notes = sum(meta.notes == "pending" for meta in await session_metas(store))
+            pending_notes = sum(
+                meta.notes == "pending" for meta in await session_metas(store, self.cache)
+            )
             state = await load_state(store)
         except FolderUnavailableError as error:
             unreadable = _cannot_read(folder, error.reason)
@@ -242,7 +242,7 @@ class NotebookService:
                 progress = read_progress(read.text) if read is not None else None
             except BrokenProgressError:
                 progress = None
-            metas = await session_metas(store)
+            metas = await session_metas(store, self.cache)
         except Exception as error:  # never stop a conversation from starting
             logger.warning("The tutor starts without the learning folder's memory: %s", error)
             return ""

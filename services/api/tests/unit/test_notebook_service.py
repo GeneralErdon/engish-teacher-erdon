@@ -15,6 +15,7 @@ import itertools
 import logging
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -33,8 +34,14 @@ from vt_api.domain.notebook.state import (
     dump_state,
     parse_state,
 )
+from vt_api.ports import notebook as ports
 from vt_api.ports.notebook import FileText, FolderStoreFactory, FolderUnavailableError, Stamp
-from vt_api.services.notebook import InvalidFolderError, NotebookService, UnknownRequestError
+from vt_api.services.notebook import (
+    InvalidFolderError,
+    NotebookService,
+    UnknownRequestError,
+    session_metas,
+)
 from vt_api.services.provider_gate import ProviderGate
 from vt_contracts.notebook import FailedRequestView, NotebookSettings, NotebookView
 
@@ -48,6 +55,11 @@ DEFAULT = Path("/srv/voice-tutor/notes")
 """`VT_NOTES_DIR`: the folder when none is saved, and the fallback when the saved one fails."""
 SAVED = Path("/media/usb/learning")
 """A folder the learner saved from Settings."""
+
+TOP = PurePosixPath()
+"""The learning folder itself, as the directory to scan."""
+FOLDER_STAMP = Stamp(mtime_ns=0, size=0)
+"""A folder's stamp in the in-memory folder: the service only ever compares files' stamps."""
 
 NOTE = PurePosixPath("sessions/2026-12-01-1530.md")
 NOTE_2 = PurePosixPath("sessions/2026-12-01-1530-2.md")
@@ -136,6 +148,37 @@ class MemoryFolder:
             if recursive or len(inner) == 1:
                 found.append(path)
         return sorted(found)
+
+    async def scan(
+        self, directory: PurePosixPath = TOP, *, recursive: bool = True
+    ) -> builtins.list[ports.Entry]:
+        """The folders (implied by the files' paths) and the files `list` would give, with
+        their stamps, sorted by path."""
+        self._fail(self.unreadable, "read")
+        depth = len(directory.parts)
+        found: dict[PurePosixPath, ports.Entry] = {}
+        for path, stamp in self._stamps.items():
+            inner = path.parts[depth:]
+            if path.parts[:depth] != directory.parts or path.suffix not in {".md", ".json"}:
+                continue
+            if any(part.startswith(".") for part in inner):
+                continue
+            if recursive or len(inner) == 1:
+                found[path] = ports.Entry(path=path, kind="file", stamp=stamp)
+            folders = len(inner) - 1 if recursive else min(len(inner) - 1, 1)
+            for level in range(1, folders + 1):
+                folder = directory.joinpath(*inner[:level])
+                found[folder] = ports.Entry(path=folder, kind="folder", stamp=FOLDER_STAMP)
+        return sorted(found.values(), key=lambda entry: entry.path)
+
+    async def make_folder(self, path: PurePosixPath) -> None:
+        raise AssertionError("the notebook service never makes folders")
+
+    async def move(self, source: PurePosixPath, target: PurePosixPath) -> None:
+        raise AssertionError("the notebook service never moves files")
+
+    async def trash(self, path: PurePosixPath) -> PurePosixPath:
+        raise AssertionError("the notebook service never deletes files")
 
 
 class Folders:
@@ -1436,3 +1479,105 @@ async def test_start_runs_the_worker_even_when_recovery_fails(
         assert worker.recovered == [SAVED]
     finally:
         await service.aclose()
+
+
+# ---------------------------------------------------------------- the read cache (library Task 2)
+#
+# Anti-goal: "The library makes conversations slower". The Settings status, the tutor's memory
+# at a conversation's start and the library all read the session notes through one shared
+# cache: a session note is read again only when its stamp changed.
+
+
+class ReadCountingFolder(MemoryFolder):
+    """Counts the reads of each file."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.reads: Counter[PurePosixPath] = Counter()
+
+    async def read(self, path: PurePosixPath) -> FileText | None:
+        self.reads[path] += 1
+        return await super().read(path)
+
+    def session_reads(self) -> dict[PurePosixPath, int]:
+        return {path: count for path, count in self.reads.items() if path.parent == NOTE.parent}
+
+
+async def test_session_metas_use_the_cache(
+    repository: MemorySettings, worker: FakeWorker, gate: ProviderGate
+) -> None:
+    """The cache given is the one used, shared with the library's readers: after one of them
+    warmed it, `view()` twice and then `memory()` read no session file again; the learner's own
+    file in `sessions/` is not read again either. Once the note-taker completes a note, that note
+    alone is read once more."""
+    from vt_api.services.folder_cache import FolderCache
+
+    folder = ReadCountingFolder(DEFAULT)
+    folders = Folders()
+    folders.made[DEFAULT] = folder
+    older = PurePosixPath("sessions/2026-11-30-1000.md")
+    own = PurePosixPath("sessions/my-own-list.md")
+    folder.put(older, _done_note(STARTED - timedelta(days=1), "Practicaste una entrevista."))
+    folder.put(NOTE, render_session_note(_record(), NOW))
+    folder.put(own, "Words I like: thrilled, eager.\n")
+    cache = FolderCache()
+    warmed = await session_metas(folder, cache)  # the library's panel, say
+    service = NotebookService(
+        repository=repository,
+        folders=folders,
+        default_folder=DEFAULT,
+        worker=worker,
+        gate=gate,
+        now=lambda: NOW,
+        new_id=_sequential_ids(),
+        cache=cache,
+    )
+
+    first = await service.view()
+    second = await service.view()
+    memory = await service.memory()
+
+    assert sorted(meta.path for meta in warmed) == [older, NOTE]
+    assert first.pending_notes == second.pending_notes == 1
+    assert memory.splitlines()[-1] == "- Last session: Practicaste una entrevista."
+    assert folder.session_reads() == {older: 1, NOTE: 1, own: 1}
+
+    folder.put(NOTE, _done_note(STARTED, "Hablaste de tu primer trabajo."))
+
+    assert (await service.view()).pending_notes == 0
+    assert (await service.memory()).splitlines()[-1] == (
+        "- Last session: Hablaste de tu primer trabajo."
+    )
+    assert folder.session_reads() == {older: 1, NOTE: 2, own: 1}
+
+
+async def test_the_service_keeps_a_cache_of_its_own(
+    service: NotebookService, folders: Folders
+) -> None:
+    """Without a cache given, the service makes one and keeps it: the second look at the folder
+    reads nothing again."""
+    folder = ReadCountingFolder(DEFAULT)
+    folders.made[DEFAULT] = folder
+    folder.put(NOTE, render_session_note(_record(), NOW))
+
+    assert (await service.view()).pending_notes == 1
+    assert (await service.view()).pending_notes == 1
+    assert await service.memory() == ""
+
+    assert folder.session_reads() == {NOTE: 1}
+
+
+async def test_the_status_never_shows_the_old_folders_notes(
+    service: NotebookService, repository: MemorySettings, folders: Folders
+) -> None:
+    """Review Focus 5: the folder is switched in Settings while the cache is warm. The status and
+    the memory then count only the new folder's notes, though both hold the same names."""
+    folders(DEFAULT).put(NOTE, render_session_note(_record(), NOW))
+    folders(SAVED).put(NOTE, _done_note(STARTED, "En la carpeta nueva."))
+    assert (await service.view()).pending_notes == 1
+    assert await service.memory() == ""
+
+    repository.saved = NotebookSettings(folder=str(SAVED))
+
+    assert (await service.view()).pending_notes == 0
+    assert (await service.memory()).splitlines()[-1] == "- Last session: En la carpeta nueva."
