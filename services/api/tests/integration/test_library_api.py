@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import socket
+import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -50,6 +51,23 @@ PROTECTED = Protection(rename=PROTECTED_REASON, delete=PROTECTED_REASON)
 FREE = Protection(rename=None, delete=None)
 
 _NOT_AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root ignores permissions")
+
+PROSE = (
+    "La guía de entrevistas: practicá el pasado simple. Ayer fui al cine y comí pochoclo. "
+    "Yesterday I went to the cinema and ate popcorn.\n"
+)
+"""A line of a learner's note: accented, so folding has work to do."""
+BIG_NOTES = 120
+BIG_NOTE_CHARS = 8_000
+"""A big library: 120 notes of 8 KB, about a million characters (the final review measured 1 s
+for 365 notes). A search over it takes far longer than a tick of the event loop."""
+HOLDING_EVERY = 20
+"""As in a real library, few notes hold the word searched for: one in 20."""
+TICK_S = 0.005
+"""How often a coroutine beside the search asks to run."""
+HELD_MAX_S = 0.1
+"""How long that coroutine may wait past its turn while a search runs. It may wait longer on a
+machine so busy that the search itself took over 4 times as long (see the test)."""
 
 
 def _closed_port_url() -> str:
@@ -462,6 +480,65 @@ async def test_get_search(api: LibraryApi) -> None:
     assert [snippet.match for snippet in results[1].snippets] == ["Get"]
     assert short.status_code == 200, short.text
     assert short.json() == {"results": []}
+
+
+def _big_library(folder: Path, *, word: str) -> list[str]:
+    """`BIG_NOTES` notes of `BIG_NOTE_CHARS` of prose; one in `HOLDING_EVERY` ends with `word`.
+    The paths of those, in order."""
+    body = PROSE * (BIG_NOTE_CHARS // len(PROSE))
+    holding: list[str] = []
+    for number in range(BIG_NOTES):
+        path = f"guides/long-{number:03}.md"
+        ending = f"Palabra: {word}.\n" if number % HOLDING_EVERY == 0 else ""
+        _put(folder, path, f"# Long guide {number}\n\n{body}{ending}")
+        if ending:
+            holding.append(path)
+    return holding
+
+
+async def _longest_wait(stop: asyncio.Event) -> float:
+    """Until `stop` is set, a coroutine on the event loop asks to run every `TICK_S`: the longest
+    it waited past its turn, which is how long the loop was held by something else."""
+    longest = 0.0
+    last = time.perf_counter()
+    while not stop.is_set():
+        await asyncio.sleep(TICK_S)
+        now = time.perf_counter()
+        longest = max(longest, now - last - TICK_S)
+        last = now
+    return longest
+
+
+async def test_a_search_leaves_the_api_free_to_answer(api: LibraryApi) -> None:
+    """Final review: search folded every note in pure Python on the api's event loop, so while
+    it ran nothing else did: every other request, a conversation's WebSocket included, waited
+    for it (1 s for 365 notes). Over a big library, a coroutine beside the search is never held
+    for `HELD_MAX_S`, while the search itself takes several times that. On a machine busy enough
+    to slow everything down, it may wait up to a quarter of the search's own time: a search
+    holding the loop holds it for nearly all of it.
+
+    The api's first request pays one-off costs on the loop (tens of ms, before the search
+    begins), so a search over the still empty folder comes first."""
+    warm = await api.client.get("/v1/library/search", params={"q": "zanahoria"})
+    assert warm.json() == {"results": []}
+    holding = _big_library(api.folder, word="zanahoria")
+    stop = asyncio.Event()
+    beside = asyncio.create_task(_longest_wait(stop))
+    await asyncio.sleep(TICK_S)  # running before the search starts
+
+    began = time.perf_counter()
+    response = await api.client.get("/v1/library/search", params={"q": "Zanahoria"})
+    took = time.perf_counter() - began
+    stop.set()
+    held = await beside
+
+    assert response.status_code == 200, response.text
+    results = SearchResults.model_validate_json(response.content).results
+    assert sorted(result.path for result in results) == holding
+    assert {snippet.match for result in results for snippet in result.snippets} == {"zanahoria"}
+    assert held < max(HELD_MAX_S, took / 4), (
+        f"a search of {took:.2f} s held the api's event loop for {held:.2f} s"
+    )
 
 
 # ---------------------------------------------------------------- GET /v1/library/dashboard

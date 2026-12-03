@@ -247,6 +247,34 @@ def test_a_match_keeps_its_decomposed_accent() -> None:
     assert hit.snippets == (("Un ", "café", " solo."),)
 
 
+COMPOSED = "café"
+DECOMPOSED = "café"
+
+
+@pytest.mark.parametrize("query", ["cafe", "CAFÉ", COMPOSED, DECOMPOSED])
+def test_one_note_with_both_forms_of_an_accent_shows_each_as_written(query: str) -> None:
+    # The same word, written composed and then decomposed (pasted from two apps), far apart in
+    # one note: whatever form the query has, both are found, each shown in the note's own form.
+    text = FILLER + f"Un {COMPOSED} solo. " + FILLER + f"Otro {DECOMPOSED} doble. " + FILLER
+
+    [hit] = search(query, [("notes/a.md", "Bar", text)])
+
+    assert [match for _, match, _ in hit.snippets] == [COMPOSED, DECOMPOSED]
+    for snippet in hit.snippets:
+        assert _contiguous(text, snippet)
+
+
+def test_both_sides_are_cut_in_the_notes_own_characters_when_accents_fold_away() -> None:
+    # Each decomposed "é" is two of the note's characters but one folded one: the folded text is
+    # shorter than the note's, and the sides are still measured in the note's characters.
+    accented = "é"
+    text = accented * 100 + "get" + accented * 100
+
+    [hit] = search("get", [("notes/a.md", "Drills", text)])
+
+    assert hit.snippets == ((accented * 30, "get", accented * 30),)
+
+
 # ---------------------------------------------------------------- audit: names
 
 

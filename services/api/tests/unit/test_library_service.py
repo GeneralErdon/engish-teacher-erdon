@@ -11,6 +11,8 @@ records what it is handed and answers `checking`/`check_error` from what it was 
 import asyncio
 import json
 import os
+import time
+from collections.abc import Awaitable
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -54,6 +56,7 @@ from vt_contracts.library import (
     MoveRequest,
     MoveResult,
     Protection,
+    SearchResult,
     SearchSnippet,
     TrashResult,
 )
@@ -71,6 +74,18 @@ RENAME_KEEPS_FOLDER = "Rename keeps an entry in its folder."
 LOCK_WAIT_S = 0.3
 """How long a call is given to show that it waits for `state.json`'s lock: far longer than any
 of these temp-dir operations takes when it does not wait."""
+
+MTIME_S = 1_796_083_200
+"""2026-12-01 00:00 UTC: a modification time given to files by hand."""
+PROSE = (
+    "La guía de entrevistas: practicá el pasado simple. Ayer fui al cine y comí pochoclo. "
+    "Yesterday I went to the cinema and ate popcorn.\n"
+)
+"""A line of a learner's note: accented, so folding has work to do."""
+BIG_NOTES = 24
+BIG_NOTE_CHARS = 50_000
+"""A big library for search: 24 long notes, over a million characters. Few files and long
+ones, so that reading them is a small part of a search that folds them."""
 
 EXERCISES = "exercises/past-simple-irregular.md"
 PAST_SIMPLE = ExerciseSet(
@@ -1044,6 +1059,87 @@ async def test_search_reads_the_new_text_of_a_changed_note(
 
     assert (await library.search("cats")).results == []
     assert [result.path for result in (await library.search("dogs")).results] == ["notes/a.md"]
+
+
+def _found(results: list[SearchResult]) -> list[tuple[str, list[str]]]:
+    """Each result's path, and what its snippets show as the match."""
+    return [(result.path, [snippet.match for snippet in result.snippets]) for result in results]
+
+
+async def test_search_never_shows_the_text_of_the_folder_it_left(
+    library: LibraryService, repository: MemorySettings, tmp_path: Path
+) -> None:
+    """The folder is switched in Settings between two searches. Both folders hold the same
+    note, path, size and modification time alike, with other words in it: each search finds
+    the words of the folder in use, before and after switching back (as the read cache keeps
+    texts, it keeps whatever it derives from them by folder too)."""
+    one, two = tmp_path / "one", tmp_path / "two"
+    _put(one, "notes/a.md", "# A\n\nabout cats\n", mtime_s=MTIME_S)
+    _put(two, "notes/a.md", "# A\n\nabout dogs\n", mtime_s=MTIME_S)
+
+    repository.saved = NotebookSettings(folder=str(one))
+    in_one = (await library.search("cats")).results
+    repository.saved = NotebookSettings(folder=str(two))
+    cats_in_two = (await library.search("cats")).results
+    dogs_in_two = (await library.search("dogs")).results
+    repository.saved = NotebookSettings(folder=str(one))
+    dogs_back_in_one = (await library.search("dogs")).results
+    cats_back_in_one = (await library.search("cats")).results
+
+    assert _found(in_one) == _found(cats_back_in_one) == [("notes/a.md", ["cats"])]
+    assert _found(dogs_in_two) == [("notes/a.md", ["dogs"])]
+    assert cats_in_two == dogs_back_in_one == []
+
+
+async def test_search_of_a_note_restored_with_its_old_stamp_finds_its_new_text(
+    library: LibraryService, folder: Path
+) -> None:
+    """A note is deleted, then a sync tool brings back a file of the same size with the old
+    modification time, but another text: search finds the text that is there now (a file gone
+    from a scan is forgotten, with all that was derived from it)."""
+    note = _put(folder, "notes/a.md", "# A\n\nabout cats\n", mtime_s=MTIME_S)
+    before = _found((await library.search("cats")).results)
+    note.unlink()
+    gone = (await library.search("cats")).results
+    _put(folder, "notes/a.md", "# A\n\nabout dogs\n", mtime_s=MTIME_S)
+
+    assert before == [("notes/a.md", ["cats"])]
+    assert gone == []
+    assert _found((await library.search("dogs")).results) == [("notes/a.md", ["dogs"])]
+    assert (await library.search("cats")).results == []
+
+
+async def _cpu_seconds[T](work: Awaitable[T]) -> tuple[T, float]:
+    """`work`'s result, and the CPU time the whole process spent while it ran (worker threads
+    included): unlike the clock on the wall, other programs on a busy machine do not count."""
+    began = time.process_time()
+    result = await work
+    return result, time.process_time() - began
+
+
+async def test_search_does_not_fold_unchanged_notes_again(
+    library: LibraryService, folder: Path
+) -> None:
+    """Final review: every search folded every note again, character by character, although
+    the read cache knew no note had changed (1 s per search for 365 notes). What is folded is
+    kept by the note's stamp: once one search has folded a big library (24 notes of 50 KB of
+    accented prose, none holding the word), the next search, for another word, costs under a
+    third of that first one."""
+    _put(folder, "notes/zygote.md", "# Zygote\n\nA zygote is a cell.\n")
+    await library.search("zygote")  # the very first search's own costs are not the folding's
+    body = PROSE * (BIG_NOTE_CHARS // len(PROSE))
+    for number in range(BIG_NOTES):
+        _put(folder, f"guides/long-{number:03}.md", f"# Long guide {number}\n\n{body}")
+
+    first, folding = await _cpu_seconds(library.search("zygote"))
+    next_one, folded = await _cpu_seconds(library.search("cell"))
+
+    assert _found(first.results) == [("notes/zygote.md", ["Zygote"])]
+    assert _found(next_one.results) == [("notes/zygote.md", ["cell"])]
+    assert folded < folding / 3, (
+        f"a search over notes already folded took {folded:.3f} s of CPU; "
+        f"the one that folded them, {folding:.3f} s"
+    )
 
 
 # ---------------------------------------------------------------- the panel

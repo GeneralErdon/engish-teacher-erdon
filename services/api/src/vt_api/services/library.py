@@ -13,16 +13,18 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol
 
+import anyio
 from pydantic import JsonValue
 
 from vt_api.domain.library.dashboard import exercise_stats, streak, week_figures
 from vt_api.domain.library.notes import note_kind, note_title, version_of
 from vt_api.domain.library.paths import NAME_MAX, LibraryPathError, library_path, protection
 from vt_api.domain.library.records import moved
-from vt_api.domain.library.search import search
+from vt_api.domain.library.search import Hit, fold, search
 from vt_api.domain.notebook.exercises import filled_items
 from vt_api.domain.notebook.frontmatter import FrontMatterError, split_front_matter
 from vt_api.domain.notebook.mistakes import key_counts
@@ -40,7 +42,7 @@ from vt_api.ports.notebook import (
     Stamp,
 )
 from vt_api.services.exercise_checks import filled, with_verdicts, write_verdicts_guarded
-from vt_api.services.folder_cache import FolderCache
+from vt_api.services.folder_cache import FolderCache, SearchView
 from vt_api.services.notebook import NotebookService, read_state
 from vt_contracts.library import (
     Dashboard,
@@ -204,6 +206,33 @@ def _is_note(entry: Entry) -> bool:
 def _protection(path: PurePosixPath, kind: Literal["file", "folder"]) -> Protection:
     rename, delete = protection(path, kind)
     return Protection(rename=rename, delete=delete)
+
+
+def _search_notes(
+    query: str,
+    notes: list[tuple[PurePosixPath, str, Stamp]],
+    known: Mapping[PurePosixPath, SearchView],
+) -> tuple[list[Hit], dict[PurePosixPath, SearchView]]:
+    """The search over `notes`, run in a worker thread: each note's title and folded text come
+    from `known` when its version was seen before, else they are made now and returned as
+    `fresh` for the cache. Only notes whose folded text holds the query are read character by
+    character."""
+    fresh: dict[PurePosixPath, SearchView] = {}
+    rows: list[tuple[str, str, str]] = []
+    folded: dict[str, str] = {}
+    for path, text, stamp in notes:
+        view = known.get(path)
+        if view is None:
+            parsed = _parse(text)
+            view = SearchView(
+                stamp=stamp,
+                title=note_title(path, parsed.properties, parsed.body),
+                folded=fold(text),
+            )
+            fresh[path] = view
+        rows.append((str(path), view.title, text))
+        folded[str(path)] = view.folded
+    return search(query, rows, folded=folded), fresh
 
 
 class LibraryService:
@@ -373,10 +402,18 @@ class LibraryService:
 
     async def search(self, query: str) -> SearchResults:
         store = await self._notebook.store()
-        notes = [
-            (str(path), note_title(path, (parsed := _parse(text)).properties, parsed.body), text)
-            for path, text, _ in await self._notes(store)
-        ]
+        root = store.root
+        notes = await self._notes(store)
+        known = {
+            path: view
+            for path, _, stamp in notes
+            if (view := self._cache.search_view(root, path, stamp)) is not None
+        }
+        # Folding and matching are CPU work: in a worker thread, so the api stays free meanwhile
+        # (a conversation's WebSocket included).
+        hits, fresh = await anyio.to_thread.run_sync(partial(_search_notes, query, notes, known))
+        for path, view in fresh.items():
+            self._cache.keep_search_view(root, path, view)
         return SearchResults(
             results=[
                 SearchResult(
@@ -388,7 +425,7 @@ class LibraryService:
                         for before, match, after in hit.snippets
                     ],
                 )
-                for hit in search(query, notes)
+                for hit in hits
             ]
         )
 

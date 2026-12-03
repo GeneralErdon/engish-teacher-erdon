@@ -7,7 +7,7 @@ such as `ß` folds to two).
 
 import unicodedata
 from bisect import bisect_left
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Final
@@ -33,8 +33,11 @@ def _fold_char(char: str) -> str:
 
 
 def fold(text: str) -> str:
-    """`text` without case or accents: `Guía` → `guia`, `Straße` → `strasse`."""
-    return "".join(_fold_char(char) for char in text)
+    """`text` without case or accents: `Guía` → `guia`, `Straße` → `strasse`. The same as folding
+    it character by character (decomposing, dropping the marks and folding the case are each
+    character by character), in one pass over the whole text."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(char for char in decomposed if not unicodedata.combining(char)).casefold()
 
 
 def _folded_with_origins(text: str) -> tuple[str, list[int]]:
@@ -74,13 +77,17 @@ def search(
     query: str,
     notes: Iterable[tuple[str, str, str]],
     *,
+    folded: Mapping[str, str] | None = None,
     limit: int = 50,
     per_note: int = 2,
     width: int = 120,
 ) -> list[Hit]:
     """Notes (`(path, title, text)`) whose title or file name holds `query` come first, then
     those whose text does; at most `limit`, each with up to `per_note` snippets of about `width`
-    characters."""
+    characters.
+
+    `folded` holds the notes' texts already folded, by path (as `fold` gives them): a note
+    whose folded text lacks the query is passed over without the per-character work."""
     wanted = fold(query.strip())
     if len(wanted) < MIN_QUERY:
         return []
@@ -88,7 +95,12 @@ def search(
     by_text: list[Hit] = []
     for path, title, text in notes:
         name_match = wanted in fold(title) or wanted in fold(PurePosixPath(path).stem)
-        snippets = _snippets(wanted, text, per_note=per_note, width=width)
+        haystack = folded.get(path) if folded is not None else None
+        if haystack is None:
+            haystack = fold(text)
+        snippets = (
+            _snippets(wanted, text, per_note=per_note, width=width) if wanted in haystack else ()
+        )
         if name_match:
             by_name.append(Hit(path, title, True, snippets))
         elif snippets:

@@ -24,6 +24,16 @@ class CachedText:
     stamp: Stamp
 
 
+@dataclass(frozen=True, slots=True)
+class SearchView:
+    """A note as search reads it: its title and its text folded (case and accents aside),
+    for the version `stamp` of the note."""
+
+    stamp: Stamp
+    title: str
+    folded: str
+
+
 def _in_scope(path: PurePosixPath, directory: PurePosixPath, *, recursive: bool) -> bool:
     if recursive:
         return directory == FOLDER_ROOT or directory in path.parents
@@ -34,6 +44,7 @@ class FolderCache:
     def __init__(self) -> None:
         self._texts: dict[_Key, CachedText] = {}
         self._metas: dict[_Key, tuple[Stamp, SessionMeta | None]] = {}
+        self._search: dict[_Key, SearchView] = {}
 
     async def entries(self, store: FolderStore) -> list[Entry]:
         """Every folder and file in the folder, from one scan (never kept: always current)."""
@@ -58,6 +69,7 @@ class FolderCache:
             and _in_scope(key[1], directory, recursive=recursive)
         ]:
             del self._texts[key]
+            self._search.pop(key, None)
         found: list[CachedText] = []
         for entry in files:
             key = (root, entry.path)
@@ -71,6 +83,16 @@ class FolderCache:
                 self._texts[key] = cached
             found.append(cached)
         return found
+
+    def search_view(self, root: Path, path: PurePosixPath, stamp: Stamp) -> SearchView | None:
+        """The note's search view, when it was made for this version of the note."""
+        view = self._search.get((root, path))
+        return view if view is not None and view.stamp == stamp else None
+
+    def keep_search_view(self, root: Path, path: PurePosixPath, view: SearchView) -> None:
+        """Keeps `view` for searches of the note at `path` in the folder `root`, until it
+        changes or leaves the folder."""
+        self._search[(root, path)] = view
 
     async def session_metas(self, store: FolderStore) -> list[SessionMeta]:
         """Every readable session note directly in `sessions/`, parsed once per stamp."""
