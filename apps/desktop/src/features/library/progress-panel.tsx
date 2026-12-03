@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { BookOpen, FileText, MessagesSquare, PencilLine, type LucideIcon } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -290,6 +290,17 @@ export function ProgressPanel() {
     ...dashboardQuery,
     refetchInterval: busy ? NOTEBOOK_POLL_MS : false,
   })
+  const queryClient = useQueryClient()
+  const wasBusy = useRef(busy)
+  // The note-taker just finished: what it wrote last may have landed after the last read, so
+  // the figures and the tree are read once more.
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      void queryClient.invalidateQueries({ queryKey: dashboardQuery.queryKey })
+      void queryClient.invalidateQueries({ queryKey: treeQuery.queryKey })
+    }
+    wasBusy.current = busy
+  }, [busy, queryClient])
   const tree = useQuery(treeQuery)
   // Counted, so a second request with the same words still changes the live region (and is heard).
   const [announcement, setAnnouncement] = useState({ text: '', count: 0 })
