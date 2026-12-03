@@ -7,8 +7,9 @@ from vt_api.config import Settings
 from vt_api.lifeline import watch_stdin
 from vt_api.logs import log_config
 
-# An open conversation's note is written on shutdown; the desktop app waits 15 s in all.
-GRACEFUL_SHUTDOWN_S = 10
+# An open conversation's note is written on shutdown: longer than the session's 10 s close grace,
+# within the 15 s the desktop app waits in all.
+GRACEFUL_SHUTDOWN_S = 12
 
 
 def main() -> None:

@@ -19,9 +19,19 @@ from uvicorn.config import LOGGING_CONFIG
 
 from vt_api import __main__ as entrypoint
 from vt_api.logs import log_config
+from vt_api.realtime.session import CLOSE_GRACE_S
 
 CONFIG = inspect.signature(uvicorn.Config)
 """The real `uvicorn.Config(...)` parameters: arguments are compared by name, however passed."""
+APP_EXIT_S = 15.0
+"""How long the desktop app waits after closing the api's stdin before it kills the process tree
+(plan, Global Constraints, "Lifecycle numbers"). The Rust side holds it: no Python constant."""
+NOTE_SAVE_S = 1.0
+"""Room, after the session's close grace, to write the note before uvicorn gives up (uvicorn
+starts its own clock only 0.1 s after the session's)."""
+LIFESPAN_S = 2.0
+"""The lifespan's shutdown, after the connections: the note-taker, the engines (terminated) and
+the database. 0.5 s with the real engines in the Task 9 suite."""
 
 
 class FakeServer:
@@ -150,12 +160,22 @@ def test_runs_uvicorn_with_the_settings(
     assert config["log_level"] == "debug"
     assert config["server_header"] is False
     # Time for the open conversation's note before the app's 15 s run out.
-    assert config["timeout_graceful_shutdown"] == 10
+    assert config["timeout_graceful_shutdown"] == 12
     # Without a log folder, the console logging uvicorn gives today. (`None` would be no
     # logging set up at all: uvicorn's INFO lines would vanish from `docker logs`.)
     assert config["log_config"] == LOGGING_CONFIG
     [server] = fake_uvicorn.servers
     assert server.runs == 1
+
+
+def test_the_graceful_shutdown_outlasts_the_conversation_close_within_the_app_wait() -> None:
+    """A conversation open when the app closes gives its corrections up to `CLOSE_GRACE_S`, then
+    writes its note. uvicorn cancels what still runs after `timeout_graceful_shutdown` and goes on
+    to the lifespan without waiting for it: giving up first, it would leave the note's save racing
+    the container's close (the Task 9 run, at 10 s each: the session ended 90 ms before uvicorn
+    would have cancelled it). After that the lifespan must end before the app's 15 s run out."""
+    assert entrypoint.GRACEFUL_SHUTDOWN_S >= CLOSE_GRACE_S + NOTE_SAVE_S
+    assert entrypoint.GRACEFUL_SHUTDOWN_S + LIFESPAN_S <= APP_EXIT_S
 
 
 def test_main_logs_to_the_log_dir(
@@ -190,7 +210,7 @@ def test_main_wires_the_lifeline_only_in_local_mode(
     assert not watcher.is_alive()
     [config] = fake_uvicorn.configs
     assert (config["host"], config["port"]) == ("127.0.0.1", 54321)
-    assert config["timeout_graceful_shutdown"] == 10
+    assert config["timeout_graceful_shutdown"] == 12
 
 
 def test_docker_mode_starts_no_lifeline(fake_uvicorn: FakeUvicorn, stdin: Stdin) -> None:

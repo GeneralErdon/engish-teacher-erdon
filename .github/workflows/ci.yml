@@ -224,6 +224,47 @@ jobs:
       - uses: $/.github/actions/setup-python
       - run: just test-ollama
 
+  # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models:
+  # the router serves Kokoro and a chat model behind its key, whisper.cpp transcribes, a killed
+  # engine comes back, and no engine outlives the api. Engines and models are cached by their pins.
+  engines:
+    name: Engines · real llama.cpp and whisper.cpp
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - name: The pinned engines and the test models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .engines
+            ~/.cache/voice-tutor-test-models
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+      - run: just test-engines
+
+  # Windows ends engines through a job object, not a death signal: the process-lifetime tests run
+  # there too (the api killed, its stdin closed), with the launcher's own tests.
+  engines-windows:
+    name: Engines · Windows process lifetime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - name: The pinned engines and the test models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .engines
+            ~/.cache/voice-tutor-test-models
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+      - run: uv run python scripts/engines.py fetch --dest .engines
+      - run: uv run pytest -m engines -k lifetime services/api/tests/engines
+      - run: uv run pytest services/api/tests/unit/test_local_processes.py
+
   # The security check that is about the pull request itself; the repository-wide scans
   # (security.yml, codeql.yml) run on release pull requests, pushes to master and weekly.
   dependencies:
@@ -249,7 +290,8 @@ jobs:
   ci-ok:
     name: CI ok
     if: ${{ always() }}
-    needs: [commits, hygiene, python, ui, desktop, docker, containers, e2e, ollama, dependencies]
+    needs:
+      [commits, hygiene, python, ui, desktop, docker, containers, e2e, engines, engines-windows, ollama, dependencies]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
