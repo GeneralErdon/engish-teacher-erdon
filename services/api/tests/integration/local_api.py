@@ -36,8 +36,17 @@ def record(step: str) -> None:
         file.write(step + "\n")
 
 
-def create_app(settings: Settings | None = None, container: Container | None = None) -> FastAPI:
-    app = _real_create_app(settings, container or create_autospec(Container, instance=True))
+def create_app(
+    settings: Settings | None = None,
+    container: Container | None = None,
+    *,
+    local_routes: bool | None = None,
+) -> FastAPI:
+    app = _real_create_app(
+        settings,
+        container or create_autospec(Container, instance=True),
+        local_routes=local_routes,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

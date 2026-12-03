@@ -17,7 +17,7 @@ import logging
 import secrets
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,8 +37,18 @@ from vt_api.domain.engines import (
     whisper_argv,
 )
 from vt_api.domain.llm import ProviderError
+from vt_api.domain.local_models import LOCAL_CHAT
+from vt_api.domain.speech import (
+    KOKORO_ALIAS,
+    KOKORO_MMPROJ_FILE,
+    KOKORO_MODEL_FILE,
+    LOCAL_VOICE,
+    VoiceChoice,
+)
 from vt_api.ports.engines import EngineProcess, HealthProbe, ProcessLauncher
+from vt_api.ports.speech import GpuSpeechToText, ModelFiles, TextToSpeech
 from vt_contracts.local import EngineStatus
+from vt_contracts.speech import ModelStatus
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +58,8 @@ STOP_GRACE_S = 5.0
 """How long a terminated engine may take to exit before it is killed."""
 _STOP_POLL_S = 0.1
 _HEALTH_PATH: dict[EngineName, str] = {"router": "/health", "recognition": "/v1/health"}
+_NO_MODEL = "The recognition engine has no model: install a speech recognition model."
+_NAMES: dict[EngineName, str] = {"recognition": "Speech recognition", "router": "The tutor's voice"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +194,7 @@ class EngineSupervisor:
             return
         models = await self._models()
         router = self._engines["router"]
+        spawned: list[tuple[_Engine, int]] = []
         async with router.lock:
             if self._set_router(models) and not self._closed:
                 await self._stop(router)
@@ -190,6 +203,7 @@ class EngineSupervisor:
                 if router.blocked is not None:
                     self._block(router)
                 else:
+                    spawned.append((router, router.finished))
                     self._spawn(router)
         recognition = self._engines["recognition"]
         async with recognition.lock:
@@ -201,7 +215,10 @@ class EngineSupervisor:
             elif changed or recognition.state == "stopped":
                 await self._stop(recognition)
                 if not self._closing():
+                    spawned.append((recognition, recognition.finished))
                     self._spawn(recognition)
+        for e, finished in spawned:  # what is downloaded is served once this returns
+            await self._first_attempt(e, finished)
 
     async def ensure(self, engine: EngineName) -> None:
         """Return once `engine` runs. A stopped or given-up engine gets one more try now."""
@@ -213,9 +230,7 @@ class EngineSupervisor:
         if e.blocked is not None:
             raise EngineUnavailable(engine, e.blocked)
         if e.launch is None:
-            raise EngineUnavailable(
-                engine, "The recognition engine has no model: install a speech recognition model."
-            )
+            raise EngineUnavailable(engine, _NO_MODEL)
         if e.runner is not None and not e.runner.done():
             await self._next_attempt(e)
             return
@@ -243,12 +258,24 @@ class EngineSupervisor:
             e.runner = asyncio.create_task(self._run(e, healthy=True), name=f"engine-{engine}")
 
     def status(self) -> list[EngineStatus]:
-        return [
-            EngineStatus(
-                engine=e.name, state=e.state, message=e.message if e.state == "failed" else None
-            )
-            for e in self._engines.values()
-        ]
+        return [self.engine_status(name) for name in self._engines]
+
+    def why_not_running(self, engine: EngineName) -> str:
+        """In words for the learner: why `engine` does not answer now."""
+        e = self._engines[engine]
+        if e.state == "failed" and e.message:
+            return e.message
+        if e.launch is None and e.blocked is None and engine == "recognition":
+            return _NO_MODEL
+        if e.state == "starting" and e.last_error:
+            return f"{e.last_error} Starting it again."
+        return f"{_NAMES[engine]} is {e.state} on this computer."
+
+    def engine_status(self, engine: EngineName) -> EngineStatus:
+        e = self._engines[engine]
+        return EngineStatus(
+            engine=e.name, state=e.state, message=e.message if e.state == "failed" else None
+        )
 
     async def aclose(self) -> None:
         """Stop every engine (terminate, then kill after 5 s) and never start one again."""
@@ -405,6 +432,14 @@ class EngineSupervisor:
                 waiting.cancel()
             await asyncio.wait({sleeper, waker})
 
+    async def _first_attempt(self, e: _Engine, finished: int) -> None:
+        """Wait until the engine's new life has made its first attempt (or stopped)."""
+        while e.finished == finished and not self._closing():
+            runner = e.runner
+            if runner is None or runner.done():
+                return
+            await e.changed.wait()
+
     async def _next_attempt(self, e: _Engine) -> None:
         """Wait for the start in progress (cut a backoff short); raise if it fails. An engine
         restarted on purpose meanwhile (new models) is followed into its new life."""
@@ -456,3 +491,93 @@ class EngineSupervisor:
                     process.kill()
         await asyncio.wait({exited})
         e.process, e.exited = None, None
+
+
+# ---------------------------------------------------------------- what local mode serves
+
+
+async def local_engine_models(
+    *, files: ModelFiles, models_dir: Path, recognition_model: Callable[[], Awaitable[str]]
+) -> EngineModels:
+    """What the engines serve, from what the models folder holds now: Kokoro first, then each
+    installed local chat model in `LOCAL_CHAT` order, and the whisper.cpp file a conversation
+    would use."""
+    chosen = await recognition_model()
+    present = await files.present({LOCAL_VOICE.model_id, chosen, *(e.model_id for e in LOCAL_CHAT)})
+    router: list[RouterModel] = []
+    if LOCAL_VOICE.model_id in present and (
+        snapshot := await files.snapshot_dir(LOCAL_VOICE.model_id)
+    ):
+        folder = models_dir / snapshot
+        router.append(
+            RouterModel(KOKORO_ALIAS, folder / KOKORO_MODEL_FILE, folder / KOKORO_MMPROJ_FILE)
+        )
+    for entry in LOCAL_CHAT:
+        if entry.model_id in present and (path := await files.snapshot_path(entry.model_id)):
+            router.append(RouterModel(entry.alias, models_dir / path))
+    recognition = None
+    if chosen in present and (path := await files.snapshot_path(chosen)):
+        recognition = models_dir / path
+    return EngineModels(router=tuple(router), recognition=recognition)
+
+
+# ---------------------------------------------------------------- engines started on demand
+
+
+def _not_running(
+    supervisor: EngineSupervisor, engine: EngineName, model: str
+) -> ModelStatus | None:
+    """What a health question answers while the engine does not run: its state, at once, without
+    starting it (a given-up binary is tried again only by a request that needs it)."""
+    status = supervisor.engine_status(engine)
+    if status.state == "running":
+        return None
+    base_url = supervisor.base_url(engine) + "/v1"
+    detail = supervisor.why_not_running(engine)
+    return ModelStatus(
+        base_url=base_url, model=model, reachable=False, model_ready=False, detail=detail
+    )
+
+
+class EnsuredGpuSpeechToText:
+    """whisper.cpp in local mode: a request (load, transcribe) first makes sure recognition
+    runs, starting a stopped engine. Health and status questions answer from the engine's state
+    at once: they never wait for it, nor start it."""
+
+    def __init__(self, inner: GpuSpeechToText, supervisor: EngineSupervisor) -> None:
+        self._inner = inner
+        self._supervisor = supervisor
+
+    async def transcribe(self, wav: bytes, model: str, timeout_s: float) -> str:
+        await self._supervisor.ensure("recognition")
+        return await self._inner.transcribe(wav, model, timeout_s)
+
+    async def load(self, model: str) -> None:
+        await self._supervisor.ensure("recognition")
+        await self._inner.load(model)
+
+    async def running(self) -> bool:
+        if self._supervisor.engine_status("recognition").state != "running":
+            return False
+        return await self._inner.running()
+
+    async def status(self, model: str) -> ModelStatus:
+        return _not_running(self._supervisor, "recognition", model) or await self._inner.status(
+            model
+        )
+
+
+class EnsuredTextToSpeech:
+    """The voice in local mode: the router is made sure to run before each sentence."""
+
+    def __init__(self, inner: TextToSpeech, supervisor: EngineSupervisor) -> None:
+        self._inner = inner
+        self._supervisor = supervisor
+
+    async def synthesize(self, text: str, voice: VoiceChoice) -> AsyncIterator[bytes]:
+        await self._supervisor.ensure("router")
+        async for chunk in self._inner.synthesize(text, voice):
+            yield chunk
+
+    async def status(self, model: str) -> ModelStatus:
+        return _not_running(self._supervisor, "router", model) or await self._inner.status(model)

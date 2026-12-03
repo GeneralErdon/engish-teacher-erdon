@@ -457,6 +457,8 @@ def test_keys_travel_only_in_the_three_request_bodies() -> None:
         "llm.RegisteredProviderView.api_key_hint",  # the last characters only, `…a1b2`
         "llm.ProviderInfo.api_key_url",  # where to create a key
         "speech.SpeechModel.key",  # a catalog slug
+        "local.SetupItem.key",  # a catalog slug, `whispercpp-small-en-q8`
+        "local.LocalChatModel.key",  # a catalog slug, `chat-medium`
         "library.MistakeView.key",  # a mistake-key slug, `past-simple-irregular`
     }
 

@@ -230,6 +230,7 @@ const entry = (
 
 /** The catalogue as a fresh install sees it: the defaults installed and in use. */
 export const SPEECH_MODELS: Schemas['SpeechModels'] = {
+  mode: 'services',
   recognition_manageable: true,
   voice_manageable: true,
   engines: [

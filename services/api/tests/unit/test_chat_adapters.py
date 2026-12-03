@@ -7,7 +7,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
-from vt_api.adapters.chat_factory import NO_KEY, SdkChatModelFactory
+from vt_api.adapters.chat_factory import NO_KEY, HidingChatModelFactory, SdkChatModelFactory
 from vt_api.domain.llm import ChatMessage, ProviderConfig, ProviderError
 from vt_contracts.llm import ProviderKind
 
@@ -430,6 +430,172 @@ async def test_anthropic_network_failures(
         await factory(_config("anthropic", "https://api.anthropic.com")).list_models()
 
     assert error.value.message == message
+
+
+# ---------------------------------------------------------------- local mode: the router
+
+LOCAL_ROUTER = "http://127.0.0.1:41234/v1"
+"""The llama.cpp router of local mode: the "This computer" provider."""
+ELSEWHERE = "http://lmstudio:1234/v1"
+"""Another OpenAI-compatible server, which may well serve a model called `kokoro`."""
+HINT = "Try a smaller local model in Settings → Language model."
+
+
+@pytest.fixture
+async def local_factory(provider: Provider) -> AsyncIterator[SdkChatModelFactory]:
+    transport = httpx2.MockTransport(provider)
+    factory = SdkChatModelFactory(
+        openai_http=httpx2.AsyncClient(transport=transport),
+        anthropic_http=httpx2.AsyncClient(transport=transport),
+        max_retries=0,
+        local_base_url=LOCAL_ROUTER,
+    )
+    yield factory
+    await factory.aclose()
+
+
+def _listed(*model_ids: str) -> httpx2.Response:
+    data = [{"id": i, "object": "model", "created": 0, "owned_by": "llamacpp"} for i in model_ids]
+    return httpx2.Response(200, json={"object": "list", "data": data})
+
+
+def _llama_error(status: int, message: str, kind: str = "server_error") -> httpx2.Response:
+    """An error as llama.cpp's server writes it."""
+    return httpx2.Response(
+        status, json={"error": {"code": status, "message": message, "type": kind}}
+    )
+
+
+async def test_hiding_factory_drops_kokoro_from_the_router_list_only(
+    factory: SdkChatModelFactory, provider: Provider
+) -> None:
+    """The router serves the voice too, but it is no chat model: "This computer" does not list
+    it. Another server's `kokoro` is its own business."""
+    provider.handler = lambda _request: _listed("gemma-3-4b-it", "kokoro", "gemma-3-1b-it")
+    hiding = HidingChatModelFactory(factory, LOCAL_ROUTER, frozenset({"kokoro"}))
+
+    router_models = await hiding(_config("openai_compatible", LOCAL_ROUTER)).list_models()
+    other_models = await hiding(_config("openai_compatible", ELSEWHERE)).list_models()
+
+    assert router_models == ["gemma-3-1b-it", "gemma-3-4b-it"]
+    assert other_models == ["gemma-3-1b-it", "gemma-3-4b-it", "kokoro"]
+    assert str(provider.requests[0].url) == f"{LOCAL_ROUTER}/models"
+
+
+async def test_hiding_factory_passes_chat_through(
+    factory: SdkChatModelFactory, provider: Provider
+) -> None:
+    provider.handler = lambda _request: _sse(
+        [(None, _openai_chunk({"content": "Hi"})), (None, "[DONE]")]
+    )
+    hiding = HidingChatModelFactory(factory, LOCAL_ROUTER, frozenset({"kokoro"}))
+
+    reply = await _collect(
+        hiding(_config("openai_compatible", LOCAL_ROUTER, key="router-key")).stream(CONVERSATION)
+    )
+
+    assert reply == "Hi"
+    request = provider.requests[-1]
+    assert str(request.url) == f"{LOCAL_ROUTER}/chat/completions"
+    assert request.headers["authorization"] == "Bearer router-key"
+    assert provider.last_json["model"] == "the-model"
+
+
+MEMORY_ERRORS = [
+    pytest.param("ggml_vulkan: Device memory allocation of size 7516192768 failed.", id="memory"),
+    pytest.param(
+        "llama_model_load: error loading model: unable to allocate Vulkan0 buffer", id="alloc"
+    ),
+    pytest.param(
+        "error loading model: "
+        + "/home/José Pérez/.local/share/voice-tutor/models/" * 6
+        + "gemma-3-12b-it-Q4_K_M.gguf: out of device memory",
+        id="long-message",  # past what an error message keeps of the body
+    ),
+]
+
+
+@pytest.mark.parametrize("message", MEMORY_ERRORS)
+async def test_memory_hint_only_for_the_local_router(
+    local_factory: SdkChatModelFactory, provider: Provider, message: str
+) -> None:
+    """Review Focus 3: a local chat model too big for the GPU. The reply's error says to pick a
+    smaller one, but only from the local router: another server's memory is not ours to fix."""
+    provider.handler = lambda _request: _llama_error(500, message)
+
+    with pytest.raises(ProviderError) as local:
+        await _collect(
+            local_factory(_config("openai_compatible", LOCAL_ROUTER)).stream(CONVERSATION)
+        )
+    with pytest.raises(ProviderError) as other:
+        await _collect(local_factory(_config("openai_compatible", ELSEWHERE)).stream(CONVERSATION))
+
+    assert local.value.reason == other.value.reason == "unavailable"
+    assert local.value.message.endswith(" " + HINT)
+    assert local.value.message.removesuffix(" " + HINT) == other.value.message
+    assert HINT not in other.value.message
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(
+            lambda _r: _llama_error(401, "Invalid API Key", "authentication_error"), id="401"
+        ),
+        pytest.param(
+            lambda _r: _llama_error(
+                400,
+                "the request exceeds the available context size, try increasing it",
+                "exceed_context_size_error",
+            ),
+            id="context",
+        ),
+        pytest.param(lambda _r: _llama_error(500, "an internal error"), id="500"),
+    ],
+)
+async def test_no_memory_hint_for_other_router_errors(
+    local_factory: SdkChatModelFactory, provider: Provider, answer: Handler
+) -> None:
+    provider.handler = answer
+
+    with pytest.raises(ProviderError) as error:
+        await _collect(
+            local_factory(_config("openai_compatible", LOCAL_ROUTER)).stream(CONVERSATION)
+        )
+
+    assert HINT not in error.value.message
+
+
+async def test_no_memory_hint_without_a_local_router(
+    factory: SdkChatModelFactory, provider: Provider
+) -> None:
+    """Docker's factory knows no local router."""
+    provider.handler = lambda _request: _llama_error(500, "out of device memory")
+
+    with pytest.raises(ProviderError) as error:
+        await _collect(factory(_config("openai_compatible", LOCAL_ROUTER)).stream(CONVERSATION))
+
+    assert HINT not in error.value.message
+
+
+async def test_memory_hint_for_the_routers_failed_to_load(
+    local_factory: SdkChatModelFactory, provider: Provider
+) -> None:
+    """What the pinned router (b12556) really answers when a model's instance dies while it
+    loads, as a model too big for the GPU does: a 500 that names neither memory nor alloc
+    (checked by hand: `/models/load` says success at once, the chat request gets this). The hint
+    must come with it, or Review Focus 3 never shows on a real computer."""
+    provider.handler = lambda _request: _llama_error(
+        500, "model name=gemma-3-12b-it failed to load"
+    )
+
+    with pytest.raises(ProviderError) as error:
+        await _collect(
+            local_factory(_config("openai_compatible", LOCAL_ROUTER)).stream(CONVERSATION)
+        )
+
+    assert "failed to load" in error.value.message
+    assert error.value.message.endswith(" " + HINT)
 
 
 async def test_closing_the_factory_closes_its_pools() -> None:

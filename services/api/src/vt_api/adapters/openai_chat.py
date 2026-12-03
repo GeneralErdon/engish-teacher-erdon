@@ -11,6 +11,11 @@ from pydantic import BaseModel
 from vt_api.adapters.provider_errors import connection_failed, from_status, timed_out
 from vt_api.domain.llm import ChatMessage, ProviderError
 
+MEMORY_HINT = "Try a smaller local model in Settings → Language model."
+_OUT_OF_MEMORY = ("memory", "alloc", "failed to load")
+"""What the local router says when a model is too big: llama.cpp's own errors, and b12556's
+"model name=… failed to load" when the model's instance died while it loaded."""
+
 _GEMINI_MODEL_PREFIX = "models/"
 """Gemini's model list says `models/gemini-...`; chat requests take the bare id."""
 
@@ -38,10 +43,23 @@ def provider_error(
             return connection_failed(base_url)
 
 
+def _out_of_memory(error: openai.APIError) -> bool:
+    """The whole body, not the message's first characters, is searched."""
+    if not isinstance(error, openai.APIStatusError) or error.status_code < 500:
+        return False
+    text = f"{error.message} {error.body}".lower()
+    return any(sign in text for sign in _OUT_OF_MEMORY)
+
+
 class OpenAIChatModel:
-    def __init__(self, client: openai.AsyncOpenAI, model: str) -> None:
+    def __init__(
+        self, client: openai.AsyncOpenAI, model: str, *, memory_hint: bool = False
+    ) -> None:
+        """`memory_hint`: this is the local router, where a failed model is the learner's to
+        change."""
         self._client = client
         self._model = model
+        self._memory_hint = memory_hint
 
     @property
     def _base_url(self) -> str:
@@ -62,7 +80,10 @@ class OpenAIChatModel:
                     if choice.delta.content:
                         yield choice.delta.content
         except openai.APIError as error:
-            raise provider_error(error, self._base_url, self._client.api_key) from error
+            problem = provider_error(error, self._base_url, self._client.api_key)
+            if self._memory_hint and _out_of_memory(error):
+                problem = ProviderError(problem.reason, f"{problem.message} {MEMORY_HINT}")
+            raise problem from error
 
     async def list_models(self) -> list[str]:
         try:

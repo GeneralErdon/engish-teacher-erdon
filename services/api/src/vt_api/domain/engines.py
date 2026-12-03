@@ -153,21 +153,35 @@ class GpuDevice:
     name: str
     total_mb: int
     free_mb: int
+    device_id: str = field(default="", compare=False)
+    """llama.cpp's name for it (`Vulkan0`): `parse_uma` keys its flags by it."""
 
 
 _DEVICE = re.compile(
-    r"\s*[A-Za-z][A-Za-z_-]*\d+: (?P<name>.+) \((?P<total>\d+) MiB, (?P<free>\d+) MiB free\)\s*"
+    r"\s*(?P<id>[A-Za-z][A-Za-z_-]*\d+): (?P<name>.+) "
+    r"\((?P<total>\d+) MiB, (?P<free>\d+) MiB free\)\s*"
 )
+_UMA = re.compile(r"ggml_vulkan: (?P<index>\d+) = .*\| uma: (?P<uma>[01]) \|")
 
 
 def parse_devices(text: str) -> list[GpuDevice]:
     """The devices of `llama-server --list-devices`: lines `  Vulkan0: <name> (<total> MiB,
     <free> MiB free)`. Every other line is skipped."""
     return [
-        GpuDevice(match["name"], int(match["total"]), int(match["free"]))
+        GpuDevice(match["name"], int(match["total"]), int(match["free"]), match["id"])
         for line in text.splitlines()
         if (match := _DEVICE.fullmatch(line))
     ]
+
+
+def parse_uma(text: str) -> dict[str, bool]:
+    """ggml's `uma` flag per Vulkan device, from `llama-server --list-devices --verbose`:
+    `ggml_vulkan: 0 = <name> (<driver>) | uma: 1 | …` gives `{"Vulkan0": True}`."""
+    return {
+        f"Vulkan{match['index']}": match["uma"] == "1"
+        for line in text.splitlines()
+        if (match := _UMA.search(line))
+    }
 
 
 def is_integrated(device: GpuDevice, ram_total_mb: int) -> bool:

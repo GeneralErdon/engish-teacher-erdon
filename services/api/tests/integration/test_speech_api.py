@@ -86,6 +86,11 @@ class FakeFiles:
     async def snapshot_path(self, model_id: str) -> str | None:
         return f"snapshots/{model_id}" if model_id in self.models else None
 
+    async def snapshot_dir(self, model_id: str) -> str | None:
+        """Whole repositories (`org/name`) only, as `HfModelFiles` answers."""
+        whole = model_id.count("/") == 1
+        return f"snapshots/{model_id}" if whole and model_id in self.models else None
+
     def cleanup(self) -> None:
         raise NotImplementedError
 

@@ -4,7 +4,7 @@ Pure: no I/O. The Speaches adapter downloads and lists models, and `vt_api.servi
 ties them to the saved settings.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from vt_api.domain.llm import ProviderError
@@ -282,6 +282,18 @@ LOCAL_BASE_Q8 = _ggml(
 
 _LOCAL_ONLY: tuple[CatalogEntry, ...] = (LOCAL_BASE_Q8, LOCAL_VOICE)
 
+_LOCAL_HINTS: dict[str, str] = {
+    "whispercpp-small-en-q8": "Fast and accurate",
+    "whispercpp-large-v3-turbo-q8": "Most accurate; needs more memory (multilingual)",
+    "whispercpp-large-v3-turbo": "Full precision; needs the most memory (multilingual)",
+}
+"""whisper.cpp may run on the CPU in the all-in-one app: its hints do not promise a GPU."""
+
+LOCAL_VOICE_SPEED_FACTOR = 1.0
+"""Kokoro on llama.cpp speaks slower than on Speaches at the same `speed`: the speed sent is the
+learner's setting times this, so the setting keeps Speaches' pace (calibrated in
+`scripts/voice_check.py`)."""
+
 
 def catalog(
     kind: SpeechKind, default_model_id: str, engine: SttEngine = "openai", *, local: bool = False
@@ -292,7 +304,11 @@ def catalog(
     if local and kind == "voice":
         entries = [LOCAL_VOICE]
     elif local:
-        entries = [e for e in CATALOG if e.kind == kind and e.engine == "whispercpp"]
+        entries = [
+            replace(e, hint=_LOCAL_HINTS.get(e.key, e.hint))
+            for e in CATALOG
+            if e.kind == kind and e.engine == "whispercpp"
+        ]
         entries.append(LOCAL_BASE_Q8)
         engine = "whispercpp"
     else:

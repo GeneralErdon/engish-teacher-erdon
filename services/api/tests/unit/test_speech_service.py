@@ -5,7 +5,7 @@ import asyncio
 import io
 import itertools
 import wave
-from collections.abc import AsyncIterator, Callable, Collection, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterator
 from typing import Any
 from unittest.mock import NonCallableMagicMock, create_autospec
 
@@ -19,6 +19,8 @@ from vt_api.adapters.sql.database import Database
 from vt_api.adapters.sql.speech_settings import SqlSpeechSettingsRepository
 from vt_api.domain.llm import ProviderError
 from vt_api.domain.speech import (
+    LOCAL_BASE_Q8,
+    LOCAL_VOICE,
     GpuProblem,
     Recognition,
     SessionSpeech,
@@ -131,11 +133,14 @@ class FakeFiles:
         self.task: asyncio.Task[Any] | None = None
         """The task the running download is awaited in: the service's."""
         self._progress: tuple[str, DownloadProgress] | None = None
+        self.elsewhere: tuple[str, DownloadProgress] | None = None
+        """A download another service runs through the same folder (local mode: the setup
+        queue, Local models), which `progress()` reports as well."""
         self._entered = asyncio.Event()
         self._release = asyncio.Event()
 
     def progress(self) -> tuple[str, DownloadProgress] | None:
-        return self._progress
+        return self._progress or self.elsewhere
 
     async def download(self, model_id: str) -> None:
         self._release = asyncio.Event()
@@ -170,6 +175,11 @@ class FakeFiles:
 
     async def snapshot_path(self, model_id: str) -> str | None:
         return f"snapshots/{model_id}" if model_id in self.models else None
+
+    async def snapshot_dir(self, model_id: str) -> str | None:
+        """Whole repositories (`org/name`) only, as `HfModelFiles` answers."""
+        whole = model_id.count("/") == 1
+        return f"snapshots/{model_id}" if whole and model_id in self.models else None
 
     def cleanup(self) -> None:
         raise NotImplementedError  # the adapter runs it when it is built
@@ -1725,3 +1735,347 @@ async def test_status_reports_the_engine_in_use(
     status = await service.status()
     assert (status.recognition_engine, status.recognition.model) == ("openai", WHISPER)
     assert status.synthesis.model == KOKORO
+
+
+# ---------------------------------------------------------------- local mode (the all-in-one app)
+
+LOCAL_KOKORO = LOCAL_VOICE.model_id
+"""Kokoro on the router: a whole repository (its model and its `mmproj`), `org/name`."""
+BASE_Q8 = LOCAL_BASE_Q8.model_id
+LOCAL_RECOGNITION_KEYS = [*GPU_KEYS, LOCAL_BASE_Q8.key]
+
+
+class Router:
+    """The voice's `SpeechModelServer` in local mode, the llama.cpp router: it lists voices,
+    and is never asked what is installed (the models folder says)."""
+
+    def __init__(self, calls: list[str]) -> None:
+        self.calls = calls
+        self.asked: list[str] = []
+        """Questions about installed models, which local mode never asks."""
+        self.voices_of: dict[str, list[Voice]] = {LOCAL_KOKORO: [HEART, EMMA]}
+
+    async def is_speaches(self) -> bool:
+        self.asked.append("is_speaches")
+        return False
+
+    async def installed(self) -> set[str]:
+        self.asked.append("installed")
+        return set()
+
+    async def voices(self, model_id: str) -> list[Voice]:
+        await asyncio.sleep(0)
+        return self.voices_of.get(model_id, [])
+
+    async def unload(self, model_id: str) -> None:
+        self.calls.append(f"unload {model_id}")
+
+
+@pytest.fixture
+def local_defaults(speech_defaults: SpeechSettings) -> SpeechSettings:
+    """What the all-in-one app starts with: whisper.cpp on this computer, small.en q8, and
+    Kokoro on the router with `af_heart`."""
+    return speech_defaults.model_copy(
+        update={
+            "stt_engine": "whispercpp",
+            "stt_gpu_model": SMALL_Q8,
+            "tts_model": LOCAL_KOKORO,
+            "tts_voice": "af_heart",
+        }
+    )
+
+
+@pytest.fixture
+def router(calls: list[str]) -> Router:
+    return Router(calls)
+
+
+@pytest.fixture
+async def local(
+    build: Callable[..., SpeechService],
+    local_defaults: SpeechSettings,
+    router: Router,
+    installed: set[str],
+) -> AsyncIterator[SpeechService]:
+    """The service as local mode wires it, after the first run downloaded the two defaults.
+    `stt` (the Speaches adapter) stays a mock that nothing may call."""
+    installed.clear()
+    installed.update({SMALL_Q8, LOCAL_KOKORO})
+    service = build(
+        mode="local", defaults=local_defaults, recognition_server=router, voice_server=router
+    )
+    yield service
+    await service.aclose()
+
+
+async def test_models_report_the_services_mode(service: SpeechService) -> None:
+    """Docker, the client and today's desktop: unchanged, and they say so."""
+    assert (await service.models()).mode == "services"
+
+
+@pytest.mark.parametrize("up", [True, False])
+async def test_speech_service_local_mode(
+    local: SpeechService,
+    router: Router,
+    gpu: FakeGpu,
+    stt: NonCallableMagicMock,
+    up: bool,
+) -> None:
+    """One engine, whisper.cpp on this computer; the local recognition list (today's whisper.cpp
+    files and base.en q8) and Kokoro on the router; installed means present in the models
+    folder. Speaches is never asked: there is none."""
+    gpu.up = up
+
+    models = await local.models()
+
+    assert models.mode == "local"
+    assert models.engines == [SpeechEngineState(engine="whispercpp", running=up, manageable=True)]
+    recognition = [m for m in models.models if m.kind == "recognition"]
+    assert sorted(m.key for m in recognition) == sorted(LOCAL_RECOGNITION_KEYS)
+    assert {m.engine for m in recognition} == {"whispercpp"}
+    assert [m.model_id for m in recognition if m.state == "installed"] == [SMALL_Q8]
+    assert [m.model_id for m in recognition if m.selected] == [SMALL_Q8]
+    assert [m.model_id for m in recognition if m.default] == [SMALL_Q8]
+    assert _row(models, BASE_Q8).state == "available"
+    assert [m for m in models.models if m.kind == "voice"] == [
+        SpeechModel(
+            key=LOCAL_VOICE.key,
+            kind="voice",
+            engine=LOCAL_VOICE.engine,
+            model_id=LOCAL_KOKORO,
+            label=LOCAL_VOICE.label,
+            hint=LOCAL_VOICE.hint,
+            approx_mb=LOCAL_VOICE.approx_mb,
+            english_only=True,
+            state="installed",
+            download=None,
+            default=True,
+            selected=True,
+            from_configuration=False,  # curated, though not in Docker's catalog
+            ms_per_audio_s=None,
+        )
+    ]
+    assert not any(m.from_configuration for m in models.models)
+    assert models.voice_manageable is True
+    assert await local.voices(LOCAL_KOKORO) == [HEART, EMMA]  # from the router
+    assert router.asked == []
+    assert stt.mock_calls == []
+
+
+async def test_local_mode_status_asks_no_speaches(
+    local: SpeechService,
+    router: Router,
+    gpu: FakeGpu,
+    stt: NonCallableMagicMock,
+    tts: NonCallableMagicMock,
+) -> None:
+    """The status is whisper.cpp's even when it does not answer: no CPU engine stands in."""
+    tts.status.return_value = ModelStatus(
+        base_url="http://127.0.0.1:41234/v1", model=LOCAL_KOKORO, reachable=True, model_ready=True
+    )
+
+    status = await local.status()
+
+    assert (status.recognition_engine, status.recognition.model) == ("whispercpp", SMALL_Q8)
+    assert status.recognition.reachable is True
+    tts.status.assert_awaited_with(LOCAL_KOKORO)
+
+    gpu.up = False
+    status = await local.status()
+
+    assert (status.recognition_engine, status.recognition.model) == ("whispercpp", SMALL_Q8)
+    assert status.recognition.reachable is False
+    assert router.asked == []
+    assert stt.mock_calls == []
+
+
+@pytest.mark.parametrize("cause", ["running", "stopped", "load failed"])
+async def test_local_mode_never_falls_back_to_speaches(
+    local: SpeechService,
+    router: Router,
+    gpu: FakeGpu,
+    stt: NonCallableMagicMock,
+    cause: str,
+) -> None:
+    """A conversation transcribes with whisper.cpp, whatever happens to it: a stopped engine is
+    started again by the next request that needs it (the ensured adapter), and a model that
+    does not load fails each turn with its own error. There is no Speaches to take over."""
+    gpu.up = cause != "stopped"
+    gpu.load_error = LOAD_FAILED if cause == "load failed" else None
+
+    session = await local.for_session()
+
+    assert session.recognition == ON_THE_GPU
+    assert session.fallback is None
+    # Nothing for the conversation to warn about in Speaches' or the GPU's words (ruling).
+    assert (session.gpu_problem, session.gpu_model_label) == (None, None)
+    assert session.voice == VoiceChoice(LOCAL_KOKORO, "af_heart", 0.95)
+    assert session.missing == ()
+    assert await local.transcribe(b"RIFF", 2.0, session.recognition) == gpu.text
+    assert gpu.asked == [(SMALL_Q8_PATH, transcription_timeout_s(2.0))]
+    assert router.asked == []
+    assert stt.mock_calls == []
+
+
+async def test_local_mode_downloads_and_uninstalls_through_files(
+    local: SpeechService,
+    router: Router,
+    files: FakeFiles,
+    installed: set[str],
+    calls: list[str],
+) -> None:
+    """Both tracks are managed with the models folder: Kokoro (a whole repository) and the
+    whisper.cpp files. A finished download is installed once its files are there: no Speaches
+    has to see it."""
+    installed.discard(LOCAL_KOKORO)
+
+    started = await local.download(LOCAL_VOICE.key, activate=True)
+    assert _row(started, LOCAL_KOKORO).state == "downloading"
+    await files.finish()
+
+    models = await local.models()
+    assert _row(models, LOCAL_KOKORO).state == "installed"
+    assert models.last_error is None
+    view = await local.view()
+    assert (view.tts_model, view.tts_voice, view.missing) == (LOCAL_KOKORO, "af_heart", [])
+
+    await local.download(LOCAL_BASE_Q8.key, activate=False)
+    await files.finish()
+    assert _row(await local.models(), BASE_Q8).state == "installed"
+
+    await local.uninstall(LOCAL_BASE_Q8.key)
+
+    assert calls == [f"delete {BASE_Q8}"]
+    with pytest.raises(SpeechSettingsError) as refused:
+        await local.uninstall(LOCAL_VOICE.key)  # the default voice stays
+    assert refused.value.status == 409
+    assert router.asked == []
+
+
+async def test_local_mode_has_no_speaches_engine_to_switch_to(
+    local: SpeechService, local_defaults: SpeechSettings, router: Router
+) -> None:
+    """whisper.cpp is the only recognition engine here: choosing Speaches is refused, without
+    asking anything (the router answers "nothing installed", which is not "running")."""
+    with pytest.raises(SpeechSettingsError) as refused:
+        await local.save(local_defaults.model_copy(update={"stt_engine": "openai"}))
+
+    assert refused.value.status == 409
+    assert (await local.view()).stt_engine == "whispercpp"
+    assert router.asked == []
+
+
+# ---------------------------------------------------------------- local mode: audit
+
+GEMMA_MEDIUM = "ggml-org/gemma-3-4b-it-GGUF/gemma-3-4b-it-Q4_K_M.gguf"
+"""A local chat model, which the setup queue or Local models downloads through the same folder."""
+
+
+async def test_download_refused_while_another_service_downloads(
+    local: SpeechService, files: FakeFiles, installed: set[str]
+) -> None:
+    """One models folder serves every download (Task 8 ruling): while another service downloads
+    through it, Settings → Voice starts none (409). Choosing an installed model downloads
+    nothing, so it still works; once the other download ends, downloads start again."""
+    files.elsewhere = (GEMMA_MEDIUM, DownloadProgress(done_bytes=10, total_bytes=100))
+
+    with pytest.raises(SpeechSettingsError) as refused:
+        await local.download(LOCAL_BASE_Q8.key, activate=True)
+
+    assert refused.value.status == 409
+    assert refused.value.message
+    assert files.task is None  # nothing started
+    models = await local.models()
+    assert _row(models, BASE_Q8).state == "available"
+    assert (await local.view()).pending == []
+
+    installed.add(BASE_Q8)
+    await local.download(LOCAL_BASE_Q8.key, activate=True)
+    assert (await local.view()).stt_gpu_model == BASE_Q8
+
+    installed.discard(LOCAL_KOKORO)
+    files.elsewhere = None
+    await local.download(LOCAL_VOICE.key, activate=False)
+    await files.finish()
+    assert _row(await local.models(), LOCAL_KOKORO).state == "installed"
+
+
+async def test_recognition_model_is_the_saved_one_when_present_else_the_default(
+    local: SpeechService, local_defaults: SpeechSettings, installed: set[str]
+) -> None:
+    """What whisper.cpp starts on (ruling): the model a conversation would use."""
+    assert await local.recognition_model() == SMALL_Q8
+
+    installed.add(BASE_Q8)
+    await local.save(local_defaults.model_copy(update={"stt_gpu_model": BASE_Q8}))
+    assert await local.recognition_model() == BASE_Q8
+
+    installed.discard(BASE_Q8)  # removed by hand
+    assert await local.recognition_model() == SMALL_Q8
+    assert (await local.for_session()).recognition == ON_THE_GPU
+
+
+async def test_local_session_without_any_recognition_model(
+    local: SpeechService, installed: set[str], gpu: FakeGpu, stt: NonCallableMagicMock
+) -> None:
+    """Before the first run's downloads: the conversation still starts on whisper.cpp, with
+    nothing to load; a voice turn then says why it cannot transcribe. No Speaches."""
+    installed.discard(SMALL_Q8)
+
+    session = await local.for_session()
+
+    assert session.recognition.engine == "whispercpp"
+    assert session.recognition.model == SMALL_Q8
+    assert (session.fallback, session.gpu_problem) == (None, None)
+    assert gpu.loaded == []
+    assert stt.mock_calls == []
+
+
+def _is_developer_talk(message: str) -> list[str]:
+    """What a learner of the all-in-one app cannot act on: the GPU as the only place it runs,
+    and the Docker developer's variables and commands."""
+    return [word for word in ("GPU", "VT_", "just voice", "docs/") if word in message]
+
+
+async def test_local_mode_refusals_speak_to_the_learner(
+    local: SpeechService, local_defaults: SpeechSettings, installed: set[str]
+) -> None:
+    """Every refusal Settings → Voice can meet in local mode, in words for this computer: no
+    "whisper.cpp (GPU)", no `VT_SPEECH_MODELS_DIR`, no `just voice gpu`."""
+    installed.add(BASE_Q8)
+    await local.save(local_defaults.model_copy(update={"stt_gpu_model": BASE_Q8}))
+    attempts: dict[str, Callable[[], Awaitable[object]]] = {
+        "switch to Speaches": lambda: local.save(
+            local_defaults.model_copy(update={"stt_engine": "openai"})
+        ),
+        "a model not downloaded": lambda: local.save(
+            local_defaults.model_copy(update={"stt_gpu_model": MEDIUM_Q5})
+        ),
+        "not a recognition model": lambda: local.save(
+            local_defaults.model_copy(update={"stt_gpu_model": "acme/models/voice.gguf"})
+        ),
+        "uninstall the default": lambda: local.uninstall("whispercpp-small-en-q8"),
+        "uninstall the chosen one": lambda: local.uninstall(LOCAL_BASE_Q8.key),
+        "uninstall the voice": lambda: local.uninstall(LOCAL_VOICE.key),
+        "a Docker model": lambda: local.download("whisper-small-en", activate=True),
+    }
+    messages: dict[str, str] = {}
+    for name, attempt in attempts.items():
+        with pytest.raises(SpeechSettingsError) as refused:
+            await attempt()
+        messages[name] = refused.value.message
+
+    assert {name: _is_developer_talk(m) for name, m in messages.items()} == {
+        name: [] for name in messages
+    }
+
+
+async def test_local_mode_lists_models_in_words_for_this_computer(local: SpeechService) -> None:
+    """Spec: "The existing 'GPU' wording becomes 'This computer', because it may run on the
+    CPU." The local lists come from Docker's whisper.cpp catalog, whose hints speak of a GPU
+    ("Fast and accurate on a GPU", "more GPU memory"): on a laptop without one, wrong."""
+    models = await local.models()
+
+    assert {
+        m.key: (m.label, m.hint) for m in models.models if _is_developer_talk(m.label + m.hint)
+    } == {}
