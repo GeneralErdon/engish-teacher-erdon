@@ -79,12 +79,16 @@ warn_required_dynamic_aliases = true
 # ---------------------------------------------------------------- pytest
 [tool.pytest]
 minversion = "9.0"
-testpaths = ["packages/contracts/tests", "services/api/tests", "services/pron/tests"]
-# Tests that need Docker run only on request: `just test-containers` and `just test-ollama`.
-addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama"]
+testpaths = [
+    "packages/contracts/tests", "services/api/tests", "services/pron/tests", "scripts/tests",
+]
+# Tests that need Docker or the real engines run only on request: `just test-containers`,
+# `just test-ollama` and `just test-engines`.
+addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama and not engines"]
 markers = [
     "containers: needs Docker; starts containers with testcontainers (`just test-containers`)",
     "ollama: needs Docker and downloads a small Ollama model (`just test-ollama`)",
+    "engines: runs the pinned llama-server and whisper-server from .engines (`just test-engines`)",
 ]
 filterwarnings = ["error"]
 strict = true

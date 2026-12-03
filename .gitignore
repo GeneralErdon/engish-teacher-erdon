@@ -10,6 +10,9 @@ data/*
 data/models/*
 !data/models/.gitkeep
 
+# Pinned engine binaries (`just engines`, engines.toml)
+/.engines/
+
 # Models and checkpoints (downloaded at runtime, never committed)
 /models/
 *.gguf

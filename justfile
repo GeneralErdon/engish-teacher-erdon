@@ -60,6 +60,7 @@ check-py:
     uv run mypy packages/contracts/src packages/contracts/tests
     uv run mypy services/api/src services/api/tests
     uv run mypy services/pron/src services/pron/tests
+    uv run mypy scripts
     uv run lint-imports
 
 # ESLint (type-aware), tsc --noEmit, Prettier
@@ -101,6 +102,12 @@ test-rust:
 [group('quality')]
 test-containers:
     uv run pytest -m "containers and not ollama"
+
+# The api against the pinned llama.cpp and whisper.cpp engines (`just engines` first; downloads
+# small test models the first time). Not part of `just test`.
+[group('quality')]
+test-engines:
+    uv run pytest -m engines services/api/tests/engines
 
 # The real Ollama round trip (needs Docker; downloads the smallest chat model the first time)
 [group('quality')]
@@ -191,6 +198,11 @@ dev-lan:
 [group('dev')]
 desktop:
     pnpm --filter {{ desktop }} tauri dev
+
+# The pinned llama.cpp and whisper.cpp engines (engines.toml) in .engines/, for local mode and its tests
+[group('dev')]
+engines:
+    uv run --no-project scripts/engines.py fetch --dest .engines
 
 # Installers for the current OS (CI builds Windows, Linux and Android)
 [group('release')]
