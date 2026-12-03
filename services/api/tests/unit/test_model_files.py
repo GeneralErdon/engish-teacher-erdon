@@ -794,7 +794,9 @@ async def test_snapshot_dir(cache: Path) -> None:
 # list), logs its arguments and the size of the partial blob it found, waits `wait` seconds,
 # then appends 100 bytes every `pause` seconds to `blobs/<etag>.incomplete` (`etag` defaults to
 # f00d; a fixed name, as the real worker with `--resume` does) until it holds `until` bytes.
-# Then, by `mode`:
+# With `hold` ([bytes, gate file]), once the partial holds that many bytes it writes no more
+# until the gate file exists (10 s at most): a test reads the progress at a known point however
+# loaded the machine is. Then, by `mode`:
 #   ok:   renames it `blobs/<etag>`, links `snapshots/<REV>/<file>` to it (`model.gguf` for a
 #         whole repository), writes refs/main;
 #   fail: exits 1, "Connection reset by peer";
@@ -817,7 +819,13 @@ found = part.stat().st_size if part.exists() else None
 with open(log_file, "a") as log:
     log.write(json.dumps({{"args": args, "found": found}}) + "\\n")
 time.sleep(step.get("wait", 0))
+hold = step.get("hold")
 while not part.exists() or part.stat().st_size < step.get("until", {TOTAL}):
+    if hold is not None and (part.stat().st_size if part.exists() else 0) >= hold[0]:
+        deadline = time.monotonic() + 10
+        while not Path(hold[1]).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        hold = None
     part.parent.mkdir(parents=True, exist_ok=True)  # alive after a cancel, it would show
     with part.open("ab") as blob:
         blob.write(b"x" * 100)
@@ -885,6 +893,21 @@ async def watch(files: HfModelFiles, download: asyncio.Task[None]) -> list[int]:
     return seen
 
 
+def open_gate(gate: Path) -> None:
+    gate.touch()
+
+
+async def held_progress(files: HfModelFiles, gate: Path) -> int:
+    """The first positive progress reading while the fake worker waits at `gate` (its `hold`),
+    then lets it go on. Nothing is written while it waits, so the reading is exact."""
+    async with asyncio.timeout(10):
+        while True:
+            if (current := files.progress()) is not None and current[1].done_bytes > 0:
+                open_gate(gate)
+                return current[1].done_bytes
+            await asyncio.sleep(0.005)
+
+
 async def until_worker_wrote(files: HfModelFiles, at_least: int = 1) -> None:
     """Polls, as `until_bytes_on_disk`, for `at_least` bytes."""
     async with asyncio.timeout(10):
@@ -895,10 +918,11 @@ async def until_worker_wrote(files: HfModelFiles, at_least: int = 1) -> None:
 
 
 async def test_resume_keeps_partial_blobs_after_a_failure(tmp_path: Path, cache: Path) -> None:
+    gate = tmp_path / "gate"
     worker = Planned(
         tmp_path,
         {"mode": "fail", "until": 500},
-        {"mode": "ok", "wait": 0.3},  # nothing written for a while: progress shows the partial
+        {"mode": "ok", "hold": [0, str(gate)]},  # writes nothing until the test has looked
     )
     files = resumable(cache, worker)
 
@@ -914,15 +938,16 @@ async def test_resume_keeps_partial_blobs_after_a_failure(tmp_path: Path, cache:
     assert await files.incomplete() == {MODEL}
 
     download = asyncio.create_task(files.download(MODEL))
+    first_reading = await held_progress(files, gate)
     seen = await watch(files, download)
     await download
 
     first, second = worker.runs()
     assert first == {"args": [MODEL, str(cache), "--resume"], "found": None}
     assert second == {"args": [MODEL, str(cache), "--resume"], "found": 500}  # not emptied
-    assert next(done for done in seen if done > 0) == 500  # the partial counts
+    assert first_reading == 500  # the partial counts
     assert seen == sorted(seen)
-    assert max(seen) <= TOTAL
+    assert all(500 <= done <= TOTAL for done in seen)
     assert (cache / REPO / "blobs" / "f00d").stat().st_size == TOTAL
     assert not (cache / REPO / DOWNLOADING_MARKER).exists()
     assert await files.present({MODEL}) == {MODEL}
@@ -938,15 +963,17 @@ async def test_progress_with_resume_counts_only_the_partial_beyond_complete_blob
     (repo / "blobs" / "bbb").write_bytes(b"x" * 1000)
     (repo / "blobs" / "f00d.incomplete").write_bytes(b"x" * 300)
     (repo / DOWNLOADING_MARKER).write_text(BASE)
-    worker = Planned(tmp_path, {"mode": "ok", "wait": 0.3})
+    gate = tmp_path / "gate"
+    worker = Planned(tmp_path, {"mode": "ok", "hold": [0, str(gate)]})
     files = resumable(cache, worker, single_file_repos=[GGML])
 
     download = asyncio.create_task(files.download(BASE))
+    first_reading = await held_progress(files, gate)
     seen = await watch(files, download)
     await download
 
-    assert next(done for done in seen if done > 0) == 300
-    assert max(seen) <= TOTAL
+    assert first_reading == 300
+    assert all(300 <= done <= TOTAL for done in seen)
     assert worker.runs()[0]["found"] == 300
     assert (repo / "blobs" / "bbb").stat().st_size == 1000
 
@@ -1169,10 +1196,11 @@ async def test_a_sibling_download_does_not_count_another_files_partial(
     """Medium failed and kept 500 bytes. Base, a sibling in the same folder, then downloads:
     its progress is its own bytes only. Medium's partial survives it, and continues later."""
     repo = ggml_repo(cache, files=[("r2", "ggml-small.en-q8_0.bin", "bbb")])
+    gate = tmp_path / "gate"
     worker = Planned(
         tmp_path,
         {"mode": "fail", "until": 500, "etag": "0dd"},
-        {"mode": "ok", "etag": "ba5e", "wait": 0.3},
+        {"mode": "ok", "etag": "ba5e", "hold": [100, str(gate)]},
         {"mode": "ok", "etag": "0dd"},
     )
     files = resumable(cache, worker, single_file_repos=[GGML])
@@ -1180,11 +1208,11 @@ async def test_a_sibling_download_does_not_count_another_files_partial(
         await files.download(MEDIUM)
 
     download = asyncio.create_task(files.download(BASE))
-    seen = await watch(files, download)
+    # Base writes 100 bytes, then waits: medium's 500 bytes are not base's progress.
+    first_reading = await held_progress(files, gate)
     await download
 
-    # Base's first 100 bytes come after a pause: medium's 500 bytes are not base's progress.
-    assert next(done for done in seen if done > 0) == 100
+    assert first_reading == 100
     assert (repo / "blobs" / "0dd.incomplete").stat().st_size == 500
     await files.download(MEDIUM)
     assert worker.runs()[2]["found"] == 500

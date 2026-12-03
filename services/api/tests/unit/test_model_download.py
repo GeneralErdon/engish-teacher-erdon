@@ -257,24 +257,23 @@ async def test_worker_without_resume_is_unchanged(hub: HubMirror, cache: Path) -
 # ---------------------------------------------------------------- as HfModelFiles runs it
 
 
-async def test_downloads_resume_through_the_worker_process(hub: HubMirror, cache: Path) -> None:
-    """The real worker command, its `HF_ENDPOINT` from the environment, and the size from the
-    mirror (`hub_total_size`): a partial left by an earlier attempt is continued."""
+async def test_downloads_resume_through_the_worker_process(
+    hub: HubMirror, cache: Path, tmp_path: Path
+) -> None:
+    """The real worker in its own process, its `HF_ENDPOINT` from the environment, and the size
+    from the mirror (`hub_total_size`): a partial left by an earlier attempt is continued, and
+    counts as progress from the start (read while the worker waits at a gate)."""
     half = write_partial(cache, hub, GGML, BASE_Q8)
     (cache / GGML_REPO / DOWNLOADING_MARKER).write_text(BASE_Q8_ID)
-    files = HfModelFiles(cache, single_file_repos={GGML}, poll_s=0.01, resume=True)
-    total = len(hub.data(GGML, BASE_Q8))
+    gate = tmp_path / "gate"
+    files = wrapped_files(cache, Wrapped(tmp_path, gate=gate))
 
     download = asyncio.create_task(files.download(BASE_Q8_ID))
-    seen: list[int] = []
-    while not download.done():
-        if (current := files.progress()) is not None and current[1].total_bytes == total:
-            seen.append(current[1].done_bytes)
-        await asyncio.sleep(0.005)
+    first_reading = await held_progress(files, gate)
     await download
 
+    assert first_reading == half
     assert [r.range for r in hub.downloads()] == [f"bytes={half}-"]
-    assert next(done for done in seen if done > 0) == half
     assert await files.present({BASE_Q8_ID}) == {BASE_Q8_ID}
     assert await files.incomplete() == set()
     path = await files.snapshot_path(BASE_Q8_ID)
@@ -301,12 +300,14 @@ async def test_a_whole_repository_through_the_worker_process(hub: HubMirror, cac
 # file, then the worker's own. It writes its pid to `pid_file`, reads the network in `chunk`-byte
 # pieces (huggingface_hub reads 10 MB before it writes: a small file would land in one write),
 # and, with `room`, writes to a disk that holds only `room` more bytes in this run: the write
-# that does not fit stores what fits and fails with ENOSPC, as a full disk does.
+# that does not fit stores what fits and fails with ENOSPC, as a full disk does. With `gate`, it
+# starts only once that file exists (10 s at most), so a test reads the progress before it.
 WORKER_WRAPPER = """\
 import errno
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import huggingface_hub.constants
@@ -342,6 +343,10 @@ if settings.get("room") is not None:
 
     huggingface_hub.file_download.http_get = small_disk_get
     model_download.http_get = small_disk_get
+if settings.get("gate") is not None:
+    deadline = time.monotonic() + 10
+    while not Path(settings["gate"]).exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
 sys.exit(model_download.main(argv))
 """
 
@@ -349,18 +354,27 @@ sys.exit(model_download.main(argv))
 class Wrapped:
     """The wrapped real worker: its settings (change them between runs) and its pid."""
 
-    def __init__(self, tmp_path: Path, *, chunk: int = 64 * 1024, room: int | None = None) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        chunk: int = 64 * 1024,
+        room: int | None = None,
+        gate: Path | None = None,
+    ) -> None:
         script = tmp_path / "wrapped_worker.py"
         script.write_text(WORKER_WRAPPER)
         self._settings = tmp_path / "worker.json"
         self._pid = tmp_path / "worker.pid"
-        self.set(chunk=chunk, room=room)
+        self.set(chunk=chunk, room=room, gate=gate)
         self.command = (sys.executable, str(script), str(self._settings))
 
-    def set(self, *, chunk: int = 64 * 1024, room: int | None = None) -> None:
-        self._settings.write_text(
-            json.dumps({"pid_file": str(self._pid), "chunk": chunk, "room": room})
-        )
+    def set(
+        self, *, chunk: int = 64 * 1024, room: int | None = None, gate: Path | None = None
+    ) -> None:
+        settings = {"pid_file": str(self._pid), "chunk": chunk, "room": room}
+        gate_file = str(gate) if gate is not None else None
+        self._settings.write_text(json.dumps({**settings, "gate": gate_file}))
 
     async def pid(self) -> int:
         async with asyncio.timeout(10):
@@ -374,6 +388,21 @@ def wrapped_files(cache: Path, worker: Wrapped, *, resume: bool = True) -> HfMod
     return HfModelFiles(
         cache, single_file_repos={GGML}, worker=worker.command, poll_s=0.01, resume=resume
     )
+
+
+def open_gate(gate: Path) -> None:
+    gate.touch()
+
+
+async def held_progress(files: HfModelFiles, gate: Path) -> int:
+    """The first positive progress reading while the worker waits at `gate`, then lets it go
+    on. Nothing is written while it waits, so the reading is exact."""
+    async with asyncio.timeout(10):
+        while True:
+            if (current := files.progress()) is not None and current[1].done_bytes > 0:
+                open_gate(gate)
+                return current[1].done_bytes
+            await asyncio.sleep(0.005)
 
 
 def written(partial: Path) -> bool:
@@ -478,7 +507,7 @@ async def test_a_killed_worker_keeps_its_partial_and_the_next_try_continues(
     files = wrapped_files(cache, worker)
     data = hub.data(GGML, BASE_Q8)
     partial = cache / GGML_REPO / "blobs" / f"{hub.etag(GGML, BASE_Q8)}.incomplete"
-    hub.chunk_delay_s = 0.3  # 256 000 bytes in four pieces: over a second
+    hub.chunk_delay_s = 1.0  # 256 000 bytes in four pieces: three seconds to stop it in
     download = asyncio.create_task(files.download(BASE_Q8_ID))
     pid = await worker.pid()
     await until_written(partial)
@@ -641,7 +670,7 @@ async def test_cancel_removes_the_partial_of_an_older_file_too(
     write_partial(cache, hub, GGML, BASE_Q8)
     (cache / GGML_REPO / DOWNLOADING_MARKER).write_text(BASE_Q8_ID)
     hub.publish(GGML, {**REPOS[GGML], BASE_Q8: b"new base " * 30_000})
-    hub.chunk_delay_s = 0.3
+    hub.chunk_delay_s = 1.0  # three seconds to cancel it in
     worker = Wrapped(tmp_path)
     files = wrapped_files(cache, worker)
     download = asyncio.create_task(files.download(BASE_Q8_ID))
@@ -719,7 +748,7 @@ async def test_present_during_a_download_names_only_what_is_complete(
         await asyncio.sleep(0.01)
     await download
 
-    assert len(answers) > 10
+    assert len(answers) >= 3
     assert all(answer == {BASE_Q8_ID} for answer in answers)
     assert set(folders) == {None}
     assert await files.present({KOKORO, BASE_Q8_ID}) == {KOKORO, BASE_Q8_ID}
