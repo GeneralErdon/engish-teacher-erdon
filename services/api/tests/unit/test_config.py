@@ -105,6 +105,61 @@ def test_the_gpu_engine_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def test_local_mode_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """`VT_LOCAL_ENGINES_DIR` switches local mode on (the all-in-one app, which also passes
+    `VT_LOG_DIR`); unset or empty, the api is wired as in Docker."""
+    docker = Settings(_env_file=None)
+    assert docker.local is False
+    assert (docker.local_engines_dir, docker.log_dir) == (None, None)
+
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", "")
+    assert Settings(_env_file=None).local is False
+
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(tmp_path))
+    # The log folder need not exist yet: the api creates it.
+    monkeypatch.setenv("VT_LOG_DIR", str(tmp_path / "logs"))
+
+    local = Settings(_env_file=None)
+    assert local.local is True
+    assert local.local_engines_dir == tmp_path
+    assert local.log_dir == tmp_path / "logs"
+
+    # The engines ship inside the installer: a folder that is not there is a broken install.
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(tmp_path / "missing"))
+    with pytest.raises(ValidationError, match="local_engines_dir"):
+        Settings(_env_file=None)
+
+
+def test_local_mode_paths_may_hold_spaces_and_accents(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The app's folders are under the user's (`C:\\Users\\José Pérez\\AppData\\…`)."""
+    engines = tmp_path / "José Pérez" / "Program Files" / "voice-tutor" / "engines"
+    engines.mkdir(parents=True)
+    logs = tmp_path / "José Pérez" / "App Data" / "logs"
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(engines))
+    monkeypatch.setenv("VT_LOG_DIR", str(logs))
+
+    settings = Settings(_env_file=None)
+
+    assert (settings.local_engines_dir, settings.log_dir) == (engines, logs)
+
+
+def test_the_engines_dir_must_be_a_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    not_a_folder = tmp_path / "engines"
+    not_a_folder.write_text("", encoding="utf-8")
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(not_a_folder))
+
+    with pytest.raises(ValidationError, match="local_engines_dir"):
+        Settings(_env_file=None)
+
+
+def test_an_empty_log_dir_means_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VT_LOG_DIR", "")
+
+    assert Settings(_env_file=None).log_dir is None
+
+
 ENV_EXAMPLE = Path(__file__).parents[4] / ".env.example"
 
 

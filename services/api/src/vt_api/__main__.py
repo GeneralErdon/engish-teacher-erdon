@@ -1,20 +1,34 @@
 """Entry point (`vt-api` or `python -m vt_api`): uvicorn configured from `Settings`."""
 
 import uvicorn
+from uvicorn.config import LOGGING_CONFIG
 
 from vt_api.config import Settings
+from vt_api.lifeline import watch_stdin
+from vt_api.logs import log_config
+
+# An open conversation's note is written on shutdown; the desktop app waits 15 s in all.
+GRACEFUL_SHUTDOWN_S = 10
 
 
 def main() -> None:
     settings = Settings()
-    uvicorn.run(
-        "vt_api.main:create_app",
-        factory=True,
-        host=settings.host,
-        port=settings.port,
-        log_level=settings.log_level.lower(),
-        server_header=False,
+    server = uvicorn.Server(
+        uvicorn.Config(
+            "vt_api.main:create_app",
+            factory=True,
+            host=settings.host,
+            port=settings.port,
+            log_level=settings.log_level.lower(),
+            log_config=log_config(settings.log_dir, settings.log_level) or LOGGING_CONFIG,
+            server_header=False,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+        )
     )
+    if settings.local:
+        # The desktop app closes our stdin to stop us, and so does its crash.
+        watch_stdin(lambda: setattr(server, "should_exit", True))
+    server.run()
 
 
 if __name__ == "__main__":

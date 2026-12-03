@@ -99,3 +99,15 @@ class Settings(BaseSettings):
     # Keep the key in the OS keyring when there is one. Off: always the key file.
     keyring: bool = True
     keep_audio: bool = False
+
+    # Local mode (the all-in-one desktop app): the folder holding the pinned engines
+    # (`llama/llama-server`, `whisper/whisper-server`). Set: the api starts and watches them
+    # itself, and answers only to its loopback names. Unset: Docker's wiring, unchanged.
+    local_engines_dir: DirectoryPath | None = None
+    # Where the api writes api.log and one log per engine. Unset: uvicorn's console logging only.
+    log_dir: Path | None = None
+
+    @property
+    def local(self) -> bool:
+        """Local mode: the api runs the engines (spec: "The api: local mode")."""
+        return self.local_engines_dir is not None

@@ -1,28 +1,216 @@
+"""The entry point: a uvicorn server configured from `Settings`. In local mode it also stops when
+its stdin closes (spec: "The process tree"): Tauri closes it to ask for a graceful exit."""
+
+import inspect
+import io
+import os
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
 import uvicorn
+from pydantic import ValidationError
+from uvicorn.config import LOGGING_CONFIG
 
 from vt_api import __main__ as entrypoint
+from vt_api.logs import log_config
+
+CONFIG = inspect.signature(uvicorn.Config)
+"""The real `uvicorn.Config(...)` parameters: arguments are compared by name, however passed."""
 
 
-def test_runs_uvicorn_with_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: calls.append((a, kw)))
+class FakeServer:
+    """`uvicorn.Server`: `run()` stands for the serving loop, which runs until `should_exit`."""
+
+    def __init__(self, config: object, during_run: Callable[[FakeServer], None]) -> None:
+        self.config = config
+        self.should_exit = False
+        self.force_exit = False
+        """uvicorn's second Ctrl+C: skips waiting for connections and the lifespan's end."""
+        self.runs = 0
+        self._during_run = during_run
+
+    def run(self, sockets: object = None) -> None:
+        self.runs += 1
+        self._during_run(self)
+
+
+@dataclass
+class FakeUvicorn:
+    configs: list[dict[str, Any]] = field(default_factory=list)
+    """Each `uvicorn.Config(...)`'s arguments by name, defaults included."""
+    servers: list[FakeServer] = field(default_factory=list)
+    during_run: Callable[[FakeServer], None] = lambda server: None
+
+    def config(self, *args: Any, **kwargs: Any) -> object:
+        bound = CONFIG.bind(*args, **kwargs)
+        bound.apply_defaults()
+        self.configs.append(dict(bound.arguments))
+        return object()
+
+    def server(self, config: object) -> FakeServer:
+        server = FakeServer(config, self.during_run)
+        self.servers.append(server)
+        return server
+
+
+def _no_uvicorn_run(*args: Any, **kwargs: Any) -> None:
+    raise AssertionError("main() runs a uvicorn.Server, not uvicorn.run (no stdin lifeline)")
+
+
+@pytest.fixture
+def fake_uvicorn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeUvicorn:
+    fake = FakeUvicorn()
+    monkeypatch.setattr(uvicorn, "Config", fake.config)
+    monkeypatch.setattr(uvicorn, "Server", fake.server)
+    monkeypatch.setattr(uvicorn, "run", _no_uvicorn_run)
+    # `main()` reads `.env` from the working folder: not the developer's.
+    monkeypatch.chdir(tmp_path)
+    return fake
+
+
+class Stdin:
+    """A pipe as the api's stdin; the write end is the parent's (Tauri's)."""
+
+    def __init__(self) -> None:
+        read_fd, self._write_fd = os.pipe()
+        self.wrapper = io.TextIOWrapper(os.fdopen(read_fd, "rb"))
+        self._writing = True
+
+    def close_write(self) -> None:
+        if self._writing:
+            self._writing = False
+            os.close(self._write_fd)
+
+    def close(self) -> None:
+        self.close_write()  # first, so a watcher blocked on read ends
+        self.wrapper.close()
+
+
+@pytest.fixture
+def stdin(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stdin]:
+    stdin = Stdin()
+    monkeypatch.setattr(sys, "stdin", stdin.wrapper)
+    yield stdin
+    stdin.close()
+
+
+def _wait_for(condition: Callable[[], bool], timeout_s: float) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+@dataclass
+class Run:
+    """What happened while the server ran, the parent closing the api's stdin meanwhile."""
+
+    new_threads: set[threading.Thread] = field(default_factory=set)
+    stopping_before_eof: bool | None = None
+    stopping_after_eof: bool | None = None
+
+
+def _run_and_close_stdin(fake: FakeUvicorn, stdin: Stdin, wait_s: float) -> Run:
+    before = set(threading.enumerate())
+    run = Run()
+
+    def during_run(server: FakeServer) -> None:
+        run.new_threads = set(threading.enumerate()) - before
+        run.stopping_before_eof = server.should_exit
+        stdin.close_write()
+        run.stopping_after_eof = _wait_for(lambda: server.should_exit, wait_s)
+
+    fake.during_run = during_run
+    entrypoint.main()
+    [server] = fake.servers
+    assert server.runs == 1
+    return run
+
+
+def test_runs_uvicorn_with_the_settings(
+    monkeypatch: pytest.MonkeyPatch, fake_uvicorn: FakeUvicorn
+) -> None:
     monkeypatch.setenv("VT_PORT", "9090")
     monkeypatch.setenv("VT_LOG_LEVEL", "DEBUG")
 
     entrypoint.main()
 
-    assert calls == [
-        (
-            ("vt_api.main:create_app",),
-            {
-                "factory": True,
-                "host": "127.0.0.1",
-                "port": 9090,
-                "log_level": "debug",
-                "server_header": False,
-            },
-        )
-    ]
+    [config] = fake_uvicorn.configs
+    assert config["app"] == "vt_api.main:create_app"
+    assert config["factory"] is True
+    assert (config["host"], config["port"]) == ("127.0.0.1", 9090)
+    assert config["log_level"] == "debug"
+    assert config["server_header"] is False
+    # Time for the open conversation's note before the app's 15 s run out.
+    assert config["timeout_graceful_shutdown"] == 10
+    # Without a log folder, the console logging uvicorn gives today. (`None` would be no
+    # logging set up at all: uvicorn's INFO lines would vanish from `docker logs`.)
+    assert config["log_config"] == LOGGING_CONFIG
+    [server] = fake_uvicorn.servers
+    assert server.runs == 1
+
+
+def test_main_logs_to_the_log_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_uvicorn: FakeUvicorn
+) -> None:
+    monkeypatch.setenv("VT_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("VT_LOG_LEVEL", "WARNING")
+
+    entrypoint.main()
+
+    [config] = fake_uvicorn.configs
+    assert config["log_config"] == log_config(tmp_path / "logs", "WARNING")
+    assert config["log_level"] == "warning"
+
+
+def test_main_wires_the_lifeline_only_in_local_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_uvicorn: FakeUvicorn, stdin: Stdin
+) -> None:
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(tmp_path))
+    monkeypatch.setenv("VT_PORT", "54321")
+
+    run = _run_and_close_stdin(fake_uvicorn, stdin, wait_s=2.0)
+
+    # Watching from before the server runs, and nothing asks it to stop until stdin closes.
+    [watcher] = run.new_threads
+    assert watcher.daemon
+    assert run.stopping_before_eof is False
+    assert run.stopping_after_eof is True  # a graceful exit, as Ctrl+C asks for one
+    [server] = fake_uvicorn.servers
+    assert server.force_exit is False  # never the forced one: the open note gets written
+    watcher.join(2.0)
+    assert not watcher.is_alive()
+    [config] = fake_uvicorn.configs
+    assert (config["host"], config["port"]) == ("127.0.0.1", 54321)
+    assert config["timeout_graceful_shutdown"] == 10
+
+
+def test_docker_mode_starts_no_lifeline(fake_uvicorn: FakeUvicorn, stdin: Stdin) -> None:
+    """Docker runs the api with no stdin to speak of (closed or `/dev/null`): it must not stop."""
+    run = _run_and_close_stdin(fake_uvicorn, stdin, wait_s=0.3)
+
+    assert run.new_threads == set()
+    assert run.stopping_after_eof is False
+
+
+def test_main_fails_before_serving_on_a_bad_setting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_uvicorn: FakeUvicorn
+) -> None:
+    """A broken install (no engines folder) stops the api at once, with the setting named; no
+    server, no watcher."""
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(tmp_path / "missing"))
+    before = set(threading.enumerate())
+
+    with pytest.raises(ValidationError, match="local_engines_dir"):
+        entrypoint.main()
+
+    assert fake_uvicorn.servers == []
+    assert set(threading.enumerate()) - before == set()
