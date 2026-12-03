@@ -31,7 +31,7 @@ Each phase ends with something usable and measured. Time boxes are deliberate: i
 - [x] A model per AI task: providers are registered once (credentials included, any preset more than once, the `VT_LLM_*` one built in) and each task (conversation, corrections) picks a provider and a model, local or API; a failing corrections provider is reported once per conversation. Container integration tests (testcontainers + WireMock, a real Ollama) and Playwright end-to-end tests run in CI ([design](superpowers/specs/2026-11-30-model-per-task-design.md), 2026-12-01)
 - [x] UI redesign, "Pasaporte": a passport-and-entry-stamps visual world for every screen in light and dark (oxblood cover shell, security-sage page, stamped corrections and level, guilloché rosettes, Schibsted Grotesk and Red Hat Mono), responsive from phones up, with no change in behaviour ([design](superpowers/specs/2026-11-30-ui-redesign-design.md), 2026-11-30)
 - [x] The learning folder: every conversation is saved as a Markdown note, and a note-taking agent (the **Notes** and **Material** tasks, each with its own provider and model) completes it, keeps the learner's goals in `progress.md`, checks the exercises they fill in and writes exercises and guides on request or, with Automatic material on, by itself; the learner's own edits always win, and the tutor starts each conversation with a short memory of the folder. Settings → Learning sets the folder ([design](superpowers/specs/2026-12-01-learning-folder-design.md), 2026-12-02)
-- [ ] The library: progress panel, index, file tree, notes viewer and editor (project 3 of the learning folder)
+- [x] The library: a progress panel (streak, the week's conversations and minutes, exercises, goals, frequent mistakes, recent notes, Generate material), the file tree (create, rename, delete to `.trash/`, search), notes in a sanitised Obsidian-flavoured reading mode with exercises to fill in and check, and an editing mode with live preview and safe autosave; Settings → Learning browses the api's folders ([design](superpowers/specs/2026-12-02-library-design.md), 2026-12-03)
 - [ ] `compose.yaml` with `cpu`, `amd`, `external` profiles; README quick start verified on a clean machine
 
 ## Phase 2: Pronunciation (≈ 15–20 h)
@@ -41,7 +41,7 @@ Each phase ends with something usable and measured. Time boxes are deliberate: i
 - [ ] `just eval-pron` on L2-ARCTIC; results in README
 
 ## Phase 3: Polish (≈ 8–12 h)
-- [ ] Progress dashboard (weak phonemes, recurring mistakes, streak)
+- [ ] Progress dashboard: streak, recurring mistakes and the week's figures are in the library's panel; weak phonemes pending (they need `pron`)
 - [ ] `nvidia` profile, HTTPS profile (Caddy), Tailscale docs
 - [x] Multi-arch images on GHCR; desktop installers built in CI; release workflow (v0.1.0, 2026-10-23)
 - [ ] Demo video (2 min) and write-up

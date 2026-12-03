@@ -40,7 +40,8 @@ Planned scope (see [Status](#voice-tutor) above):
 | ✍️ **Corrections** | Grammar, word choice and "sounds unnatural" notes, shown at the end of every turn or session, never interrupting your flow. |
 | 🎯 **Pronunciation drills** | Read a target sentence; get a score per phoneme (correct / mispronounced / missing / extra) and a short explanation of how to fix it. |
 | 📝 **Learning folder** | Every conversation is saved as a Markdown note in your learning folder. A note-taker (its own model, local or API) adds a summary, your mistakes and new words, keeps your goals, checks the exercises you fill in and writes exercises and guides when you ask, or by itself if you turn on Automatic material. Your own edits always win, and it is all plain Markdown, Obsidian-compatible. |
-| 📈 **Progress** | Weakest phonemes over time, recurring grammar mistakes, vocabulary, streak. |
+| 📚 **Library** | Your learning folder inside the app: a progress panel (streak, this week, exercises, goals, frequent mistakes), a file tree with search, notes you read like Obsidian (callouts, `[[links]]`, tasks) or edit with live preview, exercises you fill in and check, and "Generate material" to ask for more. |
+| 📈 **Progress** | Weakest phonemes over time (planned), recurring grammar mistakes, vocabulary, streak. |
 | 🔌 **Bring your own models** | Every AI component speaks an OpenAI-compatible API: run fully local (Ollama / llama.cpp, Whisper, Kokoro) or plug in a cloud key. |
 
 ## How it works
