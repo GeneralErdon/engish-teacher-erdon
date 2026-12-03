@@ -16,6 +16,7 @@ import openai
 from pydantic import HttpUrl
 
 from vt_api.adapters.chat_factory import SdkChatModelFactory
+from vt_api.adapters.folder_browser import LocalFolderBrowser
 from vt_api.adapters.local_folder import LocalFolderStore
 from vt_api.adapters.model_files import HfModelFiles
 from vt_api.adapters.openai_stt import OpenAISpeechToText
@@ -31,7 +32,9 @@ from vt_api.adapters.whispercpp import WhisperCppSpeechToText
 from vt_api.config import Settings
 from vt_api.domain.llm import environment_config
 from vt_api.domain.speech import single_file_repos
+from vt_api.services.folder_cache import FolderCache
 from vt_api.services.learner import LearnerService
+from vt_api.services.library import LibraryService
 from vt_api.services.llm import LlmService
 from vt_api.services.notebook import NotebookService
 from vt_api.services.notebook_worker import NotebookWorker
@@ -53,6 +56,7 @@ class Container:
     learner: LearnerService
     speech: SpeechService
     notebook: NotebookService
+    library: LibraryService
 
 
 def _open_database(settings: Settings) -> Database:
@@ -148,19 +152,21 @@ async def build_container(settings: Settings) -> AsyncIterator[Container]:
             ),
             native_language=settings.learner_l1,
         )
-        notebook = _notebook(settings, database, llm, learner)
+        notebook, library = _notebook(settings, database, llm, learner)
         await notebook.start()
         stack.push_async_callback(notebook.aclose)
-        yield Container(llm=llm, learner=learner, speech=speech, notebook=notebook)
+        yield Container(llm=llm, learner=learner, speech=speech, notebook=notebook, library=library)
 
 
 def _notebook(
     settings: Settings, database: Database, llm: LlmService, learner: LearnerService
-) -> NotebookService:
-    """The learning folder: one gate and one `state.json` lock, shared by the service (which
-    saves conversations and queues requests) and the note-taking worker."""
+) -> tuple[NotebookService, LibraryService]:
+    """The learning folder: one gate, one `state.json` lock and one read cache, shared by the
+    service (which saves conversations and queues requests), the note-taking worker and the
+    library."""
     gate = ProviderGate()
     state_lock = asyncio.Lock()
+    cache = FolderCache()
     repository = SqlNotebookSettingsRepository(database)
 
     async def auto_material() -> bool:
@@ -176,12 +182,16 @@ def _notebook(
         now=lambda: datetime.now().astimezone(),
         new_id=lambda: uuid4().hex,
         state_lock=state_lock,
+        cache=cache,
     )
-    return NotebookService(
+    notebook = NotebookService(
         repository=repository,
         folders=LocalFolderStore,
         default_folder=settings.notes_dir.expanduser().absolute(),
         worker=worker,
         gate=gate,
         state_lock=state_lock,
+        cache=cache,
+        browser=LocalFolderBrowser(),
     )
+    return notebook, LibraryService(notebook=notebook, worker=worker, cache=cache)

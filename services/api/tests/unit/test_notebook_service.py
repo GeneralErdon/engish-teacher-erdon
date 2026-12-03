@@ -1581,3 +1581,118 @@ async def test_the_status_never_shows_the_old_folders_notes(
 
     assert (await service.view()).pending_notes == 0
     assert (await service.memory()).splitlines()[-1] == "- Last session: En la carpeta nueva."
+
+
+# ---------------------------------------------------------------- the folder browser (library)
+
+
+class RecordingBrowser:
+    """The folder browser: lists every folder asked for as empty, except those in `refused`,
+    which it cannot read. Records what it was asked for."""
+
+    def __init__(self, refused: frozenset[Path] = frozenset()) -> None:
+        self.asked: list[Path] = []
+        self._refused = refused
+
+    async def listing(self, path: Path) -> tuple[Path, Path | None, builtins.list[str]]:
+        self.asked.append(path)
+        if path in self._refused:
+            raise ports.FolderNotListableError(path, "Permission denied")
+        return path, path.parent, []
+
+
+def _browsing(
+    repository: MemorySettings, worker: FakeWorker, browser: RecordingBrowser | None
+) -> NotebookService:
+    return NotebookService(
+        repository=repository,
+        folders=Folders(),
+        default_folder=DEFAULT,
+        worker=worker,
+        gate=ProviderGate(),
+        browser=browser,
+    )
+
+
+@pytest.mark.parametrize("path", [None, "/srv", "~"])
+async def test_folders_without_a_browser_cannot_be_listed(
+    service: NotebookService, path: str | None
+) -> None:
+    """A service built without a folder browser answers the route's 422, never a 500."""
+    with pytest.raises(ports.FolderNotListableError) as refused:
+        await service.folders(path)
+
+    assert "Browsing folders is not available" in refused.value.message
+
+
+@pytest.mark.parametrize(
+    ("given", "listed"),
+    [("~", ""), ("~/Documents", "Documents"), ("~/", "")],
+    ids=["home", "inside-home", "home-slash"],
+)
+async def test_folders_expand_the_api_users_home(
+    repository: MemorySettings, worker: FakeWorker, home: Path, given: str, listed: str
+) -> None:
+    browser = RecordingBrowser()
+
+    listing = await _browsing(repository, worker, browser).folders(given)
+
+    expected = home / listed if listed else home
+    assert browser.asked == [expected]
+    assert listing.path == str(expected)
+
+
+async def test_folders_of_an_unknown_users_home_cannot_be_listed(
+    repository: MemorySettings, worker: FakeWorker, home: Path
+) -> None:
+    """`~someone` with no such user: the reason, and no other folder listed instead."""
+    browser = RecordingBrowser()
+
+    with pytest.raises(ports.FolderNotListableError) as refused:
+        await _browsing(repository, worker, browser).folders("~no-such-user-for-the-tests")
+
+    assert "~no-such-user-for-the-tests" in refused.value.message
+    assert browser.asked == []
+
+
+async def test_folders_of_a_relative_path_start_where_the_api_runs(
+    repository: MemorySettings,
+    worker: FakeWorker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    browser = RecordingBrowser()
+
+    listing = await _browsing(repository, worker, browser).folders("data/notes")
+
+    assert browser.asked == [tmp_path / "data/notes"]
+    assert listing.path == str(tmp_path / "data/notes")
+
+
+async def test_folders_without_a_path_fall_back_to_home_only_then(
+    repository: MemorySettings, worker: FakeWorker, home: Path
+) -> None:
+    """No path: the folder in use, else home. A path given that cannot be read is the 422 with
+    its reason, never a listing of somewhere else."""
+    browser = RecordingBrowser(refused=frozenset({DEFAULT}))
+    service = _browsing(repository, worker, browser)
+
+    started = await service.folders(None)
+    with pytest.raises(ports.FolderNotListableError):
+        await service.folders(str(DEFAULT))
+
+    assert started.path == str(home)
+    assert browser.asked == [DEFAULT, home, DEFAULT]
+
+
+async def test_folders_without_a_path_start_at_the_saved_folder(
+    repository: MemorySettings, worker: FakeWorker, home: Path
+) -> None:
+    browser = RecordingBrowser()
+    repository.saved = NotebookSettings(folder=str(SAVED))
+
+    listing = await _browsing(repository, worker, browser).folders(None)
+
+    assert browser.asked == [SAVED]
+    assert (listing.path, listing.parent, listing.folders) == (str(SAVED), str(SAVED.parent), [])

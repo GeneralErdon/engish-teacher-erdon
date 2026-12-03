@@ -10,7 +10,7 @@ import asyncio
 import itertools
 import os
 from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -26,16 +26,19 @@ from vt_api.adapters.sql.database import Database
 from vt_api.adapters.sql.llm_config import SqlLlmConfigRepository
 from vt_api.adapters.sql.notebook_settings import SqlNotebookSettingsRepository
 from vt_api.config import Settings
-from vt_api.container import Container
+from vt_api.container import Container, build_container
 from vt_api.domain.llm import environment_config
 from vt_api.domain.notebook.state import FailedRequest, NotebookState, dump_state
 from vt_api.main import create_app
+from vt_api.services.folder_cache import FolderCache
 from vt_api.services.learner import LearnerService
+from vt_api.services.library import LibraryService
 from vt_api.services.llm import LlmService
 from vt_api.services.notebook import NotebookService
 from vt_api.services.notebook_worker import MAX_REQUEST_ATTEMPTS, NotebookWorker
 from vt_api.services.provider_gate import ProviderGate
 from vt_api.services.speech import SpeechService
+from vt_contracts.library import FolderListing
 from vt_contracts.notebook import NotebookView
 
 TIMEOUT_S = 10.0
@@ -62,9 +65,10 @@ def _notebook(
     database: Database, llm: LlmService, learner: LearnerService, notes_dir: Path
 ) -> tuple[NotebookService, NotebookWorker]:
     """As `build_container` wires them: the worker built first, with a closure over the service
-    for Automatic material; one gate and one `state.json` lock for both."""
+    for Automatic material; one gate, one `state.json` lock and one read cache for both."""
     gate = ProviderGate()
     state_lock = asyncio.Lock()
+    cache = FolderCache()
     ids = itertools.count(1)
 
     async def auto_material() -> bool:
@@ -79,6 +83,7 @@ def _notebook(
         now=lambda: datetime.now().astimezone(),
         new_id=lambda: f"w{next(ids)}",
         state_lock=state_lock,
+        cache=cache,
     )
     notebook = NotebookService(
         repository=SqlNotebookSettingsRepository(database),
@@ -88,6 +93,7 @@ def _notebook(
         gate=gate,
         new_id=lambda: f"r{next(ids)}",
         state_lock=state_lock,
+        cache=cache,
     )
     return notebook, worker
 
@@ -131,6 +137,7 @@ async def api(
         learner=learner_service,
         speech=create_autospec(SpeechService, instance=True),
         notebook=notebook,
+        library=LibraryService(notebook=notebook, worker=worker, cache=notebook.cache),
     )
     app = create_app(Settings(_env_file=None), container=container)
     await notebook.start()
@@ -421,3 +428,184 @@ async def test_dismiss_through_a_link_out_of_the_folder_is_422(
     assert response.status_code == 422
     assert response.json() == {"detail": ".tutor/state.json leads outside the learning folder."}
     assert state.read_text(encoding="utf-8") == before
+
+
+# ---------------------------------------------------------------- GET /v1/notebook/folders
+# The folder browser in Settings → Learning (spec: "The folder browser"; plan: Task 4). These
+# run on the production wiring (`build_container`), which binds the browser to the local disk.
+
+
+def _wired(tmp_path: Path, notes_dir: Path) -> Settings:
+    """The production wiring, with the database and its key file in `tmp_path` and
+    `VT_NOTES_DIR` at `notes_dir`."""
+    return Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path}/voice-tutor.db",
+        secret_key_file=tmp_path / "secret.key",
+        keyring=False,
+        notes_dir=notes_dir,
+    )
+
+
+@asynccontextmanager
+async def _browsing(settings: Settings) -> AsyncIterator[httpx2.AsyncClient]:
+    async with build_container(settings) as container:
+        app = create_app(settings, container=container)
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield client
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The api user's home, in a temp dir: folders, a hidden one, and a file."""
+    folder = tmp_path / "home"
+    for name in ["Documents", "apuntes", ".config", "Zeta"]:
+        (folder / name).mkdir(parents=True)
+    (folder / "notes.txt").write_text("a file, not a folder", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(folder))
+    return folder
+
+
+def _make_learning_folder(notes_dir: Path) -> None:
+    for name in ["sessions", "Zeta", "alpha", ".tutor"]:
+        (notes_dir / name).mkdir(parents=True)
+    (notes_dir / "progress.md").write_text("---\ntype: progress\n---\n", encoding="utf-8")
+
+
+def _listing(response: httpx2.Response) -> FolderListing:
+    assert response.status_code == 200, response.text
+    return FolderListing.model_validate_json(response.content)
+
+
+async def test_folders_start_at_the_folder_in_use(tmp_path: Path, home: Path) -> None:
+    """Folder names only (no files, no dot-folders), sorted ignoring case."""
+    notes_dir = tmp_path / "notes"
+    _make_learning_folder(notes_dir)
+
+    async with _browsing(_wired(tmp_path, notes_dir)) as client:
+        listing = _listing(await client.get("/v1/notebook/folders"))
+
+    assert listing == FolderListing(
+        path=str(notes_dir), parent=str(tmp_path), folders=["alpha", "sessions", "Zeta"]
+    )
+
+
+async def test_folders_start_at_home_while_the_folder_in_use_is_missing(
+    tmp_path: Path, home: Path
+) -> None:
+    notes_dir = tmp_path / "notes"  # not created: `VT_NOTES_DIR` before the first conversation
+
+    async with _browsing(_wired(tmp_path, notes_dir)) as client:
+        listing = _listing(await client.get("/v1/notebook/folders"))
+
+    assert listing == FolderListing(
+        path=str(home), parent=str(tmp_path), folders=["apuntes", "Documents", "Zeta"]
+    )
+    assert not notes_dir.exists(), "browsing never creates the learning folder"
+
+
+async def test_folders_start_at_the_saved_folder(tmp_path: Path, home: Path) -> None:
+    notes_dir = tmp_path / "notes"
+    _make_learning_folder(notes_dir)
+    saved = tmp_path / "saved"
+    (saved / "B1").mkdir(parents=True)
+
+    async with _browsing(_wired(tmp_path, notes_dir)) as client:
+        put = await client.put("/v1/notebook", json={"folder": str(saved)})
+        listing = _listing(await client.get("/v1/notebook/folders"))
+
+    assert put.status_code == 200, put.text
+    assert listing == FolderListing(path=str(saved), parent=str(tmp_path), folders=["B1"])
+
+
+async def test_folders_of_a_given_folder(tmp_path: Path, home: Path) -> None:
+    notes_dir = tmp_path / "notes"
+    _make_learning_folder(notes_dir)
+
+    async with _browsing(_wired(tmp_path, notes_dir)) as client:
+        listing = _listing(await client.get("/v1/notebook/folders", params={"path": str(home)}))
+        root = _listing(await client.get("/v1/notebook/folders", params={"path": "/"}))
+
+    assert listing == FolderListing(
+        path=str(home), parent=str(tmp_path), folders=["apuntes", "Documents", "Zeta"]
+    )
+    assert (root.path, root.parent) == ("/", None)
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "missing"], ids=["a-file", "missing"])
+async def test_folders_of_something_that_is_not_a_readable_folder_is_422(
+    tmp_path: Path, home: Path, name: str
+) -> None:
+    """The dialog shows the reason and stays usable; no other folder is listed instead."""
+    target = home / name
+
+    async with _browsing(_wired(tmp_path, tmp_path / "notes")) as client:
+        response = await client.get("/v1/notebook/folders", params={"path": str(target)})
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert list(body) == ["detail"]
+    assert isinstance(body["detail"], str)
+    assert str(target) in body["detail"]
+
+
+async def test_folders_with_a_relative_vt_notes_dir_are_absolute(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`VT_NOTES_DIR=data/notes` starts where the api runs; the browser still shows (and hands
+    back) an absolute path, the only kind Settings can save."""
+    cwd = tmp_path / "cwd"
+    (cwd / "data/notes/sessions").mkdir(parents=True)
+    monkeypatch.chdir(cwd)
+
+    async with _browsing(_wired(tmp_path, Path("data/notes"))) as client:
+        listing = _listing(await client.get("/v1/notebook/folders"))
+
+    assert Path(listing.path).is_absolute()
+    assert listing == FolderListing(
+        path=str(cwd / "data/notes"), parent=str(cwd / "data"), folders=["sessions"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "inside"), [("~", ""), ("~/Documents", "Documents")], ids=["home", "inside-home"]
+)
+async def test_folders_of_the_api_users_home(
+    tmp_path: Path, home: Path, given: str, inside: str
+) -> None:
+    """`~` is the home of the user the api runs as: its absolute path comes back, the only kind
+    Settings can save."""
+    (home / "Documents/B1").mkdir()
+
+    async with _browsing(_wired(tmp_path, tmp_path / "notes")) as client:
+        listing = _listing(await client.get("/v1/notebook/folders", params={"path": given}))
+
+    if inside:
+        assert listing == FolderListing(path=str(home / inside), parent=str(home), folders=["B1"])
+    else:
+        assert listing == FolderListing(
+            path=str(home), parent=str(tmp_path), folders=["apuntes", "Documents", "Zeta"]
+        )
+
+
+async def test_folders_of_an_unknown_users_home_is_422(tmp_path: Path, home: Path) -> None:
+    async with _browsing(_wired(tmp_path, tmp_path / "notes")) as client:
+        response = await client.get(
+            "/v1/notebook/folders", params={"path": "~no-such-user-for-the-tests"}
+        )
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert list(body) == ["detail"]
+    assert "~no-such-user-for-the-tests" in body["detail"]
+
+
+async def test_folders_without_a_folder_browser_is_422(api: NotebookApi) -> None:
+    """An api built without the browser (this fixture's service has none) says so: never a
+    500, and no folder is listed."""
+    response = await api.client.get("/v1/notebook/folders")
+
+    assert response.status_code == 422, response.text
+    assert "Browsing folders is not available" in response.json()["detail"]

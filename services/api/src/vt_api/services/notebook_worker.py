@@ -421,6 +421,11 @@ class NotebookWorker:
         if outcome == "conflict":
             msg = f"{path} kept changing while its notes were written"
             raise _UnusableError(msg)
+        if outcome == "skipped":
+            # The note was renamed, deleted or completed by the learner meanwhile: nothing of
+            # this answer is applied (a renamed note gets its own pass under its new name).
+            logger.info("%s was not completed: its notes are not applied", path)
+            return []
         state, _ = await read_state(store)
         wrote, added = await self._update_progress(store, state, answer)
         judged = await write_verdicts_guarded(

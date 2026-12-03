@@ -28,6 +28,8 @@ from vt_api.domain.notebook.state import (
     parse_state,
 )
 from vt_api.ports.notebook import (
+    FolderBrowser,
+    FolderNotListableError,
     FolderStore,
     FolderStoreFactory,
     FolderUnavailableError,
@@ -36,6 +38,7 @@ from vt_api.ports.notebook import (
 )
 from vt_api.services.folder_cache import FolderCache
 from vt_api.services.provider_gate import ProviderGate
+from vt_contracts.library import FolderListing
 from vt_contracts.notebook import FailedRequestView, NotebookSettings, NotebookView
 
 logger = logging.getLogger(__name__)
@@ -62,6 +65,14 @@ def _absolute_folder(folder: str) -> Path:
     if not path.is_absolute():
         raise InvalidFolderError("The folder must be an absolute path.")
     return path
+
+
+def _browsable(path: str) -> Path:
+    """A folder to list: `~` expanded, a relative one taken from the api's working folder."""
+    try:
+        return Path(path).expanduser().absolute()
+    except RuntimeError as error:  # `~someone` with no such user
+        raise FolderNotListableError(Path(path), str(error)) from None
 
 
 class InvalidFolderError(ValueError):
@@ -141,8 +152,10 @@ class NotebookService:
         new_id: Callable[[], str] = lambda: uuid4().hex,
         state_lock: asyncio.Lock | None = None,
         cache: FolderCache | None = None,
+        browser: FolderBrowser | None = None,
     ) -> None:
         self._repository = repository
+        self._browser = browser
         self.cache = cache or FolderCache()
         """The read cache every reader of the folder shares."""
         self._folders = folders
@@ -222,6 +235,24 @@ class NotebookService:
             ],
             last_error=self._error or unreadable or self._start_error or self._worker.last_error,
             state_rebuilt=self._rebuilt or self._worker.state_rebuilt,
+        )
+
+    async def folders(self, path: str | None) -> FolderListing:
+        """Folders on the machine that runs the api, for choosing the learning folder: inside
+        `path`, or else the folder in use, or else the api user's home."""
+        if self._browser is None:
+            msg = "Browsing folders is not available."
+            raise FolderNotListableError(Path(path or "."), msg)
+        if path is not None:
+            listed = await self._browser.listing(_browsable(path))
+        else:
+            try:
+                listed = await self._browser.listing((await self._folder()).absolute())
+            except FolderNotListableError:
+                listed = await self._browser.listing(Path.home())
+        where, parent, names = listed
+        return FolderListing(
+            path=str(where), parent=str(parent) if parent is not None else None, folders=names
         )
 
     # ------------------------------------------------------------ conversations

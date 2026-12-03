@@ -28,6 +28,7 @@ from vt_api.container import Container
 from vt_api.domain.llm import PROVIDERS, environment_config
 from vt_api.main import create_app
 from vt_api.services.learner import LearnerService
+from vt_api.services.library import LibraryService
 from vt_api.services.llm import LlmService
 from vt_api.services.notebook import NotebookService
 from vt_api.services.speech import SpeechService
@@ -282,6 +283,7 @@ def container(
         learner=learner_service,
         speech=create_autospec(SpeechService, instance=True),
         notebook=create_autospec(NotebookService, instance=True),
+        library=create_autospec(LibraryService, instance=True),
     )
 
 
