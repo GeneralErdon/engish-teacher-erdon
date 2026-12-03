@@ -98,6 +98,19 @@ $items
 The conversation:
 $transcript""")
 
+CHECK = Template("""\
+You check an English learner's answers (CEFR level $level) to fill-in-the-blank exercises. For \
+each item below, say whether the learner's answer is correct, accepting any answer that is \
+right in context, not only the accepted answers listed, with one short explanation in \
+$language.
+
+$json_only
+{"verdicts": [{"item": "<item id>", "correct": true, "explanation": "<why, briefly>"}]}""")
+
+CHECK_CONTEXT = Template("""\
+Exercise items to check (id | prompt | accepted answers | learner's answer):
+$items""")
+
 MATERIAL_PLAN = Template("""\
 You plan study material for an English learner (CEFR level $level) from their request. Decide \
 whether it is fill-in-the-blank exercises or a guide (a reference page, such as when to use \

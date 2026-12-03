@@ -761,3 +761,131 @@ def test_retry_quotes_what_the_parser_found(raw: str) -> None:
     assert messages[-2] == ChatMessage("assistant", raw)
     assert problem.rstrip(".") in messages[-1].content
     assert ".." not in messages[-1].content
+
+
+# ---------------------------------------------------------------- the check prompt (library)
+#
+# Spec "Exercises in reading mode" and "The note-taker: check jobs": "Check answers" sends the
+# filled, unjudged items of one file to the Notes model, and only those. Same item lines and
+# same verdict shape as the Notes prompt, explanations in the learner's explanation language,
+# and only the verdicts back. `CheckAnswer` and `check_messages` are imported inside these
+# tests, so a missing name fails them and not the rest of this file.
+
+FILLED_2 = FilledItem(
+    record=ExerciseItemRecord(
+        id="past-simple-irregular/1/3",
+        path="exercises/past-simple-irregular.md",
+        set=1,
+        number=3,
+        prompt="She ____ (buy) a new phone last week.",
+        answers=["bought", "has bought"],
+    ),
+    answer="buyed",
+)
+
+
+def _check(
+    *, profile: LearnerProfile = B1_NATIVE, to_check: list[FilledItem] | None = None
+) -> list[ChatMessage]:
+    from vt_api.teacher.notebook import check_messages
+
+    return check_messages(
+        profile=profile,
+        native_language="es",
+        to_check=[FILLED, FILLED_2] if to_check is None else to_check,
+    )
+
+
+def test_check_messages_list_items_and_ask_json() -> None:
+    messages = _check()
+    text = _text(messages)
+
+    # One line per item, as in the Notes prompt, every accepted answer shown.
+    first = "past-simple-irregular/1/2 | Last summer we ____ (go) to the beach. | went | gone"
+    second = (
+        "past-simple-irregular/1/3 | She ____ (buy) a new phone last week. | "
+        "bought / has bought | buyed"
+    )
+    assert first in text
+    assert second in text
+    assert text.index(first) < text.index(second)
+    assert explanation_language(B1_NATIVE, "es") in text
+
+    # Only the verdicts, in the Notes prompt's verdict shape, after the shared JSON wording.
+    shape = _shape(messages)  # exactly one message says `JSON_ONLY`
+    notes_shape = _shape(_notes())
+    assert isinstance(shape, dict)
+    assert isinstance(notes_shape, dict)
+    assert list(shape) == ["verdicts"]
+    assert shape["verdicts"] == notes_shape["verdicts"]
+
+
+def test_check_explanations_follow_the_profile() -> None:
+    native = _text(_check())
+    english = _text(_check(profile=C1_ENGLISH))
+
+    assert explanation_language(B1_NATIVE, "es") in native
+    assert explanation_language(B1_NATIVE, "es") not in english
+    assert explanation_language(C1_ENGLISH, "es") in english
+
+
+def test_check_system_prompt_depends_on_the_profile_alone() -> None:
+    """The items go in the user message: the system prompt is the same for every check of a
+    learner, so a provider can reuse its prefix."""
+    first = _check()[0]
+    other = _check(to_check=[FILLED_2])[0]
+
+    assert first.role == other.role == "system"
+    assert first == other
+    assert "past-simple-irregular/1/2" not in first.content
+
+
+def test_the_check_shape_filled_in_is_a_valid_answer() -> None:
+    """A model that copies the shape and fills it in gives a valid `CheckAnswer`, every field of
+    the shape read."""
+    from vt_api.teacher.notebook import CheckAnswer
+
+    answer = _fill(_shape(_check()), 0)
+
+    parsed = parse_json_answer(json.dumps(answer, ensure_ascii=False), CheckAnswer)
+
+    assert _paths(parsed.model_dump(mode="json", exclude_unset=True)) == _paths(answer)
+
+
+def test_check_answer_null_verdicts_are_empty() -> None:
+    """Small models often write `null` for "nothing": not worth a retry."""
+    from vt_api.teacher.notebook import CheckAnswer
+
+    assert CheckAnswer.model_validate({"verdicts": None}).verdicts == []
+    assert parse_json_answer('{"verdicts": null}', CheckAnswer).verdicts == []
+
+
+def test_a_full_check_answer_parses() -> None:
+    """Fenced, with a field nobody asked for and a verdict without an explanation."""
+    from vt_api.teacher.notebook import CheckAnswer
+
+    full = {
+        "verdicts": [
+            {"item": "past-simple-irregular/1/2", "correct": False, "explanation": "go → went"},
+            {"item": "past-simple-irregular/1/3", "correct": True},
+        ],
+        "mood": "happy",
+    }
+
+    answer = parse_json_answer(f"```json\n{json.dumps(full)}\n```", CheckAnswer)
+
+    assert answer.verdicts == [
+        VerdictAnswer(item="past-simple-irregular/1/2", correct=False, explanation="go → went"),
+        VerdictAnswer(item="past-simple-irregular/1/3", correct=True, explanation=""),
+    ]
+
+
+def test_check_lists_the_items_as_the_notes_prompt_does() -> None:
+    """ "The same item list format": the same header naming the columns, then the same line per
+    item, so the model (and whoever reads the prompts) meets one format."""
+    items = [FILLED, FILLED_2]
+    user = _notes(to_check=items)[-1].content
+    block = user[user.index("Exercise items to check") :].split("\n\n", 1)[0]
+    assert block.count("\n") == len(items)  # the header, then one line per item
+
+    assert block in _text(_check(to_check=items))

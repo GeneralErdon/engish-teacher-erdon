@@ -28,10 +28,7 @@ from vt_api.domain.notebook.exercises import (
     ExerciseSet,
     FilledItem,
     Verdict,
-    answer_matches,
     append_set,
-    filled_items,
-    write_verdicts,
 )
 from vt_api.domain.notebook.frontmatter import FrontMatterError, set_keys
 from vt_api.domain.notebook.guides import render_guide
@@ -69,14 +66,18 @@ from vt_api.ports.notebook import (
     FolderUnavailableError,
     PathOutsideFolderError,
 )
+from vt_api.services.exercise_checks import filled, with_verdicts, write_verdicts_guarded
 from vt_api.services.folder_cache import FolderCache
 from vt_api.services.learner import LearnerService
 from vt_api.services.llm import LlmService, TaskModel
 from vt_api.services.notebook import read_state, sentence, session_metas
 from vt_api.services.provider_gate import ProviderGate
 from vt_api.teacher.notebook import (
+    CheckAnswer,
     MaterialPlan,
     NotesAnswer,
+    VerdictAnswer,
+    check_messages,
     exercises_messages,
     guide_messages,
     notes_messages,
@@ -133,7 +134,13 @@ class _Requests:
     root: Path
 
 
-type _Job = _Notes | _Requests
+@dataclass(frozen=True, slots=True)
+class _Check:
+    root: Path
+    path: PurePosixPath
+
+
+type _Job = _Notes | _Requests | _Check
 
 
 class _UnusableError(Exception):
@@ -184,6 +191,9 @@ class NotebookWorker:
         self.state_rebuilt = False
         self._finishing: set[asyncio.Future[Any]] = set()
         """Writes that go on after a cancellation, kept here so they are not collected."""
+        self._running: _Job | None = None
+        self._check_errors: dict[tuple[Path, PurePosixPath], str] = {}
+        """The last failed check per (folder, file), until that file's next check starts."""
 
     # ------------------------------------------------------------ the queue
 
@@ -197,6 +207,18 @@ class NotebookWorker:
 
     def enqueue_requests(self, root: Path) -> None:
         self._put(_Requests(root))
+
+    def enqueue_check(self, root: Path, path: PurePosixPath) -> None:
+        """Judge the answers filled in `path` (the learner pressed "Check answers")."""
+        self._put(_Check(root, path))
+
+    def checking(self, root: Path) -> frozenset[PurePosixPath]:
+        """Files in `root` with a check queued or running."""
+        jobs = [*self._queued, self._running]
+        return frozenset(job.path for job in jobs if isinstance(job, _Check) and job.root == root)
+
+    def check_error(self, root: Path, path: PurePosixPath) -> str | None:
+        return self._check_errors.get((root, path))
 
     async def recover(self, root: Path) -> None:
         """Queue what an earlier run left: pending notes, then queued requests."""
@@ -222,12 +244,15 @@ class NotebookWorker:
         while True:
             job = await self._queue.get()
             self._queued.discard(job)
+            self._running = job
             try:
                 match job:
                     case _Notes(root, path):
                         await self._notes_job(root, path)
                     case _Requests(root):
                         await self._requests(self._folders(root))
+                    case _Check(root, path):
+                        await self._check_job(root, path)
                     case _:  # pragma: no cover
                         assert_never(job)
             except asyncio.CancelledError:
@@ -236,6 +261,7 @@ class NotebookWorker:
                 logger.exception("The note-taker could not finish a job")
                 self.last_error = sentence(f"The note-taker could not finish a job: {error}")
             finally:
+                self._running = None
                 self._queue.task_done()
 
     async def drain(self) -> None:
@@ -367,7 +393,7 @@ class NotebookWorker:
         state = await self._current_state(store, path)
         counts = key_counts(await session_metas(store, self._cache))
         progress, _ = await self._progress(store)
-        to_check, matched = await self._filled(store, state)
+        to_check, matched = await filled(store, state)
         messages = notes_messages(
             transcript=transcript_for_model(text, TRANSCRIPT_BUDGET),
             profile=await self._learner.profile(),
@@ -397,20 +423,17 @@ class NotebookWorker:
             raise _UnusableError(msg)
         state, _ = await read_state(store)
         wrote, added = await self._update_progress(store, state, answer)
-        judged = await self._write_verdicts(store, [*matched, *_model_verdicts(to_check, answer)])
+        judged = await write_verdicts_guarded(
+            store, [*matched, *_model_verdicts(to_check, answer.verdicts)]
+        )
         requests = [
             QueuedRequest(id=self._new_id(), text=request, source="conversation")
             for request in _requests_of(answer)
         ]
 
         def change(fresh: NotebookState) -> NotebookState:
-            items = [
-                item.model_copy(update={"verdict": judged[item.id]})
-                if item.id in judged and item.verdict is None
-                else item
-                for item in fresh.items
-            ]
-            update: dict[str, object] = {"items": items, "requests": [*fresh.requests, *requests]}
+            fresh = with_verdicts(fresh, judged)
+            update: dict[str, object] = {"requests": [*fresh.requests, *requests]}
             if wrote is not None:
                 update["agent_focus"] = wrote.focus
                 update["agent_advice"] = list(wrote.advice) if wrote.advice is not None else None
@@ -428,24 +451,6 @@ class NotebookWorker:
             return read_progress(read.text), None
         except BrokenProgressError as error:
             return None, str(error)
-
-    async def _filled(
-        self, store: FolderStore, state: NotebookState
-    ) -> tuple[list[FilledItem], list[tuple[FilledItem, Verdict]]]:
-        """Items the learner filled in: those the model must judge, and those the code matched."""
-        to_check: list[FilledItem] = []
-        matched: list[tuple[FilledItem, Verdict]] = []
-        for path in dict.fromkeys(item.path for item in state.items if item.verdict is None):
-            read = await store.read(PurePosixPath(path))
-            if read is None:
-                continue
-            records = [item for item in state.items if item.path == path]
-            for item in filled_items(read.text, records):
-                if answer_matches(item.answer, item.record.answers):
-                    matched.append((item, Verdict(item.record.id, correct=True, explanation="")))
-                else:
-                    to_check.append(item)
-        return to_check, matched
 
     async def _complete_note(
         self, store: FolderStore, path: PurePosixPath, answer: NotesAnswer, known: set[str]
@@ -507,35 +512,49 @@ class NotebookWorker:
                 added.append(title)
         return owned, added
 
-    async def _write_verdicts(
+    # ------------------------------------------------------------ checking answers
+
+    async def _check_job(self, root: Path, path: PurePosixPath) -> None:
+        """Judge the answers filled in one file: exact matches by the code, the rest by the
+        Notes model. A failure (the provider, its answer, or the folder refusing the file) is
+        kept for that file until its next check; exact matches are written whatever the model
+        did."""
+        self._check_errors.pop((root, path), None)
+        store = self._folders(root)
+        try:
+            state, _ = await _write_step(read_state(store))
+            to_check, matched = await _write_step(filled(store, state, path=path))
+            verdicts = list(matched)
+            failure: str | None = None
+            if to_check:
+                try:
+                    verdicts += await self._judge(to_check)
+                except _UnusableError as error:
+                    failure = error.message
+            if verdicts:
+                await self._finish(_write_step(self._apply_verdicts(store, verdicts)))
+        except _UnusableError as error:
+            failure = error.message
+        if failure is not None:
+            logger.warning("Answers in %s could not be checked: %s", path, failure)
+            self._check_errors[root, path] = failure
+            self.last_error = sentence(f"Answers in {path} could not be checked: {failure}")
+
+    async def _judge(self, to_check: Sequence[FilledItem]) -> list[tuple[FilledItem, Verdict]]:
+        messages = check_messages(
+            profile=await self._learner.profile(),
+            native_language=self._learner.native_language,
+            to_check=to_check,
+        )
+        answer = await self._ask("notes", messages, CheckAnswer)
+        return _model_verdicts(to_check, answer.verdicts)
+
+    async def _apply_verdicts(
         self, store: FolderStore, verdicts: Sequence[tuple[FilledItem, Verdict]]
-    ) -> dict[str, Literal["right", "wrong"]]:
-        """Write each verdict under its item, only while the item still holds the answer that
-        was judged; the verdicts actually written, by item id."""
-        judged: dict[str, Literal["right", "wrong"]] = {}
-        for path in dict.fromkeys(item.record.path for item, _ in verdicts):
-            mine = [(item, verdict) for item, verdict in verdicts if item.record.path == path]
-            kept: list[tuple[FilledItem, Verdict]] = []
-
-            def mark(
-                text: str | None,
-                mine: Sequence[tuple[FilledItem, Verdict]] = mine,
-                kept: list[tuple[FilledItem, Verdict]] = kept,
-            ) -> str | None:
-                kept.clear()
-                if text is None:
-                    return None
-                now = {
-                    item.record.id: item.answer
-                    for item in filled_items(text, [item.record for item, _ in mine])
-                }
-                kept.extend(pair for pair in mine if now.get(pair[0].record.id) == pair[0].answer)
-                return write_verdicts(text, kept) if kept else None
-
-            if await self._guarded(store, PurePosixPath(path), mark) == "written":
-                for item, verdict in kept:
-                    judged[item.record.id] = "right" if verdict.correct else "wrong"
-        return judged
+    ) -> None:
+        judged = await write_verdicts_guarded(store, verdicts)
+        if judged:
+            await self._change_state(store, partial(with_verdicts, judged=judged))
 
     # ------------------------------------------------------------ material
 
@@ -784,9 +803,9 @@ def _mistakes(answer: NotesAnswer, known: set[str]) -> list[dict[str, object]]:
 
 
 def _model_verdicts(
-    to_check: Sequence[FilledItem], answer: NotesAnswer
+    to_check: Sequence[FilledItem], verdicts: Sequence[VerdictAnswer]
 ) -> list[tuple[FilledItem, Verdict]]:
-    by_id = {verdict.item: verdict for verdict in answer.verdicts}
+    by_id = {verdict.item: verdict for verdict in verdicts}
     return [
         (
             item,
