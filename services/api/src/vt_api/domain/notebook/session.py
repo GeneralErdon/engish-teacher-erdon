@@ -99,6 +99,8 @@ class SessionMeta:
     summary: str | None
     mistakes: tuple[NoteMistake, ...] = field(default=())
     requests: tuple[str, ...] = field(default=())
+    ended: datetime | None = None
+    """When the conversation ended; `None` when the note has no readable `ended`."""
 
 
 def _turn_lines(turn: Turn) -> list[str]:
@@ -194,6 +196,7 @@ def read_session_meta(path: PurePosixPath, text: str) -> SessionMeta | None:
         summary=_text(meta.get("summary")),
         mistakes=_mistakes(meta.get("mistakes")),
         requests=_strings(meta.get("requests")),
+        ended=_datetime(meta.get("ended")),
     )
 
 

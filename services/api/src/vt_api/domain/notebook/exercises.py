@@ -15,6 +15,8 @@ from vt_api.domain.notebook.paths import exercises_path
 from vt_api.domain.notebook.state import ExerciseItemRecord
 
 BLANK: Final = "____"
+VERDICT_RIGHT: Final = "✓"
+VERDICT_WRONG: Final = "✗"
 _BLANKS: Final = re.compile(r"_{3,}")
 
 
@@ -130,16 +132,23 @@ def _answer(line: str, number: int, prompt: str) -> str | None:
     return answer or None
 
 
+def _judged(lines: Sequence[str], index: int) -> bool:
+    """Whether the item on line `index` is already followed by a verdict line (`✓`, `✗ …`),
+    whoever wrote it: a verdict is never written twice."""
+    following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+    return following.startswith((VERDICT_RIGHT, VERDICT_WRONG))
+
+
 def filled_items(text: str, records: Sequence[ExerciseItemRecord]) -> list[FilledItem]:
     """Items without a verdict whose blank the learner replaced, with what they wrote. An item
-    the learner rewrote beyond recognition is skipped."""
+    the learner rewrote beyond recognition, or already followed by a verdict line, is skipped."""
     lines = text.splitlines(keepends=True)
     filled: list[FilledItem] = []
     for record in records:
         if record.verdict is not None:
             continue
         index = _item_line(lines, record.set, record.number)
-        if index is None:
+        if index is None or _judged(lines, index):
             continue
         answer = _answer(lines[index], record.number, record.prompt)
         if answer is not None:
@@ -157,7 +166,7 @@ def write_verdicts(text: str, verdicts: Sequence[tuple[FilledItem, Verdict]]) ->
             continue
         expected = " ".join(item.record.answers[0].split())
         why = " ".join(verdict.explanation.split())
-        mark = "   ✓" if verdict.correct else f"   ✗ {expected}: {why}"
+        mark = f"   {VERDICT_RIGHT}" if verdict.correct else f"   {VERDICT_WRONG} {expected}: {why}"
         inserts.append((index, mark))
     for index, mark in sorted(inserts, key=lambda insert: insert[0], reverse=True):
         if not lines[index].endswith("\n"):
