@@ -19,3 +19,23 @@ export function inOrder<T>(path: string, task: () => Promise<T>): Promise<T> {
   })
   return run
 }
+
+/** How to save each open editor's pending text now, by the note's path. */
+const flushers = new Map<string, () => Promise<boolean>>()
+
+/** The editor of the note at `path` saves through `flush`; returns how to stop. */
+export function registerFlush(path: string, flush: () => Promise<boolean>): () => void {
+  flushers.set(path, flush)
+  return () => {
+    if (flushers.get(path) === flush) flushers.delete(path)
+  }
+}
+
+/**
+ * Saves what an open editor holds for the note at `path`, before the note moves: true when
+ * nothing is left unsaved (or no editor has it open).
+ */
+export function flushNote(path: string): Promise<boolean> {
+  const flush = flushers.get(path)
+  return flush ? flush() : Promise.resolve(true)
+}

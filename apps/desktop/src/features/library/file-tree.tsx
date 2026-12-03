@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { EntryActions, EntryContextMenu, TrashDialog } from './entry-menu'
 import { NameInput } from './name-input'
 import { joinPath, withMd } from './names'
+import { flushNote } from './note-writes'
 import { displayName, readExpanded, storeExpanded, withAncestors } from './tree-storage'
 import { buildTree, isWithin, movedPath, parentOf, type TreeNode } from './tree-model'
 import { treeQuery } from './use-library'
@@ -61,6 +62,7 @@ export function FileTree({
   const [shownPath, setShownPath] = useState(openPath)
   const [active, setActive] = useState<string>()
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [unsavedRename, setUnsavedRename] = useState(false)
   const [trashing, setTrashing] = useState<TreeNode | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const items = useRef(new Map<string, HTMLLIElement>())
@@ -141,6 +143,7 @@ export function FileTree({
   const startRename = (node: TreeNode) => {
     if (node.protection.rename) return
     move.reset()
+    setUnsavedRename(false)
     setRenaming(node.path)
   }
 
@@ -156,7 +159,12 @@ export function FileTree({
       setRenaming(null)
       return
     }
-    move.mutate({ body: { source: node.path, target } })
+    // The open note moves with it: what its editor holds is saved first, where it is now.
+    const open = openPath && isWithin(openPath, node.path) ? openPath : null
+    void (open ? flushNote(open) : Promise.resolve(true)).then((saved) => {
+      if (saved) move.mutate({ body: { source: node.path, target } })
+      else setUnsavedRename(true)
+    })
   }
 
   const rows = visibleRows(nodes, expanded)
@@ -298,9 +306,11 @@ export function FileTree({
                 kind={node.kind}
                 initial={name}
                 error={
-                  move.isError && move.variables.body.source === node.path
-                    ? errorMessage(move.error)
-                    : null
+                  unsavedRename
+                    ? 'The open note’s last changes are not saved yet: save them first.'
+                    : move.isError && move.variables.body.source === node.path
+                      ? errorMessage(move.error)
+                      : null
                 }
                 pending={move.isPending}
                 onCommit={(next) => {

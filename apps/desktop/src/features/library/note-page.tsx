@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { BookOpen, ChevronRight, PencilLine } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { LoadError } from '@/components/load-error'
 import { SegmentedControl } from '@/components/segmented-control'
@@ -10,10 +10,12 @@ import { api, type Schemas } from '@/lib/api/client'
 import { ApiError, errorMessage } from '@/lib/api/errors'
 
 import { CheckAnswers } from './check-answers'
+import { EditingView } from './editor/editing-view'
 import { EntryActions, TrashDialog } from './entry-menu'
 import { ReadingView } from './markdown/reading-view'
 import { NameInput } from './name-input'
 import { joinPath, withMd } from './names'
+import { flushNote } from './note-writes'
 import { parentOf, type TreeNode } from './tree-model'
 import { displayName } from './tree-storage'
 import { NOTE_POLL_MS, fileQuery, treeQuery } from './use-library'
@@ -71,6 +73,7 @@ function NoteHeader({ file, mode, titleId }: { file: LibraryFile; mode: Mode; ti
   const actions = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [unsaved, setUnsaved] = useState(false)
   const [trashing, setTrashing] = useState(false)
   const node: TreeNode = {
     path: file.path,
@@ -129,6 +132,7 @@ function NoteHeader({ file, mode, titleId }: { file: LibraryFile; mode: Mode; ti
             onOpenChange={setMenu}
             onRename={() => {
               move.reset()
+              setUnsaved(false)
               setRenaming(true)
             }}
             onDelete={() => {
@@ -144,16 +148,26 @@ function NoteHeader({ file, mode, titleId }: { file: LibraryFile; mode: Mode; ti
           kind="file"
           initial={name}
           className="max-w-md"
-          error={move.isError ? errorMessage(move.error) : null}
+          error={
+            unsaved
+              ? 'The note’s last changes are not saved yet: save them first.'
+              : move.isError
+                ? errorMessage(move.error)
+                : null
+          }
           pending={move.isPending}
           onCommit={(next) => {
             const target = joinPath(parentOf(file.path), withMd(next))
             if (next === name || target === file.path) {
               setRenaming(false)
               focusActions()
-            } else {
-              move.mutate({ body: { source: file.path, target } })
+              return
             }
+            // What the editor holds is saved first, where the note is now.
+            void flushNote(file.path).then((saved) => {
+              if (saved) move.mutate({ body: { source: file.path, target } })
+              else setUnsaved(true)
+            })
           }}
           onCancel={() => {
             setRenaming(false)
@@ -189,6 +203,28 @@ export function NotePage() {
   const search = useSearch({ from: '/library/$' })
   const mode: Mode = search.mode === 'edit' ? 'edit' : 'read'
   const titleId = useId()
+  const navigate = useNavigate()
+
+  // Ctrl/Cmd+E switches between reading and editing, as in Obsidian (editing saves first: the
+  // editing view holds the way out until what is pending is saved).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'e' || !path) return
+      event.preventDefault()
+      void navigate({
+        to: '/library/$',
+        params: { _splat: path },
+        search: { mode: mode === 'edit' ? undefined : 'edit' },
+        replace: true,
+      })
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [navigate, path, mode])
+
   const file = useQuery({
     ...fileQuery(path),
     refetchOnWindowFocus: 'always',
@@ -199,7 +235,10 @@ export function NotePage() {
   })
 
   // Gone (deleted or renamed elsewhere): that wins over the note as it was last read.
-  if (file.error instanceof ApiError && file.error.status === 404) return <Missing />
+  // While editing, the editor stays: what is typed is not lost, and its next save says the
+  // note was deleted (Save it again, or Close).
+  const gone = file.error instanceof ApiError && file.error.status === 404
+  if (gone && !(mode === 'edit' && file.data)) return <Missing />
   if (!file.data) {
     return file.isError ? (
       <LoadError error={file.error} onRetry={() => void file.refetch()} />
@@ -217,7 +256,7 @@ export function NotePage() {
           <ReadingView key={file.data.path} file={file.data} />
         </>
       ) : (
-        <p className="text-muted-foreground text-sm">Editing mode is on its way.</p>
+        <EditingView key={file.data.path} file={file.data} />
       )}
     </section>
   )

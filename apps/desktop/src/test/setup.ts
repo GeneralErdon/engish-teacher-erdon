@@ -23,6 +23,11 @@ installMatchMedia()
 // The router restores scroll positions; jsdom does not implement scrolling.
 window.scrollTo = () => undefined
 Element.prototype.scrollIntoView = () => undefined
+// CodeMirror (the library's editing mode) measures text through DOM ranges after each render;
+// jsdom has no layout and no `Range` boxes, and the uncaught TypeError would fail the run. A range
+// gets no boxes, as an element already gets none.
+Range.prototype.getClientRects = () => Object.assign([] as DOMRect[], { item: () => null })
+Range.prototype.getBoundingClientRect = () => new DOMRect()
 
 afterEach(() => {
   cleanup()
