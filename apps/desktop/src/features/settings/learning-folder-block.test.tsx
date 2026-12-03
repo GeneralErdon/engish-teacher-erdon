@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
@@ -13,7 +14,22 @@ import {
   type FakeApi,
 } from '@/test/fake-api'
 import { blurOnDisable } from '@/test/focus-fixup'
+import {
+  FOLDER_BROWSER_TITLE,
+  breadcrumb,
+  browseButton,
+  browserClosed,
+  browserShown,
+  expectAt,
+  folderButton,
+  folderRequests,
+  pathsSent,
+  shownAt,
+  upButton,
+  useThisFolder,
+} from '@/test/folder-browser'
 import { fullText } from '@/test/language-model'
+import { pause } from '@/test/panel'
 import { renderApp } from '@/test/render-app'
 
 import { NOTEBOOK_POLL_MS, notebookQuery } from './use-notebook'
@@ -909,5 +925,274 @@ describe('Learning folder: a status that keeps up with the note-taker', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('Learning folder: browsing for a folder', () => {
+  const NOTES = `${API_HOME}/notes`
+
+  /** The folder browser, opened from the block with "Browse…". */
+  async function browse(user: UserEvent) {
+    await user.click(browseButton())
+    return screen.findByRole('dialog', { name: FOLDER_BROWSER_TITLE })
+  }
+
+  /** The folder field has focus, and keeps it once the dialog's own focus handling is done. */
+  async function fieldKeepsFocus() {
+    await waitFor(() => {
+      expect(folderField()).toHaveFocus()
+    })
+    await pause()
+    expect(folderField()).toHaveFocus()
+  }
+
+  it('Browse… comes right after the folder field, and opens the folder browser', async () => {
+    const { user, api } = await openFolder()
+
+    expect(within(region()).getByRole('button', { name: 'Browse…' })).toBe(browseButton())
+    folderField().focus()
+    await user.tab()
+    expect(browseButton()).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByRole('dialog', { name: FOLDER_BROWSER_TITLE })).toBeInTheDocument()
+    // Browse… is not the form's submit button.
+    expect(api.sent.get('PUT /v1/notebook')).toBeUndefined()
+  })
+
+  it('a blank field opens at the folder in use, and sends no path', async () => {
+    const { user, api } = await openFolder()
+    expect(folderField()).toHaveValue('')
+
+    const dialog = await browse(user)
+
+    await shownAt(dialog, NOTES_DIR)
+    expect(folderRequests(api)[0]).toEqual({ query: '', keys: [], path: null })
+  })
+
+  it('opens at the folder in the field: the saved one, or what is typed', async () => {
+    const { user, api } = await openFolder(savedFolder())
+
+    let dialog = await browse(user)
+    await shownAt(dialog, SAVED_FOLDER)
+    expect(pathsSent(api)).toEqual([SAVED_FOLDER])
+    await user.keyboard('{Escape}')
+    await browserClosed()
+
+    await user.clear(folderField())
+    await user.type(folderField(), '~/notes')
+    dialog = await browse(user)
+
+    await shownAt(dialog, NOTES)
+    expect(pathsSent(api).at(-1)).toBe('~/notes')
+  })
+
+  it('Use this folder fills the field and focuses it; nothing is saved until Save', async () => {
+    const { user, api } = await openFolder()
+    await user.type(folderField(), '~')
+    const dialog = await browse(user)
+    await shownAt(dialog, API_HOME)
+    await user.click(folderButton(dialog, 'notes'))
+    await shownAt(dialog, NOTES)
+
+    await user.click(useThisFolder(dialog))
+
+    await browserClosed()
+    expect(folderField()).toHaveValue(NOTES)
+    await fieldKeepsFocus()
+    // Picked, not saved.
+    expect(api.sent.get('PUT /v1/notebook')).toBeUndefined()
+    expect(api.notebook).toEqual(NOTEBOOK)
+    expect(useDefault()).not.toBeInTheDocument()
+
+    await user.click(save())
+
+    expect(await screen.findByRole('button', { name: 'Use default' })).toBeInTheDocument()
+    expect(api.sent.get('PUT /v1/notebook')).toEqual([{ folder: NOTES, auto_material: false }])
+    expect(api.notebook).toMatchObject({ folder: NOTES, folder_source: 'saved' })
+    expect(folderField()).toHaveValue(NOTES)
+  })
+
+  it('Enter right after picking saves the folder picked', async () => {
+    const { user, api } = await openFolder(savedFolder())
+    const dialog = await browse(user)
+    await shownAt(dialog, SAVED_FOLDER)
+    await user.click(upButton(dialog))
+    await shownAt(dialog, API_HOME)
+    await user.click(folderButton(dialog, 'Documents'))
+    await shownAt(dialog, `${API_HOME}/Documents`)
+    await user.click(useThisFolder(dialog))
+    await browserClosed()
+    await fieldKeepsFocus()
+    expect(api.sent.get('PUT /v1/notebook')).toBeUndefined()
+
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/notebook')).toEqual([
+        { folder: `${API_HOME}/Documents`, auto_material: true },
+      ])
+    })
+    await waitFor(() => {
+      expect(api.notebook.folder).toBe(`${API_HOME}/Documents`)
+    })
+    expect(folderField()).toHaveValue(`${API_HOME}/Documents`)
+  })
+
+  it.each([
+    { how: 'Escape', close: (user: UserEvent) => user.keyboard('{Escape}') },
+    {
+      how: 'the Close button',
+      close: (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Close' })),
+    },
+  ])('$how leaves the field as it was, and focus goes back to Browse…', async ({ close }) => {
+    const { user, api } = await openFolder()
+    await user.type(folderField(), '~/notes')
+    const dialog = await browse(user)
+    await shownAt(dialog, NOTES)
+    await user.click(folderButton(dialog, 'Spanish'))
+    await shownAt(dialog, `${NOTES}/Spanish`)
+
+    await close(user)
+
+    await browserClosed()
+    expect(folderField()).toHaveValue('~/notes')
+    await waitFor(() => {
+      expect(browseButton()).toHaveFocus()
+    })
+    expect(api.sent.get('PUT /v1/notebook')).toBeUndefined()
+  })
+
+  // ------------------------------------------------------------------------------ audit
+
+  it.each([
+    { key: 'Enter', press: '{Enter}' },
+    { key: 'Space', press: ' ' },
+  ])(
+    'keys in the folder browser browse and pick, and never save the settings ($key on Use this folder)',
+    async ({ press }) => {
+      const { user, api } = await openFolder()
+      await user.type(folderField(), '~')
+      const dialog = await browse(user)
+      await shownAt(dialog, API_HOME)
+
+      folderButton(dialog, 'notes').focus()
+      await user.keyboard('{Enter}')
+      await shownAt(dialog, NOTES)
+      folderButton(dialog, 'Spanish').focus()
+      await user.keyboard(' ')
+      await shownAt(dialog, `${NOTES}/Spanish`)
+      upButton(dialog).focus()
+      await user.keyboard('{Enter}')
+      await shownAt(dialog, NOTES)
+      within(breadcrumb(dialog)).getByRole('button', { name: 'learner' }).focus()
+      await user.keyboard('{Enter}')
+      await shownAt(dialog, API_HOME)
+      await pause()
+      expect(api.calls('PUT /v1/notebook')).toBe(0)
+
+      useThisFolder(dialog).focus()
+      await user.keyboard(press)
+
+      await browserClosed()
+      await fieldKeepsFocus()
+      // The key that picked typed nothing into the field, and sent nothing.
+      expect(folderField()).toHaveValue(API_HOME)
+      expect(api.calls('PUT /v1/notebook')).toBe(0)
+      expect(api.notebook).toEqual(NOTEBOOK)
+    },
+  )
+
+  it('Browse… opens again at the folder just picked', async () => {
+    const { user, api } = await openFolder()
+    let dialog = await browse(user)
+    await shownAt(dialog, NOTES_DIR)
+    await user.click(folderButton(dialog, 'sessions'))
+    await shownAt(dialog, `${NOTES_DIR}/sessions`)
+    await user.click(useThisFolder(dialog))
+    await browserClosed()
+    await fieldKeepsFocus()
+
+    dialog = await browse(user)
+
+    await shownAt(dialog, `${NOTES_DIR}/sessions`)
+    expect(pathsSent(api)).toEqual([null, `${NOTES_DIR}/sessions`, `${NOTES_DIR}/sessions`])
+  })
+
+  describe('while the status is read again every few seconds', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** One more read of the status, with a new count, once its interval has passed. */
+    async function readAgain(api: FakeApi) {
+      const reads = api.calls('GET /v1/notebook')
+      api.notebook = { ...api.notebook, pending_notes: api.notebook.pending_notes + 1 }
+      await act(() => vi.advanceTimersByTimeAsync(NOTEBOOK_POLL_MS))
+      await waitFor(() => {
+        expect(api.calls('GET /v1/notebook')).toBe(reads + 1)
+      })
+      await pause()
+    }
+
+    it('the folder picked stays in the field, with focus, when the status is read again', async () => {
+      const api = withNotebook({ pending_notes: 1 })
+      const { user } = await openFolder(api)
+      const dialog = await browse(user)
+      await shownAt(dialog, NOTES_DIR)
+      await user.click(upButton(dialog))
+      await shownAt(dialog, '/data')
+      await user.click(useThisFolder(dialog))
+      await browserClosed()
+      await fieldKeepsFocus()
+
+      await readAgain(api)
+
+      await announced('2 conversations waiting for notes.')
+      expect(folderField()).toHaveValue('/data')
+      expect(folderField()).toHaveFocus()
+      expect(api.calls('PUT /v1/notebook')).toBe(0)
+    })
+
+    it('a status read while browsing leaves the folder browser where it was', async () => {
+      const api = withNotebook({ pending_notes: 1 })
+      const { user } = await openFolder(api)
+      const dialog = await browse(user)
+      await shownAt(dialog, NOTES_DIR)
+      await user.click(folderButton(dialog, 'guides'))
+      await shownAt(dialog, `${NOTES_DIR}/guides`)
+      const focused = document.activeElement
+
+      await readAgain(api)
+
+      expect(browserShown()).toBe(dialog)
+      expectAt(dialog, `${NOTES_DIR}/guides`)
+      expect(pathsSent(api)).toEqual([null, `${NOTES_DIR}/guides`])
+      expect(document.activeElement).toBe(focused)
+    })
+  })
+})
+
+describe('Learning folder: a request dismissed elsewhere', () => {
+  it('reads the status again and leaves the list, keeping the other request', async () => {
+    const api = withTwoFailed()
+    const { user } = await openFolder(api)
+    const reads = api.calls('GET /v1/notebook')
+    // Dismissed in another window after Settings read the status: the api no longer has it.
+    api.notebook = { ...api.notebook, failed_requests: [PHRASAL_VERBS] }
+
+    await user.click(dismissPast())
+
+    await waitFor(() => {
+      expect(screen.queryByText('“Exercises on the past simple”')).not.toBeInTheDocument()
+    })
+    expect(api.calls('DELETE /v1/notebook/requests/r1')).toBe(1)
+    expect(api.calls('GET /v1/notebook')).toBe(reads + 1)
+    expect(within(failedList() as HTMLElement).getAllByRole('listitem')).toHaveLength(1)
+    expect(dismissPhrasal()).toBeEnabled()
   })
 })

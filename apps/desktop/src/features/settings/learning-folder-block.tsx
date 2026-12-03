@@ -11,6 +11,7 @@ import { api, type Schemas } from '@/lib/api/client'
 import { ApiError, errorMessage } from '@/lib/api/errors'
 
 import { Field } from './field'
+import { FolderBrowserDialog } from './folder-browser-dialog'
 import { LoadError } from '@/components/load-error'
 import { notebookQuery } from './use-notebook'
 
@@ -251,18 +252,28 @@ function FolderForm({
         error={error}
       >
         {(control) => (
-          <Input
-            {...control}
-            ref={inputRef}
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value)
-            }}
-            placeholder={view.folder_source === 'environment' ? view.folder : undefined}
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono"
-          />
+          <div className="flex gap-2">
+            <Input
+              {...control}
+              ref={inputRef}
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value)
+              }}
+              placeholder={view.folder_source === 'environment' ? view.folder : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+            />
+            {/* Fills the field; saving stays the learner's choice. */}
+            <FolderBrowserDialog
+              start={draft}
+              onPick={(path) => {
+                setDraft(path)
+                inputRef.current?.focus()
+              }}
+            />
+          </div>
         )}
       </Field>
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
