@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
+import type { Schemas } from '@/lib/api/client'
+
 import {
   ANTHROPIC_AT_WORK,
   API_HOME,
+  DASHBOARD,
   ENVIRONMENT,
+  LIBRARY,
+  LIBRARY_MODIFIED,
   LLAMA_AT_HOME,
   NOTEBOOK,
+  ODD_NOTE,
+  PROTECTED_REASON,
   READ_ONLY_MESSAGE,
   REJECTED_KEY,
   fakeApi,
@@ -597,5 +604,212 @@ describe('fakeApi: notebook routes', () => {
       body: { detail: 'No failed request with id r1.' },
     })
     expect(api.calls('DELETE /v1/notebook/requests/r1')).toBe(2)
+  })
+})
+
+/** The library routes keep to `vt_api.http.library`, `LibraryService` and `domain.library`. */
+describe('fakeApi: library routes', () => {
+  const read = (api: FakeApi, path: string) =>
+    call(api, 'GET', `/v1/library/file?path=${encodeURIComponent(path)}`)
+  const search = (api: FakeApi, q: string) =>
+    call(api, 'GET', `/v1/library/search?q=${encodeURIComponent(q)}`)
+
+  it("lists every folder and note, flat, with the note-taker's protections", async () => {
+    const { status, body } = await call(fakeApi(), 'GET', '/v1/library/tree')
+
+    expect(status).toBe(200)
+    const { entries } = body as Schemas['LibraryTree']
+    expect(entries.map((entry) => entry.path).toSorted()).toEqual(
+      [...LIBRARY.folders, ...Object.keys(LIBRARY.notes)].toSorted(),
+    )
+    expect(entries.every((entry) => entry.modified === LIBRARY_MODIFIED)).toBe(true)
+    const entry = (path: string) => entries.find((candidate) => candidate.path === path)
+    const fixed = { rename: PROTECTED_REASON, delete: PROTECTED_REASON }
+    const free = { rename: null, delete: null }
+    expect(entry('sessions')).toMatchObject({ kind: 'folder', protection: fixed })
+    expect(entry('guides')).toMatchObject({ kind: 'folder', protection: fixed })
+    expect(entry('guides/grammar')).toMatchObject({ kind: 'folder', protection: free })
+    expect(entry('progress.md')).toMatchObject({ kind: 'file', protection: fixed })
+    expect(entry('exercises/past-simple-irregular.md')?.protection).toEqual({
+      rename: PROTECTED_REASON,
+      delete: null,
+    })
+    expect(entry('sessions/2026-12-02-1532.md')?.protection).toEqual(free)
+    expect(entry(ODD_NOTE)?.protection).toEqual(free)
+  })
+
+  it('never lists hidden entries or files that are not notes, and follows changes', async () => {
+    const api = fakeApi()
+    api.library.folders.push('.trash', '.obsidian', 'Travel/.cache')
+    api.library.notes['.trash/old.md'] = '# Old\n'
+    api.library.notes['Travel/ticket.pdf'] = '%PDF'
+    api.library.notes['Travel/Hotel.md'] = '# Hotel\n'
+
+    const { body } = await call(api, 'GET', '/v1/library/tree')
+
+    const paths = (body as Schemas['LibraryTree']).entries.map((entry) => entry.path)
+    expect(paths).toContain('Travel/Hotel.md')
+    expect(paths.filter((path) => path.includes('.trash') || path.includes('.obsidian'))).toEqual(
+      [],
+    )
+    expect(paths).not.toContain('Travel/.cache')
+    expect(paths).not.toContain('Travel/ticket.pdf')
+  })
+
+  it('reads a note: its version, title, kind and front matter', async () => {
+    const api = fakeApi()
+
+    const session = await read(api, 'sessions/2026-12-02-1532.md')
+    expect(session.status).toBe(200)
+    expect(session.body).toMatchObject({
+      path: 'sessions/2026-12-02-1532.md',
+      text: LIBRARY.notes['sessions/2026-12-02-1532.md'],
+      title: 'A job interview',
+      kind: 'session',
+      properties: { type: 'session', started: '2026-12-02T15:32:00+01:00', notes: 'done' },
+      properties_error: null,
+      items: [],
+      checking: false,
+      notes_pending: false,
+      protection: { rename: null, delete: null },
+    })
+    expect((session.body as Schemas['LibraryFile']).version).toMatch(/^\d+-\d+$/)
+
+    expect((await read(api, 'progress.md')).body).toMatchObject({
+      kind: 'progress',
+      title: 'Progress',
+      properties: null,
+      protection: { rename: PROTECTED_REASON, delete: PROTECTED_REASON },
+    })
+    expect((await read(api, 'guides/grammar/past-simple.md')).body).toMatchObject({
+      kind: 'guide',
+      title: 'The past simple',
+    })
+    expect((await read(api, 'exercises/past-simple-irregular.md')).body).toMatchObject({
+      kind: 'exercises',
+      protection: { rename: PROTECTED_REASON, delete: null },
+    })
+    expect((await read(api, 'Weekly plan.md')).body).toMatchObject({ kind: 'note' })
+
+    // No heading: the file's name.
+    api.library.notes['Travel/Packing.md'] = 'Passport, tickets.\n'
+    expect((await read(api, 'Travel/Packing.md')).body).toMatchObject({ title: 'Packing' })
+  })
+
+  it('reads a name with spaces, an accent, #, % and ? from the query string', async () => {
+    const answer = await read(fakeApi(), ODD_NOTE)
+
+    expect(answer).toMatchObject({ status: 200, body: { path: ODD_NOTE, title: 'Guía número 2' } })
+  })
+
+  it("changes a note's version whenever its text changes", async () => {
+    const api = fakeApi()
+    const before = (await read(api, 'Weekly plan.md')).body as Schemas['LibraryFile']
+
+    api.library.notes['Weekly plan.md'] = '# Weekly plan\n\n- Monday: phrasal verbs, twice\n'
+
+    const after = (await read(api, 'Weekly plan.md')).body as Schemas['LibraryFile']
+    expect(after.version).not.toBe(before.version)
+  })
+
+  it('answers 404 for a note that is not there, and 422 for a path the library refuses', async () => {
+    const api = fakeApi()
+
+    expect(await read(api, 'Travel/Hotel.md')).toEqual({
+      status: 404,
+      body: { detail: 'Travel/Hotel.md does not exist.' },
+    })
+    for (const [path, detail] of [
+      ['', 'The path is empty.'],
+      ['../secrets.md', "'../secrets.md' leads out of the learning folder."],
+      ['/etc/passwd.md', "'/etc/passwd.md' must be relative to the learning folder."],
+      ['guides//a.md', "'guides//a.md' has an empty part."],
+      ['.tutor/state.md', "'.tutor/state.md' names a hidden entry; names cannot start with a dot."],
+      ['a\\b.md', "'a\\\\b.md' holds a character a path cannot have."],
+      ['a\nb.md', "'a\\nb.md' holds a character a path cannot have."],
+      ["it's.txt", `"it's.txt" is not a Markdown note (.md).`],
+      ['guides', "'guides' is not a Markdown note (.md)."],
+      [`${'a/'.repeat(512)}b.md`, 'The path is longer than 1024 characters.'],
+    ]) {
+      expect(await read(api, path as string)).toEqual({ status: 422, body: { detail } })
+    }
+    expect(await call(api, 'GET', '/v1/library/file')).toEqual({
+      status: 422,
+      body: { detail: [{ loc: ['query', 'path'], msg: 'Field required', type: 'missing' }] },
+    })
+  })
+
+  it("answers the progress panel's figures", async () => {
+    const api = fakeApi()
+    expect(await call(api, 'GET', '/v1/library/dashboard')).toEqual({
+      status: 200,
+      body: DASHBOARD,
+    })
+
+    api.dashboard = { ...DASHBOARD, streak_days: 0, practised_today: false }
+    expect((await call(api, 'GET', '/v1/library/dashboard')).body).toMatchObject({
+      streak_days: 0,
+    })
+  })
+
+  it('searches names first, then content, ignoring case and accents', async () => {
+    const api = fakeApi()
+
+    const { status, body } = await search(api, 'GUIA')
+    expect(status).toBe(200)
+    const guia = (body as Schemas['SearchResults']).results
+    expect(guia).toHaveLength(1)
+    // A name match still shows where its text holds the query, in the note's own characters.
+    expect(guia[0]).toMatchObject({ path: ODD_NOTE, title: 'Guía número 2', name_match: true })
+    expect(guia[0]?.snippets).toEqual([
+      expect.objectContaining({ before: '# ', match: 'Guía' }) as Schemas['SearchSnippet'],
+    ])
+
+    const went = (await search(api, 'wént')).body as Schemas['SearchResults']
+    expect(went.results.map((result) => [result.path, result.name_match])).toEqual([
+      [ODD_NOTE, false],
+      ['guides/grammar/past-simple.md', false],
+    ])
+    expect(went.results[1]?.snippets).toEqual([
+      {
+        before: '# The past simple\n\nUse it for finished actions: "I ',
+        match: 'went',
+        after: ' to the cinema yesterday."\n',
+      },
+    ])
+
+    // Titles count as names: both notes named for the past simple come before the one that
+    // only mentions it.
+    const past = (await search(api, 'past simple')).body as Schemas['SearchResults']
+    expect(past.results.map((result) => [result.path, result.name_match])).toEqual([
+      ['exercises/past-simple-irregular.md', true],
+      ['guides/grammar/past-simple.md', true],
+      [ODD_NOTE, false],
+    ])
+    expect(past.results.every((result) => result.snippets.length <= 2)).toBe(true)
+  })
+
+  it('searches nothing under 2 characters, and needs a query', async () => {
+    const api = fakeApi()
+
+    expect(await search(api, ' g ')).toEqual({ status: 200, body: { results: [] } })
+    expect(await call(api, 'GET', '/v1/library/search')).toEqual({
+      status: 422,
+      body: { detail: [{ loc: ['query', 'q'], msg: 'Field required', type: 'missing' }] },
+    })
+  })
+
+  it('answers with an override instead, when given one', async () => {
+    const api = fakeApi({
+      libraryTree: Response.json({ detail: unusableFolder() }, { status: 422 }),
+      libraryFile: () => Response.json({ detail: 'Boom' }, { status: 500 }),
+    })
+
+    expect(await call(api, 'GET', '/v1/library/tree')).toEqual({
+      status: 422,
+      body: { detail: unusableFolder() },
+    })
+    expect((await read(api, 'progress.md')).status).toBe(500)
+    expect(api.calls('GET /v1/library/file')).toBe(1)
   })
 })

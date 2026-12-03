@@ -11,7 +11,7 @@ import { api, type Schemas } from '@/lib/api/client'
 import { ApiError, errorMessage } from '@/lib/api/errors'
 
 import { Field } from './field'
-import { LoadError } from './load-error'
+import { LoadError } from '@/components/load-error'
 import { notebookQuery } from './use-notebook'
 
 type NotebookView = Schemas['NotebookView']

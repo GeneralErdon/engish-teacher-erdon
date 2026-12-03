@@ -16,7 +16,7 @@ export function NavLink({ item, variant }: { item: NavItem; variant: 'sidebar' |
   return (
     <Link
       to={item.to}
-      activeOptions={{ exact: true }}
+      activeOptions={{ exact: item.exact ?? true }}
       className={cn(
         'focus-visible:ring-foil/70 relative flex items-center rounded-lg outline-none transition-colors focus-visible:ring-2',
         variant === 'sidebar'

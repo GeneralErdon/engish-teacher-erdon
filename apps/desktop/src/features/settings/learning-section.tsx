@@ -7,7 +7,7 @@ import { api, type Schemas } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
 
 import { LearningFolderBlock } from './learning-folder-block'
-import { LoadError } from './load-error'
+import { LoadError } from '@/components/load-error'
 import { languageName, learnerQuery } from './use-learner'
 
 type Profile = Schemas['LearnerProfile']

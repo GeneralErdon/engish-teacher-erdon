@@ -160,6 +160,20 @@
         ],
         "type": "string"
       },
+      "CheckRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/library/check`.",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "CheckRequest",
+        "type": "object"
+      },
       "ClientEvent": {
         "discriminator": {
           "mapping": {
@@ -325,6 +339,75 @@
         ],
         "type": "string"
       },
+      "Dashboard": {
+        "description": "Body of `GET /v1/library/dashboard`: the progress panel's figures, computed from the\nfolder in the api's local time.",
+        "properties": {
+          "exercises": {
+            "$ref": "#/components/schemas/ExerciseStats"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalView"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "goals_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Error"
+          },
+          "mistakes": {
+            "items": {
+              "$ref": "#/components/schemas/MistakeView"
+            },
+            "title": "Mistakes",
+            "type": "array"
+          },
+          "practised_today": {
+            "title": "Practised Today",
+            "type": "boolean"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/RecentNote"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "streak_days": {
+            "title": "Streak Days",
+            "type": "integer"
+          },
+          "week_minutes": {
+            "title": "Week Minutes",
+            "type": "integer"
+          },
+          "week_sessions": {
+            "title": "Week Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "streak_days",
+          "practised_today",
+          "week_sessions",
+          "week_minutes",
+          "exercises",
+          "goals",
+          "goals_error",
+          "mistakes",
+          "recent"
+        ],
+        "title": "Dashboard",
+        "type": "object"
+      },
       "DownloadProgress": {
         "additionalProperties": false,
         "properties": {
@@ -362,6 +445,13 @@
         },
         "title": "DownloadRequest",
         "type": "object"
+      },
+      "EntryKind": {
+        "enum": [
+          "file",
+          "folder"
+        ],
+        "type": "string"
       },
       "ErrorCode": {
         "enum": [
@@ -415,6 +505,69 @@
         "title": "ErrorEvent",
         "type": "object"
       },
+      "ExerciseItemView": {
+        "description": "An exercise item the note-taker wrote and keeps records of, so it can be checked.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "set": {
+            "title": "Set",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "right",
+                  "wrong"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "set",
+          "number",
+          "verdict"
+        ],
+        "title": "ExerciseItemView",
+        "type": "object"
+      },
+      "ExerciseStats": {
+        "properties": {
+          "judged": {
+            "title": "Judged",
+            "type": "integer"
+          },
+          "right": {
+            "title": "Right",
+            "type": "integer"
+          },
+          "to_do": {
+            "title": "To Do",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "judged",
+          "right",
+          "to_do"
+        ],
+        "title": "ExerciseStats",
+        "type": "object"
+      },
       "ExplanationLanguage": {
         "enum": [
           "english",
@@ -444,6 +597,97 @@
           "error"
         ],
         "title": "FailedRequestView",
+        "type": "object"
+      },
+      "FileWrite": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/library/file`.",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          },
+          "text": {
+            "maxLength": 1000000,
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "version"
+        ],
+        "title": "FileWrite",
+        "type": "object"
+      },
+      "FolderListing": {
+        "description": "Body of `GET /v1/notebook/folders`: the folders inside `path`, on the machine that runs\nthe api.",
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "parent",
+          "folders"
+        ],
+        "title": "FolderListing",
+        "type": "object"
+      },
+      "GoalView": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "GoalView",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -568,6 +812,7 @@
         "title": "InputText",
         "type": "object"
       },
+      "JsonValue": {},
       "LearnerProfile": {
         "additionalProperties": false,
         "description": "What the learner can change from the UI. Body of `PUT /v1/learner`.",
@@ -616,6 +861,142 @@
           "source"
         ],
         "title": "LearnerProfileView",
+        "type": "object"
+      },
+      "LibraryConflict": {
+        "description": "Body of the `409` of `PUT /v1/library/file`: the file changed since `version` (or is\ngone: `current` is `None`). Nothing was written.",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "current"
+        ],
+        "title": "LibraryConflict",
+        "type": "object"
+      },
+      "LibraryFile": {
+        "description": "A note as it is on disk now. Body of `GET`/`PUT /v1/library/file` and of the check's\n`202`.",
+        "properties": {
+          "check_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Error"
+          },
+          "checkable": {
+            "title": "Checkable",
+            "type": "integer"
+          },
+          "checking": {
+            "title": "Checking",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "notes_pending": {
+            "title": "Notes Pending",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "properties": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Properties"
+          },
+          "properties_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Properties Error"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/Protection"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "version",
+          "title",
+          "kind",
+          "properties",
+          "properties_error",
+          "items",
+          "checkable",
+          "checking",
+          "check_error",
+          "notes_pending",
+          "protection"
+        ],
+        "title": "LibraryFile",
+        "type": "object"
+      },
+      "LibraryTree": {
+        "description": "Body of `GET /v1/library/tree`: every folder and note, as a flat list.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TreeEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "LibraryTree",
         "type": "object"
       },
       "LlmSettingsView": {
@@ -677,6 +1058,41 @@
           "text"
         ],
         "title": "MaterialRequest",
+        "type": "object"
+      },
+      "MistakeView": {
+        "properties": {
+          "exercises_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exercises Path"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "sessions",
+          "exercises_path"
+        ],
+        "title": "MistakeView",
         "type": "object"
       },
       "ModelList": {
@@ -745,6 +1161,61 @@
         ],
         "title": "ModelStatus",
         "type": "object"
+      },
+      "MoveRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/library/move`: a rename within the same folder.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          },
+          "target": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "MoveRequest",
+        "type": "object"
+      },
+      "MoveResult": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "MoveResult",
+        "type": "object"
+      },
+      "NewFolder": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/library/folders`.",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "NewFolder",
+        "type": "object"
+      },
+      "NoteKind": {
+        "enum": [
+          "session",
+          "exercises",
+          "guide",
+          "progress",
+          "note"
+        ],
+        "type": "string"
       },
       "NotebookSettings": {
         "additionalProperties": false,
@@ -847,6 +1318,35 @@
           "detail"
         ],
         "title": "ProblemDetail",
+        "type": "object"
+      },
+      "Protection": {
+        "description": "Whether the learner may rename or delete an entry: `None` when allowed, else why not\n(the note-taker finds its own material by these paths).",
+        "properties": {
+          "delete": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete"
+          },
+          "rename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename"
+          }
+        },
+        "title": "Protection",
         "type": "object"
       },
       "ProviderConnection": {
@@ -1069,6 +1569,34 @@
         "title": "ProviderUpdate",
         "type": "object"
       },
+      "RecentNote": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "modified": {
+            "format": "date-time",
+            "title": "Modified",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "title",
+          "modified"
+        ],
+        "title": "RecentNote",
+        "type": "object"
+      },
       "RegisteredProviderView": {
         "additionalProperties": false,
         "description": "A registered provider, without its key.",
@@ -1118,6 +1646,78 @@
           "from_environment"
         ],
         "title": "RegisteredProviderView",
+        "type": "object"
+      },
+      "SearchResult": {
+        "properties": {
+          "name_match": {
+            "title": "Name Match",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "snippets": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSnippet"
+            },
+            "title": "Snippets",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "name_match",
+          "snippets"
+        ],
+        "title": "SearchResult",
+        "type": "object"
+      },
+      "SearchResults": {
+        "description": "Body of `GET /v1/library/search`: name matches first, then content matches.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "SearchResults",
+        "type": "object"
+      },
+      "SearchSnippet": {
+        "description": "The text around a match, in three parts, as the note wrote it.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "match": {
+            "title": "Match",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "match",
+          "after"
+        ],
+        "title": "SearchSnippet",
         "type": "object"
       },
       "ServerEvent": {
@@ -1785,6 +2385,54 @@
         "title": "TranscriptFinal",
         "type": "object"
       },
+      "TrashResult": {
+        "description": "Where the entry went: deleting moves it to `.trash/` in the learning folder.",
+        "properties": {
+          "trashed_to": {
+            "title": "Trashed To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trashed_to"
+        ],
+        "title": "TrashResult",
+        "type": "object"
+      },
+      "TreeEntry": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EntryKind"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/Protection"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "modified",
+          "protection"
+        ],
+        "title": "TreeEntry",
+        "type": "object"
+      },
       "TurnMetrics": {
         "additionalProperties": false,
         "description": "Latency of the tutor's reply, in milliseconds, from the learner's message (Phase 0).\n\nSent once the reply is complete, its audio included. For a spoken turn, the voice-to-voice\nlatency is `transcript.final.stt_ms + first_audio_ms`.",
@@ -2021,6 +2669,11 @@
           "anthropic"
         ],
         "type": "string"
+      },
+      "_LibraryPath": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "type": "string"
       }
     }
   },
@@ -2109,6 +2762,512 @@
         "summary": "Save Learner",
         "tags": [
           "learner"
+        ]
+      }
+    },
+    "/v1/library/check": {
+      "post": {
+        "description": "Grade the exact answers now; the Notes model judges the rest when it is free.",
+        "operationId": "post_check_v1_library_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Post Check V1 Library Check Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Check",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/dashboard": {
+      "get": {
+        "description": "The progress panel's figures, computed from the folder.",
+        "operationId": "get_dashboard_v1_library_dashboard_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get Dashboard V1 Library Dashboard Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Dashboard",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/entries": {
+      "delete": {
+        "description": "Move a note or a folder to `.trash/` in the learning folder.",
+        "operationId": "delete_entry_v1_library_entries_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Delete Entry V1 Library Entries Delete"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Delete Entry",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/file": {
+      "get": {
+        "operationId": "get_file_v1_library_file_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get File V1 Library File Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get File",
+        "tags": [
+          "library"
+        ]
+      },
+      "put": {
+        "description": "Write a note over the version it was based on (`version: null` creates it). When the\nnote changed meanwhile, nothing is written and the 409 carries it as it is now.",
+        "operationId": "put_file_v1_library_file_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryConflict"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Put File V1 Library File Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Put File",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/folders": {
+      "post": {
+        "operationId": "post_folder_v1_library_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Post Folder V1 Library Folders Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Folder",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/move": {
+      "post": {
+        "description": "Rename a note or a folder within its folder.",
+        "operationId": "post_move_v1_library_move_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Post Move V1 Library Move Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Move",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/search": {
+      "get": {
+        "operationId": "get_search_v1_library_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get Search V1 Library Search Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Search",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/tree": {
+      "get": {
+        "description": "Every folder and note, as a flat list.",
+        "operationId": "get_tree_v1_library_tree_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryTree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get Tree V1 Library Tree Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Tree",
+        "tags": [
+          "library"
         ]
       }
     },
@@ -2676,6 +3835,64 @@
           }
         },
         "summary": "Save Notebook",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/notebook/folders": {
+      "get": {
+        "description": "Folders on the machine that runs the api, for choosing the learning folder.",
+        "operationId": "list_folders_v1_notebook_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderListing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 List Folders V1 Notebook Folders Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "List Folders",
         "tags": [
           "notebook"
         ]
