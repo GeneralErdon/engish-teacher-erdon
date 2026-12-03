@@ -15,6 +15,7 @@ import {
   PROTECTED_REASON,
   READ_ONLY_MESSAGE,
   REJECTED_KEY,
+  SAME_FOLDER,
   fakeApi,
   savedSettings,
   unusableFolder,
@@ -587,6 +588,37 @@ describe('fakeApi: notebook routes', () => {
     expect(api.notebook.pending_requests).toBe(1)
   })
 
+  // `MaterialRequest.text`: `strip_whitespace`, then 1–500 characters as Python counts them.
+  it('counts a request after stripping its spaces, in characters, not UTF-16 units', async () => {
+    const api = fakeApi()
+    const request = (body: unknown) => call(api, 'POST', '/v1/notebook/requests', body)
+
+    expect((await request({ text: ` ${'a'.repeat(500)}\n` })).status).toBe(202)
+    expect((await request({ text: '🦙'.repeat(500) })).status).toBe(202)
+    expect(await request({ text: ' 　\t' })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          {
+            loc: ['body', 'text'],
+            msg: 'String should have at least 1 character',
+            type: 'string_too_short',
+          },
+        ],
+      },
+    })
+    expect(await request({ text: 42, more: true })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          { loc: ['body', 'text'], msg: 'Input should be a valid string', type: 'string_type' },
+          { loc: ['body', 'more'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
+        ],
+      },
+    })
+    expect(api.notebook.pending_requests).toBe(2)
+  })
+
   it('dismisses a failed request, and answers 404 for one it does not know', async () => {
     const api = fakeApi()
     const kept = { id: 'r2', text: 'A guide to phrasal verbs', error: 'Timed out.' }
@@ -811,5 +843,387 @@ describe('fakeApi: library routes', () => {
     })
     expect((await read(api, 'progress.md')).status).toBe(500)
     expect(api.calls('GET /v1/library/file')).toBe(1)
+  })
+})
+
+/**
+ * The library's writes keep to `vt_api.http.library` and `LibraryService`: `PUT /v1/library/file`
+ * only over the version read, folders, renames within a folder and the trash, with the api's
+ * status codes and messages, in the order the service checks them.
+ */
+describe('fakeApi: library writes', () => {
+  const WRITE = '/v1/library/file'
+  const tree = async (api: FakeApi) =>
+    ((await call(api, 'GET', '/v1/library/tree')).body as Schemas['LibraryTree']).entries
+  const listed = async (api: FakeApi) => (await tree(api)).map((entry) => entry.path)
+  const write = (api: FakeApi, path: string, text: string, version: string | null) =>
+    call(api, 'PUT', WRITE, { path, text, version })
+  const move = (api: FakeApi, source: string, target: string) =>
+    call(api, 'POST', '/v1/library/move', { source, target })
+  const trash = (api: FakeApi, path: string) =>
+    call(api, 'DELETE', `/v1/library/entries?path=${encodeURIComponent(path)}`)
+  const fileOf = (answer: { body: unknown }) => answer.body as Schemas['LibraryFile']
+  const conflictOf = (answer: { body: unknown }) => answer.body as Schemas['LibraryConflict']
+
+  it('creates a note with version null, then writes only over the version it was based on', async () => {
+    const api = fakeApi()
+
+    const created = await write(api, 'Travel/Hotel.md', '', null)
+    expect(created.status).toBe(200)
+    expect(created.body).toMatchObject({
+      path: 'Travel/Hotel.md',
+      text: '',
+      title: 'Hotel',
+      kind: 'note',
+      properties: null,
+      protection: { rename: null, delete: null },
+    })
+    expect(api.library.notes['Travel/Hotel.md']).toBe('')
+    expect(await listed(api)).toContain('Travel/Hotel.md')
+
+    // Created only if absent: a second create is a conflict carrying the note as it is.
+    const again = await write(api, 'Travel/Hotel.md', '# Mine\n', null)
+    expect(again.status).toBe(409)
+    expect(conflictOf(again).current).toMatchObject({ path: 'Travel/Hotel.md', text: '' })
+    expect(api.library.notes['Travel/Hotel.md']).toBe('')
+
+    const written = await write(api, 'Travel/Hotel.md', '# Hotel\n', fileOf(created).version)
+    expect(written.status).toBe(200)
+    expect(fileOf(written)).toMatchObject({ text: '# Hotel\n', title: 'Hotel' })
+    expect(fileOf(written).version).not.toBe(fileOf(created).version)
+
+    // The version written over is gone: nothing is written, and the 409 says what is there now.
+    const stale = await write(api, 'Travel/Hotel.md', '# Old\n', fileOf(created).version)
+    expect(stale.status).toBe(409)
+    expect(conflictOf(stale).current).toEqual(fileOf(written))
+    expect(api.library.notes['Travel/Hotel.md']).toBe('# Hotel\n')
+  })
+
+  it('sees any change made outside, even one of the same length', async () => {
+    const api = fakeApi()
+    const read = fileOf(
+      await call(api, 'GET', `${WRITE}?path=${encodeURIComponent('Weekly plan.md')}`),
+    )
+
+    // Obsidian (or the note-taker) changes one letter: same size, another version.
+    const outside = (api.library.notes['Weekly plan.md'] ?? '').replace('Monday', 'Mondey')
+    api.library.notes['Weekly plan.md'] = outside
+
+    const answer = await write(api, 'Weekly plan.md', '# Mine\n', read.version)
+    expect(answer.status).toBe(409)
+    expect(conflictOf(answer).current).toMatchObject({ text: outside })
+    expect(conflictOf(answer).current?.version).not.toBe(read.version)
+    expect(api.library.notes['Weekly plan.md']).toBe(outside)
+
+    // The note deleted meanwhile: `current` is null, and it is not written back.
+    delete api.library.notes['Weekly plan.md']
+    const gone = await write(api, 'Weekly plan.md', '# Mine\n', read.version)
+    expect(gone).toEqual({ status: 409, body: { current: null } })
+    expect(api.library.notes['Weekly plan.md']).toBeUndefined()
+  })
+
+  it('gives the same text the same version, and a version that cannot be read matches nothing', async () => {
+    const api = fakeApi()
+    const first = fileOf(await write(api, 'A.md', '# A\n', null))
+    const second = fileOf(await write(api, 'B.md', '# A\n', null))
+    expect(second.version).toBe(first.version)
+    expect(first.version).toMatch(/^\d+-4$/)
+
+    expect((await write(api, 'A.md', '# Mine\n', 'not-a-version')).status).toBe(409)
+  })
+
+  it('makes the folders a new note needs, as the disk does', async () => {
+    const api = fakeApi()
+
+    expect((await write(api, 'Spain/Madrid/Museums.md', '', null)).status).toBe(200)
+
+    const entries = await tree(api)
+    expect(entries.filter((entry) => entry.path.startsWith('Spain'))).toEqual([
+      expect.objectContaining({ path: 'Spain/Madrid/Museums.md', kind: 'file' }),
+      expect.objectContaining({ path: 'Spain', kind: 'folder' }),
+      expect.objectContaining({ path: 'Spain/Madrid', kind: 'folder' }),
+    ])
+  })
+
+  it('refuses paths, long new names and malformed bodies as the api does', async () => {
+    const api = fakeApi()
+    const before = structuredClone(api.library)
+
+    for (const [path, detail] of [
+      ['Travel/Hotel.txt', "'Travel/Hotel.txt' is not a Markdown note (.md)."],
+      [
+        '.trash/Weekly plan.md',
+        "'.trash/Weekly plan.md' names a hidden entry; names cannot start with a dot.",
+      ],
+      ['../Hotel.md', "'../Hotel.md' leads out of the learning folder."],
+      [`${'a'.repeat(118)}.md`, 'The name is longer than 120 characters.'],
+      ['Travel', "'Travel' is not a Markdown note (.md)."],
+    ] as const) {
+      expect(await write(api, path, '', null)).toEqual({ status: 422, body: { detail } })
+    }
+    expect(await write(api, 'Weekly plan.md/Hotel.md', '', null)).toEqual({
+      status: 422,
+      body: { detail: 'The learning folder could not be written: File exists.' },
+    })
+    expect(await call(api, 'PUT', WRITE, { path: '', text: 'x', version: null })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          {
+            loc: ['body', 'path'],
+            msg: 'String should have at least 1 character',
+            type: 'string_too_short',
+          },
+        ],
+      },
+    })
+    expect(await call(api, 'PUT', WRITE, { path: 'A.md', text: 'x', parents: true })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          { loc: ['body', 'version'], msg: 'Field required', type: 'missing' },
+          {
+            loc: ['body', 'parents'],
+            msg: 'Extra inputs are not permitted',
+            type: 'extra_forbidden',
+          },
+        ],
+      },
+    })
+    expect(await write(api, 'A.md', 'x'.repeat(1_000_001), null)).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          {
+            loc: ['body', 'text'],
+            msg: 'String should have at most 1000000 characters',
+            type: 'string_too_long',
+          },
+        ],
+      },
+    })
+    expect(api.library).toEqual(before)
+  })
+
+  it('writes over a note whose name is long already: the limit is for names given now', async () => {
+    const api = fakeApi()
+    const long = `${'a'.repeat(125)}.md`
+    api.library.notes[long] = '# Long\n'
+    const read = fileOf(await call(api, 'GET', `${WRITE}?path=${long}`))
+
+    expect((await write(api, long, '# Longer\n', read.version)).status).toBe(200)
+  })
+
+  it('makes a folder with 201 and no content, and refuses one that is there', async () => {
+    const api = fakeApi()
+    const folder = (path: unknown) => call(api, 'POST', '/v1/library/folders', { path })
+
+    expect(await folder('Travel/Peru')).toEqual({ status: 201, body: null })
+    expect(await tree(api)).toContainEqual(
+      expect.objectContaining({ path: 'Travel/Peru', kind: 'folder' }),
+    )
+    expect(await folder('A/B/C')).toEqual({ status: 201, body: null })
+    expect(api.library.folders).toEqual(expect.arrayContaining(['A', 'A/B', 'A/B/C']))
+
+    expect(await folder('Travel/Peru')).toEqual({
+      status: 409,
+      body: { detail: 'Travel/Peru already exists.' },
+    })
+    // A note there is something there too.
+    expect(await folder('Weekly plan.md')).toEqual({
+      status: 409,
+      body: { detail: 'Weekly plan.md already exists.' },
+    })
+    expect(await folder('.git')).toEqual({
+      status: 422,
+      body: { detail: "'.git' names a hidden entry; names cannot start with a dot." },
+    })
+    expect(await folder('a'.repeat(121))).toEqual({
+      status: 422,
+      body: { detail: 'The name is longer than 120 characters.' },
+    })
+    expect(await folder('Weekly plan.md/Inside')).toEqual({
+      status: 422,
+      body: { detail: 'The learning folder could not be written: Not a directory.' },
+    })
+    expect(await call(api, 'POST', '/v1/library/folders', { path: 'x', parents: true })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          {
+            loc: ['body', 'parents'],
+            msg: 'Extra inputs are not permitted',
+            type: 'extra_forbidden',
+          },
+        ],
+      },
+    })
+    expect(api.calls('POST /v1/library/folders')).toBe(8)
+  })
+
+  it('renames a note or a folder within its folder, taking along everything inside', async () => {
+    const api = fakeApi()
+    const plan = api.library.notes['Weekly plan.md']
+
+    expect(await move(api, 'Weekly plan.md', 'Monthly plan.md')).toEqual({
+      status: 200,
+      body: { path: 'Monthly plan.md' },
+    })
+    expect(api.library.notes['Monthly plan.md']).toBe(plan)
+    expect(api.library.notes['Weekly plan.md']).toBeUndefined()
+
+    expect(await move(api, 'Travel', 'Trips')).toEqual({ status: 200, body: { path: 'Trips' } })
+    const paths = await listed(api)
+    expect(paths).toEqual(expect.arrayContaining(['Trips', 'Trips/Airport phrases.md']))
+    expect(paths.filter((path) => path.startsWith('Travel'))).toEqual([])
+
+    // A guide's category folder, and a note named with spaces, an accent, #, % and ?.
+    expect((await move(api, 'guides/grammar', 'guides/Grammar notes')).status).toBe(200)
+    expect(api.library.notes['guides/Grammar notes/past-simple.md']).toBeDefined()
+    expect(await move(api, ODD_NOTE, 'guides/Guía #3 50%?.md')).toEqual({
+      status: 200,
+      body: { path: 'guides/Guía #3 50%?.md' },
+    })
+  })
+
+  it('refuses a rename as LibraryService does, in its order', async () => {
+    const api = fakeApi()
+    api.library.notes['Travel/ticket.pdf'] = '%PDF'
+    const before = structuredClone(api.library)
+    const refused = (status: number, detail: string) => ({ status, body: { detail } })
+
+    // Paths first, then the same folder, then the source, then the target's name.
+    expect(await move(api, '../Weekly plan.md', 'x.md')).toEqual(
+      refused(422, "'../Weekly plan.md' leads out of the learning folder."),
+    )
+    expect(await move(api, 'Weekly plan.md', 'Travel/Weekly plan.md')).toEqual(
+      refused(422, SAME_FOLDER),
+    )
+    expect(await move(api, 'Gone.md', 'Elsewhere.md')).toEqual(
+      refused(404, 'Gone.md does not exist.'),
+    )
+    // Only notes and folders are the library's: other files are not there for it.
+    expect(await move(api, 'Travel/ticket.pdf', 'Travel/ticket2.pdf')).toEqual(
+      refused(404, 'Travel/ticket.pdf does not exist.'),
+    )
+    expect(await move(api, 'Weekly plan.md', 'Weekly plan.txt')).toEqual(
+      refused(422, "'Weekly plan.txt' is not a Markdown note (.md)."),
+    )
+    expect(await move(api, 'Weekly plan.md', `${'a'.repeat(118)}.md`)).toEqual(
+      refused(422, 'The name is longer than 120 characters.'),
+    )
+
+    // The note-taker's places, then anything at the target (the entry itself included).
+    for (const [source, target] of [
+      ['sessions', 'Sessions'],
+      ['exercises', 'Exercises'],
+      ['guides', 'Guides'],
+      ['progress.md', 'Progress.md'],
+      ['exercises/past-simple-irregular.md', 'exercises/irregular.md'],
+    ] as const) {
+      expect(await move(api, source, target)).toEqual(refused(409, PROTECTED_REASON))
+    }
+    expect(await move(api, 'Weekly plan.md', 'progress.md')).toEqual(
+      refused(409, 'progress.md already exists.'),
+    )
+    expect(await move(api, 'Weekly plan.md', 'Weekly plan.md')).toEqual(
+      refused(409, 'Weekly plan.md already exists.'),
+    )
+    expect(await move(api, 'Travel', 'Weekly plan.md')).toEqual(
+      refused(409, 'Weekly plan.md already exists.'),
+    )
+
+    expect(await call(api, 'POST', '/v1/library/move', { from: 'a.md', to: 'b.md' })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          { loc: ['body', 'source'], msg: 'Field required', type: 'missing' },
+          { loc: ['body', 'target'], msg: 'Field required', type: 'missing' },
+          { loc: ['body', 'from'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
+          { loc: ['body', 'to'], msg: 'Extra inputs are not permitted', type: 'extra_forbidden' },
+        ],
+      },
+    })
+    expect(api.library).toEqual(before)
+  })
+
+  it('moves a deleted entry to .trash, out of every listing, numbering it when the place is taken', async () => {
+    const api = fakeApi()
+    const plan = api.library.notes['Weekly plan.md']
+
+    expect(await trash(api, 'Weekly plan.md')).toEqual({
+      status: 200,
+      body: { trashed_to: '.trash/Weekly plan.md' },
+    })
+    expect(api.library.notes['.trash/Weekly plan.md']).toBe(plan)
+    expect(await listed(api)).not.toContain('Weekly plan.md')
+    expect((await listed(api)).filter((path) => path.includes('trash'))).toEqual([])
+
+    // The same name deleted again: ` 2`, ` 3` before the extension.
+    await write(api, 'Weekly plan.md', '# Second\n', null)
+    expect((await trash(api, 'Weekly plan.md')).body).toEqual({
+      trashed_to: '.trash/Weekly plan 2.md',
+    })
+    await write(api, 'Weekly plan.md', '# Third\n', null)
+    expect((await trash(api, 'Weekly plan.md')).body).toEqual({
+      trashed_to: '.trash/Weekly plan 3.md',
+    })
+    expect(api.library.notes['.trash/Weekly plan 2.md']).toBe('# Second\n')
+
+    // A folder goes with everything inside; numbered at the end of its name.
+    expect((await trash(api, 'Travel')).body).toEqual({ trashed_to: '.trash/Travel' })
+    expect(api.library.notes['.trash/Travel/Airport phrases.md']).toBeDefined()
+    await call(api, 'POST', '/v1/library/folders', { path: 'Travel' })
+    expect((await trash(api, 'Travel')).body).toEqual({ trashed_to: '.trash/Travel 2' })
+
+    // A note in a folder keeps its folders inside the trash.
+    expect((await trash(api, ODD_NOTE)).body).toEqual({ trashed_to: `.trash/${ODD_NOTE}` })
+    // Exercise files can be deleted (the note-taker never makes them again).
+    expect((await trash(api, 'exercises/past-simple-irregular.md')).body).toEqual({
+      trashed_to: '.trash/exercises/past-simple-irregular.md',
+    })
+  })
+
+  it('refuses a delete as the api does', async () => {
+    const api = fakeApi()
+    api.library.notes['Travel/ticket.pdf'] = '%PDF'
+    const before = structuredClone(api.library)
+
+    for (const path of ['sessions', 'exercises', 'guides', 'progress.md']) {
+      expect(await trash(api, path)).toEqual({ status: 409, body: { detail: PROTECTED_REASON } })
+    }
+    expect(await trash(api, 'Gone.md')).toEqual({
+      status: 404,
+      body: { detail: 'Gone.md does not exist.' },
+    })
+    expect(await trash(api, 'Travel/ticket.pdf')).toEqual({
+      status: 404,
+      body: { detail: 'Travel/ticket.pdf does not exist.' },
+    })
+    expect(await trash(api, '.trash')).toEqual({
+      status: 422,
+      body: { detail: "'.trash' names a hidden entry; names cannot start with a dot." },
+    })
+    expect(await call(api, 'DELETE', '/v1/library/entries')).toEqual({
+      status: 422,
+      body: { detail: [{ loc: ['query', 'path'], msg: 'Field required', type: 'missing' }] },
+    })
+    expect(api.library).toEqual(before)
+  })
+
+  it('answers with an override instead, changing nothing', async () => {
+    const down = () => Response.json({ detail: unusableFolder() }, { status: 422 })
+    const api = fakeApi({ writeFile: down, newFolder: down, moveEntry: down, trashEntry: down })
+    const before = structuredClone(api.library)
+    const refused = { status: 422, body: { detail: unusableFolder() } }
+
+    expect(await write(api, 'Hotel.md', '', null)).toEqual(refused)
+    expect(await call(api, 'POST', '/v1/library/folders', { path: 'Peru' })).toEqual(refused)
+    expect(await move(api, 'Weekly plan.md', 'Monthly plan.md')).toEqual(refused)
+    expect(await trash(api, 'Weekly plan.md')).toEqual(refused)
+    expect(api.library).toEqual(before)
+    expect(api.sent.get('PUT /v1/library/file')).toEqual([
+      { path: 'Hotel.md', text: '', version: null },
+    ])
   })
 })

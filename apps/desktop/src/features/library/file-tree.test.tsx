@@ -7,9 +7,11 @@ import {
   clickEntry,
   expectShown,
   expectTabStop,
+  findNameField,
   findTree,
   focusEntry,
   openLibrary,
+  queryNameField,
   queryTreeItem,
   treeItem,
 } from '@/test/library'
@@ -594,5 +596,318 @@ describe('File tree: odd remembered folders and URLs', () => {
     expectShown(ROOT)
     expect(screen.queryAllByRole('treeitem', { selected: true })).toEqual([])
     expectTabStop('exercises')
+  })
+})
+
+describe("File tree: the keys of an entry's actions", () => {
+  const MOVE = 'POST /v1/library/move'
+  const TRASH = 'DELETE /v1/library/entries'
+
+  it('renames the focused entry with F2, its name selected, and comes back to it renamed', async () => {
+    const { user, api } = await openLibrary()
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{F2}')
+
+    const field = await findNameField()
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue('Weekly plan')
+    // Typing replaces the whole name.
+    expect((field as HTMLInputElement).selectionStart).toBe(0)
+    expect((field as HTMLInputElement).selectionEnd).toBe('Weekly plan'.length)
+    await user.keyboard('Monthly plan{Enter}')
+
+    await waitFor(() => {
+      expect(treeItem('Monthly plan')).toHaveFocus()
+    })
+    expect(api.sent.get(MOVE)).toEqual([{ source: 'Weekly plan.md', target: 'Monthly plan.md' }])
+    expectTabStop('Monthly plan')
+  })
+
+  it('goes back to the entry after Esc in its name field', async () => {
+    const { user, api } = await openLibrary()
+    focusEntry('Travel')
+
+    await user.keyboard('{F2}')
+    await findNameField()
+    await user.keyboard('Trips{Escape}')
+
+    expect(queryNameField()).not.toBeInTheDocument()
+    expect(treeItem('Travel')).toHaveFocus()
+    expect(api.calls(MOVE)).toBe(0)
+  })
+
+  it.each([
+    ['as it was', ''],
+    ['with spaces around it', '{Home}  {End}  '],
+  ])('sends nothing for the same name, %s, and goes back to the entry', async (_case, keys) => {
+    const { user, api } = await openLibrary()
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{F2}')
+    await findNameField()
+    await user.keyboard(`${keys}{Enter}`)
+
+    expect(queryNameField()).not.toBeInTheDocument()
+    expect(treeItem('Weekly plan')).toHaveFocus()
+    expect(api.calls(MOVE)).toBe(0)
+  })
+
+  it('adds no second .md to a new name typed with one', async () => {
+    const { user, api } = await openLibrary()
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{F2}')
+    await findNameField()
+    await user.keyboard('Monthly plan.md{Enter}')
+
+    await waitFor(() => {
+      expect(treeItem('Monthly plan')).toHaveFocus()
+    })
+    expect(api.sent.get(MOVE)).toEqual([{ source: 'Weekly plan.md', target: 'Monthly plan.md' }])
+  })
+
+  it.each([
+    ['sessions', null],
+    ['progress', null],
+    ['past-simple-irregular', 'exercises'],
+  ])('leaves %s as it is with F2: the note-taker keeps its name', async (name, folder) => {
+    const { user, api } = await openLibrary()
+    if (folder) await clickEntry(user, folder)
+    focusEntry(name)
+
+    await user.keyboard('{F2}')
+
+    expect(queryNameField()).not.toBeInTheDocument()
+    expect(treeItem(name)).toHaveFocus()
+    expect(api.calls(MOVE)).toBe(0)
+  })
+
+  it('asks before moving the focused entry to the trash with Delete; Cancel goes back to it', async () => {
+    const { user, api } = await openLibrary()
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{Delete}')
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Move «Weekly plan» to the trash?')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(treeItem('Weekly plan')).toHaveFocus()
+    })
+    expect(api.calls(TRASH)).toBe(0)
+  })
+
+  it('goes back to the entry when the confirmation is closed with Esc', async () => {
+    const { user, api } = await openLibrary()
+    focusEntry('Travel')
+
+    await user.keyboard('{Delete}')
+    await screen.findByRole('alertdialog')
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(treeItem('Travel')).toHaveFocus()
+    })
+    expect(api.calls(TRASH)).toBe(0)
+  })
+
+  it.each(['progress', 'sessions', 'guides', 'exercises'])(
+    'leaves %s where it is with Delete: the note-taker keeps it',
+    async (name) => {
+      const { user, api } = await openLibrary()
+      focusEntry(name)
+
+      await user.keyboard('{Delete}')
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(treeItem(name)).toHaveFocus()
+      expect(api.calls(TRASH)).toBe(0)
+    },
+  )
+
+  it('asks before trashing an exercise file with Delete: only its name is kept', async () => {
+    const { user } = await openLibrary()
+    await clickEntry(user, 'exercises')
+    focusEntry('past-simple-irregular')
+
+    await user.keyboard('{Delete}')
+
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Move «past-simple-irregular» to the trash?',
+    )
+  })
+
+  it('puts focus on the folder that held a trashed entry', async () => {
+    const { user, api } = await openLibrary()
+    await clickEntry(user, 'Travel')
+    focusEntry('Airport phrases')
+
+    await user.keyboard('{Delete}')
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
+
+    await waitFor(() => {
+      expect(queryTreeItem('Airport phrases')).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(treeItem('Travel')).toHaveFocus()
+    })
+    expect(api.library.notes['.trash/Travel/Airport phrases.md']).toBeDefined()
+  })
+
+  it('puts focus on the first entry once an entry at the top level is trashed', async () => {
+    const { user } = await openLibrary()
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{Delete}')
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
+
+    await waitFor(() => {
+      expect(treeItem('exercises')).toHaveFocus()
+    })
+    expect(queryTreeItem('Weekly plan')).not.toBeInTheDocument()
+  })
+
+  it('puts focus on the first entry shown, not one inside it, when the first folder is open', async () => {
+    const { user } = await openLibrary()
+    await clickEntry(user, 'exercises')
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{Delete}')
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Move to trash' }))
+
+    await waitFor(() => {
+      expect(queryTreeItem('Weekly plan')).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(treeItem('exercises')).toHaveFocus()
+    })
+  })
+
+  it.each([
+    ['Shift+F10', '{Shift>}{F10}{/Shift}'],
+    ['the menu key', '{ContextMenu}'],
+  ])(
+    "opens the focused entry's menu with %s; Esc closes it and goes back to the entry",
+    async (_case, keys) => {
+      const { user, router } = await openLibrary()
+      focusEntry('Weekly plan')
+
+      await user.keyboard(keys)
+
+      const menu = await screen.findByRole('menu', { name: 'Actions for Weekly plan' })
+      expect(within(menu).getByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      await waitFor(() => {
+        expect(treeItem('Weekly plan')).toHaveFocus()
+      })
+      expect(router.history.location.pathname).toBe('/library')
+    },
+  )
+
+  it('renames from the menu opened by the keyboard, and Enter there does not open the note', async () => {
+    const { user, api, router } = await openLibrary()
+    focusEntry('Weekly plan')
+
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = await screen.findByRole('menu', { name: 'Actions for Weekly plan' })
+    await waitFor(() => {
+      expect(within(menu).getByRole('menuitem', { name: 'Rename' })).toHaveFocus()
+    })
+    await user.keyboard('{Enter}')
+
+    const field = await findNameField()
+    await waitFor(() => {
+      expect(field).toHaveFocus()
+    })
+    expect(router.history.location.pathname).toBe('/library')
+    await user.keyboard('Monthly plan{Enter}')
+
+    await waitFor(() => {
+      expect(treeItem('Monthly plan')).toHaveFocus()
+    })
+    expect(api.sent.get(MOVE)).toEqual([{ source: 'Weekly plan.md', target: 'Monthly plan.md' }])
+    expect(router.history.location.pathname).toBe('/library')
+  })
+
+  it('leaves F10 alone to the browser', async () => {
+    await openLibrary()
+    focusEntry('Weekly plan')
+
+    expect(fireEvent.keyDown(treeItem('Weekly plan'), { key: 'F10' })).toBe(true)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Alt', { altKey: true }],
+    ['Ctrl', { ctrlKey: true }],
+    ['Meta', { metaKey: true }],
+  ])('leaves %s with an arrow, Home, End or Enter to the browser', async (_case, modifier) => {
+    const { router } = await openLibrary()
+    focusEntry('guides')
+
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End', 'Enter']) {
+      expect(fireEvent.keyDown(treeItem('guides'), { key, ...modifier })).toBe(true)
+      expect(treeItem('guides')).toHaveFocus()
+    }
+    expect(fireEvent.keyDown(treeItem('guides'), { key: 'F2', ...modifier })).toBe(true)
+    expect(fireEvent.keyDown(treeItem('guides'), { key: 'Delete', ...modifier })).toBe(true)
+
+    expect(expanded('guides')).toBe('false')
+    expectTabStop('guides')
+    expect(queryNameField()).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(urlOf(router)).toBe('/library')
+  })
+})
+
+describe('File tree: a failed listing, and long or odd names', () => {
+  it('lists the folder again with Try again', async () => {
+    let down = true
+    const { user } = renderApp(
+      '/library',
+      fakeApi({ libraryTree: () => (down ? unreachable() : undefined) }),
+    )
+    const nav = within(await screen.findByRole('navigation', { name: 'Files' }))
+    const alert = await nav.findByRole('alert')
+
+    down = false
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+
+    await findTree(nav)
+    expectShown(ROOT)
+  })
+
+  it('shows a long name whole on hover, where the column cuts it short', async () => {
+    const name = `A very long note name ${'about the past simple '.repeat(4).trim()}`
+    const api = fakeApi()
+    api.library.notes[`${name}.md`] = '# Long\n'
+
+    await openLibrary('/library', api)
+
+    expect(within(treeItem(name)).getByTitle(name)).toHaveTextContent(name)
+  })
+
+  it('renames a note whose name ends in .md twice only when the name is changed', async () => {
+    const api = fakeApi()
+    api.library.notes['Draft.md.md'] = '# Draft\n'
+    const { user } = await openLibrary('/library', api)
+    focusEntry('Draft.md')
+
+    await user.keyboard('{F2}')
+    expect(await findNameField()).toHaveValue('Draft.md')
+    await user.keyboard('{Enter}')
+
+    expect(queryNameField()).not.toBeInTheDocument()
+    expect(api.calls('POST /v1/library/move')).toBe(0)
+    expect(api.library.notes['Draft.md.md']).toBe('# Draft\n')
   })
 })

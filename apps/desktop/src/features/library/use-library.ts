@@ -1,4 +1,9 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+
 import { api } from '@/lib/api/client'
+import { useDebouncedValue } from '@/lib/use-debounced-value'
+
+import { foldedLength } from './search-text'
 
 /** How often the tree is read again while the library is open: the note-taker adds notes. */
 export const LIBRARY_TREE_POLL_MS = 10_000
@@ -34,6 +39,26 @@ export const dashboardQuery = {
 /** Notes whose name or text holds `q` (`GET /v1/library/search`). */
 export function searchQuery(q: string) {
   return api.queryOptions('get', '/v1/library/search', { params: { query: { q } } })
+}
+
+/** The pause after the last keystroke before the library is searched. */
+export const SEARCH_DEBOUNCE_MS = 250
+/** The fewest characters searched for, accents and case aside (as the api counts them). */
+export const SEARCH_MIN = 2
+
+/**
+ * The search for what the learner typed: asked once they pause, and only from `SEARCH_MIN`
+ * characters. `settled` is the text the results are for; while new ones load, the last stay.
+ */
+export function useLibrarySearch(typed: string) {
+  const wanted = typed.trim()
+  const settled = useDebouncedValue(wanted, SEARCH_DEBOUNCE_MS)
+  const results = useQuery({
+    ...searchQuery(settled),
+    enabled: foldedLength(settled) >= SEARCH_MIN,
+    placeholderData: keepPreviousData,
+  })
+  return { wanted, settled, enough: foldedLength(wanted) >= SEARCH_MIN, results }
 }
 
 /**

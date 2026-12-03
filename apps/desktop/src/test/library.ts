@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { expect } from 'vitest'
 
@@ -7,6 +7,9 @@ import { renderApp } from './render-app'
 
 /** Where queries look: the whole page, or `within(dialog)` for the phone's drawer. */
 export type Scope = Pick<typeof screen, 'getByRole' | 'queryByRole' | 'getAllByRole' | 'findByRole'>
+
+/** The app's router, as `renderApp` hands it to a test. */
+export type Router = ReturnType<typeof renderApp>['router']
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -70,6 +73,77 @@ export function expectTabStop(name: string, scope: Scope = screen) {
     expect(item).toHaveAttribute('tabindex', item === stop ? '0' : '-1')
   }
 }
+
+/** The Files column (from `md` up): the search field, "New note", "New folder" and the tree. */
+export const filesColumn = () => within(screen.getByRole('navigation', { name: 'Files' }))
+
+/** The URL's path is `url` (`#/library/<path>`, each segment encoded), once it is. */
+export async function expectUrl(router: Router, url: string) {
+  await waitFor(() => {
+    expect(router.history.location.pathname).toBe(url)
+  })
+}
+
+/** `a` comes before `b` in the page. */
+export function expectBefore(a: Element, b: Element) {
+  expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+}
+
+/**
+ * The field a name is typed in, in place (a new note or folder, a rename): a textbox whose name
+ * says what it names ("Name of the new note", "New name for Weekly plan"…).
+ */
+export const nameField = () => screen.getByRole('textbox', { name: /name/i })
+export const queryNameField = () => screen.queryByRole('textbox', { name: /name/i })
+export const findNameField = () => screen.findByRole('textbox', { name: /name/i })
+
+/** The field refuses what it holds, saying why under it: `aria-invalid` and its description. */
+export function expectRefused(field: HTMLElement, why: string | RegExp) {
+  expect(field).toHaveAttribute('aria-invalid', 'true')
+  expect(field).toHaveAccessibleDescription(
+    typeof why === 'string' ? expect.stringContaining(why) : expect.stringMatching(why),
+  )
+}
+
+/** An entry's "⋯" button, "Actions for <name>" (a note's `.md` shown or not). */
+export const actionsButton = (name: string, scope: Scope = screen) =>
+  scope.getByRole('button', { name: new RegExp(`^Actions for ${escapeRegExp(name)}(\\.md)?$`) })
+
+/** An entry's menu, from its "⋯" button (shown on hover or focus, so hovered first). */
+export async function openEntryMenu(user: UserEvent, name: string) {
+  await user.hover(treeItem(name))
+  await user.click(actionsButton(name))
+  return within(await screen.findByRole('menu'))
+}
+
+/** An entry's menu, from a right click on its name: the context menu. */
+export async function openContextMenu(user: UserEvent, name: string) {
+  const item = treeItem(name)
+  const label = within(item).queryAllByText(entryName(name))[0] ?? item
+  await user.pointer({ keys: '[MouseRight]', target: label })
+  return within(await screen.findByRole('menu'))
+}
+
+/** Choose `action` ("Rename", "Delete") in the menu of the entry called `name`. */
+export async function chooseAction(user: UserEvent, name: string, action: 'Rename' | 'Delete') {
+  const menu = await openEntryMenu(user, name)
+  await user.click(menu.getByRole('menuitem', { name: action }))
+}
+
+/** A menu item the learner cannot choose: Radix marks it `aria-disabled`, a button `disabled`. */
+export function expectUnavailable(item: HTMLElement) {
+  expect(item.getAttribute('aria-disabled') === 'true' || item.hasAttribute('disabled')).toBe(true)
+}
+
+/** A menu item the learner can choose. */
+export function expectAvailable(item: HTMLElement) {
+  expect(item).not.toHaveAttribute('aria-disabled', 'true')
+  expect(item).not.toHaveAttribute('disabled')
+}
+
+/** The search field above the tree. */
+export const searchBox = (scope: Scope = screen) =>
+  scope.getByRole('searchbox', { name: /search/i })
 
 /** The root of `LIBRARY`, every folder closed: folders first, then notes, A→Z ignoring case. */
 export const ROOT = [

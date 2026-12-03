@@ -337,11 +337,21 @@ export const unusableFolder = (reason = 'Permission denied') =>
 
 /** Why the note-taker's fixed places cannot be renamed or deleted (`domain.library.paths`). */
 export const PROTECTED_REASON = 'The note-taker keeps this here.'
+/** The api's 422 for a rename that would move an entry to another folder (`services.library`). */
+export const SAME_FOLDER = 'Rename keeps an entry in its folder.'
+/** Characters a name given now may have: new notes and folders, renames (`NAME_MAX`). */
+export const NAME_MAX = 120
+/** The folder deleted entries go to, inside the learning folder (`TRASH_DIR`). */
+export const TRASH = '.trash'
+
+const LIBRARY_PATH_MAX = 1024
+/** Characters a note written through the library may hold (`FILE_TEXT_MAX`). */
+const FILE_TEXT_MAX = 1_000_000
 
 /** When every note and folder of the fake's learning folder last changed, as the api sends it. */
 export const LIBRARY_MODIFIED = '2026-12-02T15:32:00Z'
-/** The same instant in nanoseconds: the first half of every note's version. */
-const LIBRARY_MTIME_NS = '1764689520000000000'
+/** The same instant in nanoseconds: where every note's version starts from. */
+const LIBRARY_MTIME_NS = 1764689520000000000n
 
 /**
  * A learning folder as the `/v1/library` routes read it: its folders, and its notes' text by
@@ -528,6 +538,14 @@ interface Overrides {
   dashboard?: Reply
   /** `GET /v1/library/search` */
   search?: Reply
+  /** `PUT /v1/library/file` */
+  writeFile?: Reply
+  /** `POST /v1/library/folders` */
+  newFolder?: Reply
+  /** `POST /v1/library/move` */
+  moveEntry?: Reply
+  /** `DELETE /v1/library/entries` */
+  trashEntry?: Reply
 }
 
 export interface FakeApi {
@@ -849,6 +867,28 @@ class Contract {
     if (value === undefined) return undefined
     return this.constrained('text', value.replace(STRIP_NAME, ''), { min: 1, max: 500 })
   }
+
+  /**
+   * `_LibraryPath`: 1–1024 characters, kept as sent. The path's own rules (`library_path`) come
+   * after the contract, as a `ProblemDetail`.
+   */
+  libraryPath(field: string): string | undefined {
+    const value = this.string(field)
+    if (value === undefined) return undefined
+    return this.constrained(field, value, { min: 1, max: LIBRARY_PATH_MAX })
+  }
+
+  /** `FileWrite.text`: at most 1,000,000 characters, kept as sent (empty is a note too). */
+  noteText(): string | undefined {
+    const value = this.string('text')
+    if (value === undefined) return undefined
+    return this.constrained('text', value, { min: 0, max: FILE_TEXT_MAX })
+  }
+
+  /** `FileWrite.version`: required, but `null` (create, only if absent) is a value. */
+  version(): string | null | undefined {
+    return this.body['version'] === null ? null : this.string('version')
+  }
 }
 
 function parseProviderCreate(raw: unknown) {
@@ -938,6 +978,32 @@ function parseMaterialRequest(raw: unknown) {
   return { text }
 }
 
+function parseFileWrite(raw: unknown) {
+  const body = new Contract(raw, ['path', 'text', 'version'])
+  const path = body.libraryPath('path')
+  const text = body.noteText()
+  const version = body.version()
+  if (path === undefined || text === undefined || version === undefined || body.failed) {
+    return body.refusal()
+  }
+  return { path, text, version }
+}
+
+function parseNewFolder(raw: unknown) {
+  const body = new Contract(raw, ['path'])
+  const path = body.libraryPath('path')
+  if (path === undefined || body.failed) return body.refusal()
+  return { path }
+}
+
+function parseMoveRequest(raw: unknown) {
+  const body = new Contract(raw, ['source', 'target'])
+  const source = body.libraryPath('source')
+  const target = body.libraryPath('target')
+  if (source === undefined || target === undefined || body.failed) return body.refusal()
+  return { source, target }
+}
+
 /**
  * A saved folder as the api resolves it (`_absolute_folder`, `Path(folder).expanduser()`): `~` is
  * the api user's home, repeated `/`, `.` parts and a trailing `/` go, and anything still relative
@@ -975,7 +1041,6 @@ function pythonRepr(text: string): string {
   return `${quote}${body.join('')}${quote}`
 }
 
-const LIBRARY_PATH_MAX = 1024
 /** A C0 control character or DEL, which `_has_control` refuses in a path. */
 const hasControl = (text: string) =>
   Array.from(text).some((char) => {
@@ -1010,6 +1075,57 @@ function libraryPath(raw: string, { note }: { note: boolean }): string | Respons
 
 /** Listed by the api: no segment starting with a dot (`.tutor/`, `.trash/`, `.obsidian/`). */
 const visibleInLibrary = (path: string) => !path.split('/').some((part) => part.startsWith('.'))
+
+/** The folder that holds `path` (`''`: the learning folder itself). */
+const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+/** The last segment of `path`. */
+const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+/** The folders that hold `path`, outermost first. */
+function foldersHolding(path: string): string[] {
+  const parts = path.split('/').slice(0, -1)
+  return parts.map((_, index) => parts.slice(0, index + 1).join('/'))
+}
+
+/** `_check_new_name`: a name given now (a new note or folder, a rename) has at most 120 characters. */
+const longName = (path: string) =>
+  codePoints(nameOf(path)) > NAME_MAX
+    ? problem(422, `The name is longer than ${String(NAME_MAX)} characters.`)
+    : undefined
+
+/** `PurePosixPath.stem` and `.suffix` on Python 3.14: `a.tar.gz` is `a.tar` and `.gz`. */
+function splitSuffix(name: string): [stem: string, suffix: string] {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+}
+
+/**
+ * `domain.library.paths.trash_target`: `.trash/<path>`, numbered ` 2`, ` 3`… before a note's
+ * extension (at the end of a folder's name) while that place is `taken`.
+ */
+function trashTarget(path: string, kind: EntryKind, taken: ReadonlySet<string>): string {
+  const target = `${TRASH}/${path}`
+  if (!taken.has(target)) return target
+  const [stem, suffix] = kind === 'file' ? splitSuffix(nameOf(target)) : [nameOf(target), '']
+  for (let number = 2; ; number += 1) {
+    const candidate = `${parentOf(target)}/${stem} ${String(number)}${suffix}`
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
+/**
+ * What a note's version is built from on disk (`mtime_ns`, `size`): any change to the text gives
+ * another version, as a write gives the file a new mtime. The fake's "mtime" is the folder's
+ * instant plus a hash of the text (FNV-1a), so the same text always has the same version.
+ */
+function versionOf(text: string): string {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0
+  }
+  const size = new TextEncoder().encode(text).length
+  return `${String(LIBRARY_MTIME_NS + BigInt(hash))}-${String(size)}`
+}
 
 /** A YAML scalar as the fake reads front matter: enough for `key: value` lines. */
 function scalar(value: string): Schemas['JsonValue'] {
@@ -1066,7 +1182,7 @@ function libraryFile(path: string, text: string): LibraryFile {
   return {
     path,
     text,
-    version: `${LIBRARY_MTIME_NS}-${String(new TextEncoder().encode(text).length)}`,
+    version: versionOf(text),
     title: noteTitle(path, text),
     kind,
     properties,
@@ -1436,6 +1552,143 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     } satisfies Schemas['SearchResults'])
   }
 
+  /** Every path on the fake's disk: files of any kind, folders, and the folders holding them. */
+  const onDisk = () => {
+    const paths = new Set(api.library.folders)
+    for (const path of Object.keys(api.library.notes)) {
+      paths.add(path)
+      for (const folder of foldersHolding(path)) paths.add(folder)
+    }
+    return paths
+  }
+
+  /** What the api's scan finds at `path`: a folder, a note (`.md` only), or nothing. */
+  const kindAt = (path: string): EntryKind | undefined => {
+    const paths = onDisk()
+    if (!paths.has(path)) return undefined
+    if (api.library.notes[path] === undefined) return 'folder'
+    return path.endsWith('.md') ? 'file' : undefined
+  }
+
+  /** `path` and the folders holding it exist afterwards, as `mkdir(parents=True)` leaves them. */
+  const makeFolders = (path: string) => {
+    for (const folder of [...foldersHolding(path), path]) {
+      if (folder && !api.library.folders.includes(folder)) api.library.folders.push(folder)
+    }
+  }
+
+  /** A file (not a folder) on the way to `path`: the disk cannot make folders through it. */
+  const fileOnTheWay = (path: string) =>
+    foldersHolding(path).some((folder) => api.library.notes[folder] !== undefined)
+
+  /** `os.rename`: `source` and everything inside it go to `target`. */
+  const relocate = (source: string, target: string) => {
+    const moved = (path: string) =>
+      path === source
+        ? target
+        : path.startsWith(`${source}/`)
+          ? target + path.slice(source.length)
+          : path
+    makeFolders(parentOf(target))
+    api.library.notes = Object.fromEntries(
+      Object.entries(api.library.notes).map(([path, text]) => [moved(path), text]),
+    )
+    api.library.folders = api.library.folders.map(moved)
+  }
+
+  /**
+   * `PUT /v1/library/file`: written only over the version it was based on; `version: null`
+   * creates the note, only if nothing is there. Otherwise 409 `LibraryConflict` with the note as
+   * it is now (`null`: gone), and nothing is written.
+   */
+  const writeNote = (raw: unknown) => {
+    const write = parseFileWrite(raw)
+    if (write instanceof Response) return write
+    const path = libraryPath(write.path, { note: true })
+    if (path instanceof Response) return path
+    if (write.version === null) {
+      const refused = longName(path)
+      if (refused) return refused
+    }
+    const text = api.library.notes[path]
+    if (text === undefined && kindAt(path) === 'folder') {
+      return problem(422, 'The learning folder could not be read: Is a directory.')
+    }
+    const current = text === undefined ? null : libraryFile(path, text)
+    if ((current?.version ?? null) !== write.version) {
+      return json({ current } satisfies Schemas['LibraryConflict'], 409)
+    }
+    if (fileOnTheWay(path)) {
+      return problem(422, 'The learning folder could not be written: File exists.')
+    }
+    makeFolders(parentOf(path))
+    api.library.notes[path] = write.text
+    return json(libraryFile(path, write.text))
+  }
+
+  /** `POST /v1/library/folders`: 201 with no content, 409 when anything is there already. */
+  const makeFolder = (raw: unknown) => {
+    const folder = parseNewFolder(raw)
+    if (folder instanceof Response) return folder
+    const path = libraryPath(folder.path, { note: false })
+    if (path instanceof Response) return path
+    const refused = longName(path)
+    if (refused) return refused
+    if (onDisk().has(path)) return problem(409, `${path} already exists.`)
+    if (fileOnTheWay(path)) {
+      return problem(422, 'The learning folder could not be written: Not a directory.')
+    }
+    makeFolders(path)
+    return json(null, 201)
+  }
+
+  /**
+   * `POST /v1/library/move`: a rename within the entry's folder, refused in `LibraryService.move`'s
+   * order: the paths, the same folder, the source there, a note stays a note, the new name's
+   * length, the note-taker's places, then nothing at the target.
+   */
+  const moveEntry = (raw: unknown) => {
+    const move = parseMoveRequest(raw)
+    if (move instanceof Response) return move
+    const source = libraryPath(move.source, { note: false })
+    if (source instanceof Response) return source
+    const target = libraryPath(move.target, { note: false })
+    if (target instanceof Response) return target
+    if (parentOf(source) !== parentOf(target)) return problem(422, SAME_FOLDER)
+    const kind = kindAt(source)
+    if (kind === undefined) return problem(404, `${source} does not exist.`)
+    if (kind === 'file') {
+      const note = libraryPath(target, { note: true })
+      if (note instanceof Response) return note
+    }
+    const tooLong = longName(target)
+    if (tooLong) return tooLong
+    const kept = protectionOf(source, kind).rename
+    if (kept) return problem(409, kept)
+    if (onDisk().has(target)) return problem(409, `${target} already exists.`)
+    relocate(source, target)
+    return json({ path: target } satisfies Schemas['MoveResult'])
+  }
+
+  /**
+   * `DELETE /v1/library/entries?path=`: the entry moves to `.trash/<its path>`, numbered when
+   * that place is taken. Nothing is erased; the trash is hidden from every listing.
+   */
+  const trashEntry = (raw: string | null) => {
+    if (raw === null) return malformed([issue(['query', 'path'], 'Field required', 'missing')])
+    const path = libraryPath(raw, { note: false })
+    if (path instanceof Response) return path
+    const kind = kindAt(path)
+    if (kind === undefined) return problem(404, `${path} does not exist.`)
+    const kept = protectionOf(path, kind).delete
+    if (kept) return problem(409, kept)
+    const place = parentOf(`${TRASH}/${path}`)
+    const taken = new Set([...onDisk()].filter((entry) => parentOf(entry) === place))
+    const destination = trashTarget(path, kind, taken)
+    relocate(path, destination)
+    return json({ trashed_to: destination } satisfies Schemas['TrashResult'])
+  }
+
   // ------------------------------------------------------------ speech
 
   const setModel = (key: string, change: Partial<Schemas['SpeechModel']>) => {
@@ -1562,6 +1815,16 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
         return reply(request, body, overrides.dashboard, () => json(api.dashboard))
       case 'GET /v1/library/search':
         return reply(request, body, overrides.search, () => searchNotes(searchParams.get('q')))
+      case 'PUT /v1/library/file':
+        return reply(request, body, overrides.writeFile, () => writeNote(body))
+      case 'POST /v1/library/folders':
+        return reply(request, body, overrides.newFolder, () => makeFolder(body))
+      case 'POST /v1/library/move':
+        return reply(request, body, overrides.moveEntry, () => moveEntry(body))
+      case 'DELETE /v1/library/entries':
+        return reply(request, body, overrides.trashEntry, () =>
+          trashEntry(searchParams.get('path')),
+        )
       default: {
         const failedRequest = /^\/v1\/notebook\/requests\/([^/]+)$/.exec(pathname)
         if (failedRequest && request.method === 'DELETE') {

@@ -26,7 +26,17 @@ function sortNodes(nodes: TreeNode[], parent: string): TreeNode[] {
   return [...folders, ...files]
 }
 
-const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+/** The folder holding `path` (`''`: the root). */
+export const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+
+/** `path` is `entry` or inside it. */
+export const isWithin = (path: string, entry: string) =>
+  path === entry || path.startsWith(`${entry}/`)
+
+/** Where `path` is once `source` became `target`; null when the move did not touch it. */
+export function movedPath(path: string, source: string, target: string): string | null {
+  return isWithin(path, source) ? target + path.slice(source.length) : null
+}
 
 /**
  * The flat list the api gives, as a tree: folders first, then notes, A→Z ignoring case; the
