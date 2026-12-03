@@ -253,12 +253,50 @@ CATALOG: tuple[CatalogEntry, ...] = (
 )
 
 
+# ---------------------------------------------------------------- local mode (all-in-one app)
+
+KOKORO_MODEL_FILE = "Kokoro-82M-F32.gguf"
+KOKORO_MMPROJ_FILE = "mmproj-Kokoro-82M-F16.gguf"
+KOKORO_ALIAS = "kokoro"
+"""Kokoro's name in requests to the local router (`"model": "kokoro"`)."""
+
+LOCAL_VOICE = CatalogEntry(
+    "kokoro",
+    "voice",
+    "ggml-org/Kokoro-82M-GGUF",
+    "Kokoro",
+    "The tutor's voice, on this computer",
+    258,
+    True,
+)
+"""Kokoro on llama.cpp: one entry of two files, the model and its `mmproj`."""
+
+LOCAL_BASE_Q8 = _ggml(
+    "whispercpp-base-en-q8",
+    "ggml-base.en-q8_0.bin",
+    "Whisper base (English, q8)",
+    "Lightest, for slow computers",
+    78,
+)
+"""Offered only in local mode: Docker's list stays as it is."""
+
+_LOCAL_ONLY: tuple[CatalogEntry, ...] = (LOCAL_BASE_Q8, LOCAL_VOICE)
+
+
 def catalog(
-    kind: SpeechKind, default_model_id: str, engine: SttEngine = "openai"
+    kind: SpeechKind, default_model_id: str, engine: SttEngine = "openai", *, local: bool = False
 ) -> list[CatalogEntry]:
     """The curated models of one kind on one engine, plus the configured default when it is
-    not among them."""
-    entries = [e for e in CATALOG if e.kind == kind and e.engine == engine]
+    not among them. Local mode: whisper.cpp's entries plus base.en q8 for recognition, and
+    Kokoro on llama.cpp for the voice."""
+    if local and kind == "voice":
+        entries = [LOCAL_VOICE]
+    elif local:
+        entries = [e for e in CATALOG if e.kind == kind and e.engine == "whispercpp"]
+        entries.append(LOCAL_BASE_Q8)
+        engine = "whispercpp"
+    else:
+        entries = [e for e in CATALOG if e.kind == kind and e.engine == engine]
     if any(e.model_id == default_model_id for e in entries):
         return entries
     slug = default_model_id.rsplit("/", 1)[-1].lower().replace(".", "-").replace("_", "-")
@@ -289,7 +327,7 @@ def entry(key: str) -> CatalogEntry | None:
 
 
 def entry_for(model_id: str) -> CatalogEntry | None:
-    return next((e for e in CATALOG if e.model_id == model_id), None)
+    return next((e for e in (*CATALOG, *_LOCAL_ONLY) if e.model_id == model_id), None)
 
 
 def split_model_id(model_id: str) -> tuple[str, str | None]:

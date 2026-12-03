@@ -3,6 +3,12 @@ import pytest
 from vt_api.domain.speech import (
     CATALOG,
     DEFAULT_GPU_MODEL,
+    KOKORO_ALIAS,
+    KOKORO_MMPROJ_FILE,
+    KOKORO_MODEL_FILE,
+    LOCAL_BASE_Q8,
+    LOCAL_VOICE,
+    CatalogEntry,
     SpeechSettingsError,
     catalog,
     entry,
@@ -175,3 +181,86 @@ def test_split_model_id() -> None:
 def test_split_model_id_refuses_what_names_no_model(model_id: str) -> None:
     with pytest.raises(ValueError, match="Not a repo id"):
         split_model_id(model_id)
+
+
+GPU_KEYS = [
+    "whispercpp-base-en",
+    "whispercpp-small-en-q8",
+    "whispercpp-medium-en-q5",
+    "whispercpp-large-v3-turbo-q5",
+    "whispercpp-large-v3-turbo-q8",
+    "whispercpp-large-v3-turbo",
+]
+LOCAL_KOKORO = "ggml-org/Kokoro-82M-GGUF"
+
+
+def test_local_catalog() -> None:
+    # Local recognition: today's whisper.cpp files, plus base q8 for slow computers.
+    local = catalog("recognition", DEFAULT_GPU_MODEL, "whispercpp", local=True)
+
+    assert sorted(e.key for e in local) == sorted([*GPU_KEYS, "whispercpp-base-en-q8"])
+    assert len(local) == 7  # the default is listed, so no "configured-" entry
+    assert local.count(LOCAL_BASE_Q8) == 1
+    assert {(e.kind, e.engine) for e in local} == {("recognition", "whispercpp")}
+    default = next(e for e in local if e.model_id == DEFAULT_GPU_MODEL)
+    assert default.key == "whispercpp-small-en-q8"
+    assert DEFAULT_GPU_MODEL == "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin"
+
+    # Local voice: Kokoro on llama.cpp, one entry for its two files.
+    assert catalog("voice", LOCAL_KOKORO, local=True) == [LOCAL_VOICE]
+
+    # Docker: the lists of today, without the local entries.
+    docker_gpu = catalog("recognition", DEFAULT_GPU_MODEL, "whispercpp")
+    assert [e.key for e in docker_gpu] == GPU_KEYS
+    docker_voices = catalog("voice", "speaches-ai/Kokoro-82M-v1.0-ONNX")
+    assert LOCAL_KOKORO not in {e.model_id for e in docker_voices}
+
+
+def test_local_catalog_entries() -> None:
+    base_q8 = CatalogEntry(
+        "whispercpp-base-en-q8",
+        "recognition",
+        "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin",
+        "Whisper base (English, q8)",
+        "Lightest, for slow computers",
+        78,
+        True,
+        engine="whispercpp",
+    )
+    voice = CatalogEntry(
+        "kokoro", "voice", LOCAL_KOKORO, "Kokoro", "The tutor's voice, on this computer", 258, True
+    )
+
+    assert (base_q8, voice) == (LOCAL_BASE_Q8, LOCAL_VOICE)
+    # A whole repository, not one file: the voice is two files.
+    assert split_model_id(LOCAL_VOICE.model_id) == (LOCAL_KOKORO, None)
+    assert (KOKORO_MODEL_FILE, KOKORO_MMPROJ_FILE) == (
+        "Kokoro-82M-F32.gguf",
+        "mmproj-Kokoro-82M-F16.gguf",
+    )
+    assert KOKORO_ALIAS == "kokoro"
+
+
+def test_the_local_base_model_is_a_single_file_of_a_known_repository() -> None:
+    # HfModelFiles must download and remove it as one file, beside its siblings.
+    repo, file = split_model_id(LOCAL_BASE_Q8.model_id)
+
+    assert file == "ggml-base.en-q8_0.bin"
+    assert repo in single_file_repos(DEFAULT_GPU_MODEL)
+
+
+def test_local_entries_are_found_by_model_id_but_docker_keys_stay_docker_s() -> None:
+    assert entry_for(LOCAL_VOICE.model_id) is LOCAL_VOICE
+    assert entry_for(LOCAL_BASE_Q8.model_id) is LOCAL_BASE_Q8
+    # The key "kokoro" names both voices; looked up alone it is still Docker's (Speaches).
+    kokoro = entry("kokoro")
+    assert kokoro is not None
+    assert kokoro.model_id == "speaches-ai/Kokoro-82M-v1.0-ONNX"
+
+
+def test_an_unknown_local_default_is_added_for_whisper_cpp() -> None:
+    models = catalog("recognition", "acme/ggml/ggml-tiny.bin", local=True)
+
+    assert (models[-1].model_id, models[-1].engine) == ("acme/ggml/ggml-tiny.bin", "whispercpp")
+    assert len(models) == 8
+    assert {e.engine for e in models} == {"whispercpp"}
