@@ -1,0 +1,10 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You check an English learner" }]
+  },
+  "response": {
+    "status": 200,
+    "body": "{\"verdicts\": [{\"item\": \"phrasal-verbs/1/3\", \"correct\": maybe}]}"
+  }
+}
