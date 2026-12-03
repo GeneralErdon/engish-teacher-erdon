@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { LibraryHome } from '@/features/library/library-home'
+import { ProgressPanel } from '@/features/library/progress-panel'
 
 export const Route = createFileRoute('/library/')({
-  component: LibraryHome,
+  component: ProgressPanel,
 })
