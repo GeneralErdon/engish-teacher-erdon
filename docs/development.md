@@ -164,6 +164,8 @@ On installed builds, before merging. The maintainer runs it, like the manual tes
 - Linux `.rpm` and `.AppImage` on the maintainer's Fedora laptop (Intel Lunar Lake, integrated GPU). The measurements of goal 10 come from this machine; they go in the [roadmap's table](roadmap.md#measurements).
 - Windows `.exe` on the maintainer's Windows desktop, which has an AMD GPU, so the Vulkan path is tried on real hardware.
 
+Use the installers CI builds (`apps.yml`'s artifacts), not a local `just bundle-local`: only CI builds whisper.cpp with Vulkan, so a local bundle transcribes on the CPU and its latency is not the app's.
+
 The checklist:
 - first run, local and API;
 - a voice conversation;
@@ -174,9 +176,12 @@ The checklist:
 - uninstall;
 - listen to `voice_check.py`'s page for the pinned build;
 - launch the app twice: the window comes to the front, one api runs;
-- relaunch within 15 s of closing: the old instance is still ending (up to 15 s), so the relaunch goes to it and seems not to open.
+- relaunch within 15 s of closing: the old instance is still ending (up to 15 s), so the relaunch goes to it and seems not to open;
+- each chat tier on this computer (small, medium, large, from Settings → Language model → Local models) gives a reply and a valid correction in a short real conversation: CI's tests use a tiny stand-in model, never the Gemma files;
+- on a clean Windows (a VM with no Visual C++ redistributable installed), the `.exe` installs, starts, and transcribes;
+- on GNOME (Wayland), a second launch may not raise the window (the desktop refuses focus requests): check that no second api runs.
 
-**The voice check.** `uv run --no-project scripts/voice_check.py --engines .engines --models <cache> --out <dir> [--reference <dir>]` starts the pinned `llama-server` with Kokoro, writes the eight sentences of the [design's listening test](superpowers/specs/2026-12-03-desktop-all-in-one-design.md#to-verify-first-the-plans-first-task) as WAV files at the app's default speed, and writes a `compare.html` that plays them, beside the reference WAVs of `--reference` when it is given.
+**The voice check.** `uv run scripts/voice_check.py --engines .engines --models <cache> --out <dir> [--reference <dir>]` starts the pinned `llama-server` with Kokoro, writes the eight sentences of the [design's listening test](superpowers/specs/2026-12-03-desktop-all-in-one-design.md#to-verify-first-the-plans-first-task) as WAV files at the app's default speed, and writes a `compare.html` that plays them, beside the reference WAVs of `--reference` when it is given.
 
 **Is anything left running?** On Linux, `pgrep -af 'vt_api|llama-server|whisper-server'` lists the api and the engines; on Windows, the Details tab of the Task Manager (`python.exe`, `llama-server.exe`, `whisper-server.exe`). The logs are in `logs/` in the app's data folder ([where](configuration.md#local-mode-the-all-in-one-app)).
 

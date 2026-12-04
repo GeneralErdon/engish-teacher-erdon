@@ -229,6 +229,7 @@ bundle:
 # (spec: "Build, CI and development"). Models are not inside: the app downloads them.
 [group('release')]
 bundle-local: engines
+    @echo "Note: just engines lays out whisper.cpp's CPU build; only CI builds it with Vulkan (apps.yml)."
     uv run --no-project scripts/bundle_backend.py --dest apps/desktop/src-tauri/backend
     uv run --no-project python -c "import pathlib, shutil; to = pathlib.Path('apps/desktop/src-tauri/engines'); shutil.rmtree(to, ignore_errors=True); [shutil.copytree(pathlib.Path('.engines') / e, to / e, symlinks=True) for e in ('llama', 'whisper')]"
     pnpm --filter {{ desktop }} tauri build --features local-backend --config src-tauri/tauri.local.conf.json
