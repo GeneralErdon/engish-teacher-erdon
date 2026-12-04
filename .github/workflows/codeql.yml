@@ -44,6 +44,10 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
+          # Vendored third-party agent skills (not ours, never shipped).
+          config: |
+            paths-ignore:
+              - .github/skills
       - uses: github/codeql-action/analyze@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
         with:
           category: /language:${{ matrix.language }}
