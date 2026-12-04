@@ -4,10 +4,12 @@ can use the local api"). The real entry point, uvicorn and lifeline run in a chi
 stand-in app (`local_api.py`); its stdin is a pipe, as the desktop app gives it."""
 
 import os
+import secrets
 import signal
 import socket
 import subprocess
 import sys
+import textwrap
 import time
 from collections.abc import Iterator
 from contextlib import suppress
@@ -16,8 +18,15 @@ from typing import IO
 
 import httpx2 as httpx
 import pytest
+from uvicorn.config import STARTUP_FAILURE
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
+
+from vt_api.adapters.secret_key import MasterKey, generate
+from vt_api.adapters.sql.database import open_database
+
+if sys.platform != "win32":
+    import resource
 
 RUNNER = Path(__file__).with_name("local_api.py")
 STARTUP_S = 30.0
@@ -251,3 +260,135 @@ def test_local_mode_refuses_other_hosts_over_the_network(tmp_path: Path) -> None
             if process.stdin is not None:
                 process.stdin.close()
             process.wait(timeout=EXIT_S)
+
+
+# ---------------------------------------------------------------- an exit with stdin still open
+
+OWN_STATUS = 5
+"""The status the child below exits with. Not 3: on Windows an abort exits with 3."""
+
+# The lifeline armed as the api arms it, over the stdin the test holds open. Once its watcher
+# waits in a call (its read: at the same instruction, sample after sample), the process exits by
+# itself, as the api does when its startup fails. It never asks its watcher to stop.
+WAITING = textwrap.dedent(
+    """\
+    import sys
+    import time
+
+    from vt_api.lifeline import watch_stdin
+
+    watcher = watch_stdin(lambda: print("ended", flush=True))
+    last, still, deadline = None, 0, time.monotonic() + 10
+    while still < 10:
+        if time.monotonic() > deadline:
+            sys.exit("the watcher never waited")
+        frame = sys._current_frames().get(watcher.ident)
+        now = None if frame is None else (frame.f_code, frame.f_lasti)
+        still = still + 1 if now is not None and now == last else 0
+        last = now
+        time.sleep(0.01)
+    print("waiting", flush=True)
+    sys.exit(int(sys.argv[1]))
+    """
+)
+
+
+@pytest.fixture
+def no_core_dumps() -> Iterator[None]:
+    """A child that aborts leaves no core dump behind (systemd-coredump keeps one per abort, and
+    the desktop may show a crash dialog): the abort is what these tests look for. The limit is
+    this process's, and its children inherit it."""
+    if sys.platform == "win32":  # no core files
+        yield
+        return
+    soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_CORE, (soft, hard))
+
+
+@pytest.mark.usefixtures("no_core_dumps")
+def test_exiting_while_the_lifeline_waits_is_a_clean_exit(tmp_path: Path) -> None:
+    """The maintainer's AppImage: the api exits for a reason of its own (here, any) while the app
+    still holds its stdin. Its watcher, waiting in its read, must not turn that exit into an abort:
+    reading through `sys.stdin.buffer` held the stream's lock, which the interpreter's exit could
+    not take to close stdin (`Fatal Python error: _enter_buffered_busy`, SIGABRT)."""
+    out, err = tmp_path / "stdout.txt", tmp_path / "stderr.txt"
+
+    with (
+        out.open("wb") as stdout,
+        err.open("wb") as stderr,
+        subprocess.Popen(  # noqa: S603 (our own interpreter and code)
+            [sys.executable, "-c", WAITING, str(OWN_STATUS)],
+            stdin=subprocess.PIPE,  # held open until the child is gone
+            stdout=stdout,
+            stderr=stderr,
+            cwd=tmp_path,
+        ) as process,
+    ):
+        try:
+            returncode = process.wait(timeout=EXIT_S)
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"the child still runs {EXIT_S} s on")
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    printed, errors = out.read_text(encoding="utf-8"), err.read_text(encoding="utf-8")
+    assert returncode == OWN_STATUS, errors  # its own status, never a signal (-6: SIGABRT)
+    assert "Fatal Python error" not in errors
+    assert printed.splitlines() == ["waiting"]  # it exited while the watcher waited, and an open
+    # stdin was never taken for its end
+
+
+@pytest.mark.usefixtures("no_core_dumps")
+def test_a_failed_startup_exits_by_itself_while_the_app_holds_stdin(tmp_path: Path) -> None:
+    """The real entry point, in local mode, as the maintainer's AppImage ran it: the settings
+    database was encrypted with another key (an older install's), so the startup fails. The app
+    still holds the api's stdin, waiting for it to answer. The api exits by itself, with a status
+    the app can read, and no abort: each one left a core dump and a desktop crash dialog."""
+    database_url = f"sqlite:///{tmp_path}/voice-tutor.db"
+    other_key = MasterKey(secrets.token_bytes(32), "environment", "VT_SECRET_KEY")
+    open_database(database_url, other_key).close()
+    engines = tmp_path / "engines"
+    engines.mkdir()
+    env = {
+        **os.environ,  # without VT_*: the autouse fixture removed them
+        "VT_HOST": "127.0.0.1",
+        "VT_PORT": str(_free_port()),
+        "VT_LOCAL_ENGINES_DIR": str(engines),
+        "VT_SPEECH_MODELS_DIR": str(tmp_path / "models"),
+        "VT_NOTES_DIR": str(tmp_path / "notes"),
+        "VT_DATABASE_URL": database_url,
+        "VT_SECRET_KEY": generate(),  # not the database's
+        "VT_KEYRING": "false",
+    }  # no VT_LOG_DIR: uvicorn logs to the console, as the app's console log has it
+    err = tmp_path / "stderr.txt"
+
+    with (
+        err.open("wb") as stderr,
+        subprocess.Popen(
+            [sys.executable, "-m", "vt_api"],
+            stdin=subprocess.PIPE,  # held open until the api is gone, as the app does
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+            cwd=tmp_path,  # no `.env` there
+            env=env,
+        ) as process,
+    ):
+        try:
+            returncode = process.wait(timeout=STARTUP_S)
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"the api still runs {STARTUP_S} s after it started")
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    errors = err.read_text(encoding="utf-8")
+    assert "Application startup failed" in errors  # the failure meant
+    # uvicorn's status for a failed startup (3), never a signal (-6: SIGABRT). On Windows an
+    # abort exits with 3 as well: its message tells them apart.
+    assert returncode == STARTUP_FAILURE, errors
+    assert "Fatal Python error" not in errors

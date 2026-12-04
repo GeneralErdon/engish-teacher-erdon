@@ -22,11 +22,17 @@ def watch_stdin(on_end: Callable[[], None], stream: BinaryIO | None = None) -> t
 
     def watch() -> None:
         try:
-            # No stdin at all (`sys.stdin` is None) means nobody holds the lifeline: stop now,
-            # loudly, rather than run on with no way to be stopped gracefully.
-            source = stream if stream is not None else sys.stdin.buffer
-            while source.read(_CHUNK):
-                pass
+            if stream is not None:
+                while stream.read(_CHUNK):
+                    pass
+            else:
+                # The descriptor, not `sys.stdin.buffer`: a read waiting on the buffer holds its
+                # lock, and an interpreter that exits meanwhile (a failed startup, a port taken)
+                # cannot close stdin and aborts. fd 0 itself is never closed here. No stdin at all
+                # (`sys.stdin` is None) means nobody holds the lifeline: stop now.
+                descriptor = sys.stdin.fileno()
+                while os.read(descriptor, _CHUNK):
+                    pass
         except OSError, ValueError, AttributeError:
             pass  # a broken, closed or missing pipe is an end too
         on_end()

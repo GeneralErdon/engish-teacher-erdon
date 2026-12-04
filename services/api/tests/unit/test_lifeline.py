@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Buffer, Iterator
+from pathlib import Path
 
 import pytest
 
@@ -152,6 +153,58 @@ def test_watch_stdin_calls_back_when_there_is_no_stdin(monkeypatch: pytest.Monke
     thread = watch_stdin(ends)
 
     _ended(thread, ends)
+
+
+def _process_stdin(fd: int) -> io.TextIOWrapper:
+    """`sys.stdin` as Python builds it on `fd`: text over a buffered reader, which never closes
+    the descriptor itself."""
+    return io.TextIOWrapper(open(fd, "rb", closefd=False))
+
+
+def test_the_process_stdin_closes_while_the_watcher_waits(
+    monkeypatch: pytest.MonkeyPatch, pipe: Pipe
+) -> None:
+    """The interpreter closes `sys.stdin` when the process exits, and the api exits for reasons
+    of its own (a failed startup, a port taken) while the app holds its stdin open. A watcher that
+    waits in `sys.stdin.buffer.read` holds the stream's lock meanwhile: closing it then waits for
+    the read, and at the exit the interpreter gives up after a second and aborts (`Fatal Python
+    error: _enter_buffered_busy`). The maintainer's AppImage dumped core on each failed start."""
+    stdin = _process_stdin(pipe.reader.fileno())
+    monkeypatch.setattr(sys, "stdin", stdin)
+    ends = Ends()
+    thread = watch_stdin(ends)
+    assert not ends.called.wait(0.2)  # waiting in its read
+
+    closing = threading.Thread(target=stdin.close, daemon=True)
+    closing.start()
+    closing.join(WITHIN_S)
+    closed_at_once = not closing.is_alive()
+    pipe.close_write()  # ends the watcher's read: a close still waiting on it goes on too
+
+    _ended(thread, ends)
+    closing.join(WITHIN_S)
+    assert not closing.is_alive()
+    assert closed_at_once, "closing sys.stdin waited for the watcher's read"
+
+
+@pytest.mark.parametrize("unusable", ["closed", "write-only"])
+def test_watch_stdin_calls_back_when_the_process_stdin_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unusable: str
+) -> None:
+    """The process's own stdin, closed or on a descriptor that cannot be read, can never deliver
+    the end-of-file, as for a stream passed in: stop now."""
+    stdin = (tmp_path / "stdin").open("w", encoding="utf-8")
+    if unusable == "closed":
+        stdin.close()
+    monkeypatch.setattr(sys, "stdin", stdin)
+    ends = Ends()
+
+    try:
+        thread = watch_stdin(ends)
+
+        _ended(thread, ends)
+    finally:
+        stdin.close()
 
 
 # ---------------------------------------------------------------- the forced exit
