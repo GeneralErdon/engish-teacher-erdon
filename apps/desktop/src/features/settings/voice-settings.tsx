@@ -54,9 +54,14 @@ export function VoiceSettings() {
   const { models, engines, last_error: lastError } = catalogue.data
   const local = catalogue.data.mode === 'local'
   const running = (engine: Engine) => engines.find((state) => state.engine === engine)?.running
-  // The saved engine, unless it is down: the api then transcribes with Speaches.
-  const engineInUse: Engine = running(view.stt_engine) ? view.stt_engine : 'openai'
-  const gpuDown = view.stt_engine === 'whispercpp' && engineInUse === 'openai'
+  // The saved engine, unless it is down: the api then transcribes with Speaches. In local mode
+  // whisper.cpp is the only engine: nothing stands in, and its row says why it is not running.
+  const engineInUse: Engine = local
+    ? 'whispercpp'
+    : running(view.stt_engine)
+      ? view.stt_engine
+      : 'openai'
+  const gpuDown = !local && view.stt_engine === 'whispercpp' && engineInUse === 'openai'
   /** The settings as cached when a change is sent, not as rendered: a save may have landed since. */
   const latest = (): Settings => {
     const cached = queryClient.getQueryData<View>(speechSettingsQuery.queryKey) ?? view

@@ -230,8 +230,12 @@ class SetupService:
         )
 
     async def _check_space(self, missing: list[_Item]) -> None:
-        needed = round(sum(item.approx_mb for item in missing) * _SPARE)
-        if not missing:
+        # A model with a kept partial (a disk that filled up, Try again) checks its own missing
+        # bytes when its download starts: asking here for its whole size would refuse a resume.
+        partial = await self._files.incomplete()
+        counted = [item for item in missing if item.model_id not in partial]
+        needed = round(sum(item.approx_mb for item in counted) * _SPARE)
+        if not counted:
             return
         free = await asyncio.to_thread(self._system.disk_free_mb)
         if free < needed:

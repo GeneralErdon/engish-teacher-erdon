@@ -74,6 +74,7 @@ class SubprocessLauncher:
         cwd: Path | None = None,
     ) -> EngineProcess:
         log_file.parent.mkdir(parents=True, exist_ok=True)
+        _rotate(log_file)
         environment = self._environment(env)
         with log_file.open("ab") as log:
             if sys.platform == "win32":  # pragma: no cover (the Windows job runs it)
@@ -141,6 +142,16 @@ class HttpHealthProbe:
 # ---------------------------------------------------------------- Linux
 
 _PR_SET_PDEATHSIG = 1
+
+ENGINE_LOG_MAX_BYTES = 5 * 1024 * 1024
+"""An engine's log larger than this becomes `<name>.1` when the engine starts (as the app's
+api-console.log does): the logs of a learner's data folder never grow without bound."""
+
+
+def _rotate(log_file: Path) -> None:
+    with suppress(FileNotFoundError):
+        if log_file.stat().st_size > ENGINE_LOG_MAX_BYTES:
+            log_file.replace(log_file.with_name(log_file.name + ".1"))
 
 
 def _die_with_parent(parent: int) -> Any:

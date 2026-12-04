@@ -4,7 +4,7 @@ import uvicorn
 from uvicorn.config import LOGGING_CONFIG
 
 from vt_api.config import Settings
-from vt_api.lifeline import watch_stdin
+from vt_api.lifeline import FORCE_EXIT_AFTER_S, force_exit_after, watch_stdin
 from vt_api.logs import log_config
 
 # An open conversation's note is written on shutdown: longer than the session's 10 s close grace,
@@ -27,8 +27,13 @@ def main() -> None:
         )
     )
     if settings.local:
-        # The desktop app closes our stdin to stop us, and so does its crash.
-        watch_stdin(lambda: setattr(server, "should_exit", True))
+        # The desktop app closes our stdin to stop us, and so does its crash. A shutdown that
+        # hangs then is ended anyway: no api outlives the app (on Windows its job object ends it).
+        def on_end() -> None:
+            server.should_exit = True
+            force_exit_after(FORCE_EXIT_AFTER_S)
+
+        watch_stdin(on_end)
     server.run()
 
 

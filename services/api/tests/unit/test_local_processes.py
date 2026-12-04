@@ -23,6 +23,7 @@ from pathlib import Path
 import httpx2
 import pytest
 
+from vt_api.adapters import local_processes
 from vt_api.adapters.local_processes import HttpHealthProbe, SubprocessLauncher, free_port
 from vt_api.ports.engines import EngineProcess, HealthProbe, ProcessLauncher
 
@@ -204,6 +205,78 @@ async def test_start_appends_to_the_log_file(
     _, log = await _run(launcher, reaped, [PYTHON, "-c", "print('the next run')"], log_file)
 
     assert log.splitlines() == ["the run that crashed", "the next run"]
+
+
+LOG_LIMIT = 5 * 1024 * 1024
+"""`ENGINE_LOG_MAX_BYTES` (`test_engine_logs_rotate_past_five_megabytes` pins it)."""
+
+
+def _grown_log(log_file: Path, first_line: str, size: int) -> None:
+    """A log of `size` bytes that starts with `first_line` (the rest a hole: nothing to write)."""
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("wb") as log:
+        log.write(f"{first_line}\n".encode())
+        log.truncate(size)
+
+
+def _first_line(log_file: Path) -> bytes:
+    with log_file.open("rb") as log:
+        return log.readline()
+
+
+def _names(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.iterdir())
+
+
+def test_engine_logs_rotate_past_five_megabytes() -> None:
+    """Final review: router.log and recognition.log must not grow without bound."""
+    assert local_processes.ENGINE_LOG_MAX_BYTES == LOG_LIMIT
+
+
+async def test_start_rotates_a_log_larger_than_the_limit(
+    launcher: SubprocessLauncher, reaped: Reaper, logs: Path
+) -> None:
+    """At the engine's start, the log is renamed `<name>.1`, whole, and the new run writes a
+    fresh one."""
+    log_file = logs / "router.log"
+    _grown_log(log_file, "the runs before", LOG_LIMIT + 1)
+
+    _, log = await _run(launcher, reaped, [PYTHON, "-c", "print('the next run')"], log_file)
+
+    assert log.splitlines() == ["the next run"]
+    rotated = logs / "router.log.1"
+    assert rotated.stat().st_size == LOG_LIMIT + 1
+    assert _first_line(rotated) == b"the runs before\n"
+
+
+async def test_rotation_replaces_an_older_rotated_log(
+    launcher: SubprocessLauncher, reaped: Reaper, logs: Path
+) -> None:
+    """One old log is kept, no more: at most about twice the limit per engine."""
+    log_file = logs / "recognition.log"
+    _grown_log(log_file, "the runs before", LOG_LIMIT + 1)
+    (logs / "recognition.log.1").write_text("the runs long before\n", encoding="utf-8")
+
+    _, log = await _run(launcher, reaped, [PYTHON, "-c", "print('the next run')"], log_file)
+
+    assert log.splitlines() == ["the next run"]
+    assert _first_line(logs / "recognition.log.1") == b"the runs before\n"
+    assert _names(logs) == ["recognition.log", "recognition.log.1"]
+
+
+async def test_start_appends_to_a_log_of_the_limit(
+    launcher: SubprocessLauncher, reaped: Reaper, logs: Path
+) -> None:
+    """Only a log larger than the limit rotates."""
+    log_file = logs / "router.log"
+    _grown_log(log_file, "the runs before", LOG_LIMIT)
+
+    _, log = await _run(launcher, reaped, [PYTHON, "-c", "print('the next run')"], log_file)
+
+    assert _first_line(log_file) == b"the runs before\n"
+    assert log.rstrip().endswith("the next run")
+    assert log_file.stat().st_size > LOG_LIMIT
+    assert not (logs / "router.log.1").exists()
 
 
 async def test_start_keeps_each_argument_whole(

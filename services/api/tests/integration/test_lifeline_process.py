@@ -45,11 +45,14 @@ def _free_port() -> int:
 class Api:
     """The paths and environment of one api process."""
 
-    def __init__(self, tmp_path: Path, *, local: bool) -> None:
+    def __init__(self, tmp_path: Path, *, local: bool, force_s: float | None = None) -> None:
+        """With `force_s`, its shutdown hangs, and the forced exit comes after `force_s`."""
         self.port = _free_port()
         self.record = tmp_path / "record.txt"
         self.log_dir = tmp_path / "logs"
         self.argv = [sys.executable, str(RUNNER), str(self.record)]
+        if force_s is not None:
+            self.argv.append(str(force_s))
         engines = tmp_path / "engines"
         engines.mkdir()
         self.env = {
@@ -155,6 +158,38 @@ def test_a_crash_of_the_app_stops_the_api(tmp_path: Path, stray_pids: list[int])
 
     api.wait_for("exited")
     assert api.steps() == ["started", "lifespan shutdown", "exited"]
+
+
+FORCE_S = 1.0
+"""The forced exit's delay in the stand-in, for the real `FORCE_EXIT_AFTER_S`."""
+
+
+def test_a_shutdown_that_hangs_is_forced_out(tmp_path: Path) -> None:
+    """Final review (anti-goal: "A process outlives the app"): the app is gone, its 15 s kill
+    with it, and the api's graceful shutdown hangs (here, its lifespan: uvicorn gives that no
+    timeout). The forced exit armed when stdin ended still ends the api, with status 1. The
+    stand-in arms it with its real delay, and lets it fire after `FORCE_S`."""
+    api = Api(tmp_path, local=True, force_s=FORCE_S)
+
+    with api.start(subprocess.PIPE) as process:
+        try:
+            api.wait_until_up(process)
+            assert process.stdin is not None
+            process.stdin.close()  # the app is gone
+            closed = time.monotonic()
+            api.wait_for("lifespan shutdown")
+            try:
+                returncode = process.wait(timeout=EXIT_S)
+            except subprocess.TimeoutExpired:
+                pytest.fail(f"the api still runs {EXIT_S} s after its stdin closed: {api.steps()}")
+            took = time.monotonic() - closed
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    assert returncode == 1, api.log()
+    assert took >= FORCE_S  # not before its time: the graceful shutdown had its chance
+    assert sorted(api.steps()) == ["forced exit armed: 20 s", "lifespan shutdown", "started"]
 
 
 def test_a_stdin_closed_during_startup_still_shuts_down_gracefully(tmp_path: Path) -> None:

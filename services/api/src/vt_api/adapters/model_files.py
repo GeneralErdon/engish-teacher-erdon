@@ -43,6 +43,7 @@ import anyio
 from huggingface_hub import HfApi
 from huggingface_hub.file_download import repo_folder_name
 
+from vt_api.adapters.local_processes import _die_with_parent
 from vt_api.adapters.model_download import EXIT_DISK_FULL, RESUME
 from vt_api.domain.speech import SpeechSettingsError, split_model_id
 from vt_contracts.speech import DownloadProgress
@@ -94,6 +95,7 @@ class HfModelFiles:
         worker: Sequence[str] = (sys.executable, "-m", "vt_api.adapters.model_download"),
         poll_s: float = 0.5,
         resume: bool = False,
+        isolated: bool = False,
     ) -> None:
         self._cache_dir = cache_dir
         self._single_file_folders = {
@@ -103,6 +105,10 @@ class HfModelFiles:
         self._worker = tuple(worker)
         self._poll_s = poll_s
         self._resume = resume
+        # Local mode: the bundled CPython runs the worker as the app runs the api (`-I`, no
+        # PYTHON* variables: the learner's user site and PYTHONPATH stay out), and on Linux it
+        # dies with the api, as the engines do.
+        self._isolated = isolated
         self._cancelled_by_learner = False
         self._task: asyncio.Task[Any] | None = None
         self._progress: tuple[str, DownloadProgress] | None = None
@@ -310,14 +316,15 @@ class HfModelFiles:
         try:
             await anyio.to_thread.run_sync(_mark_downloading, repo, model_id)
             process = await asyncio.create_subprocess_exec(
-                *self._worker,
+                *self._command(),
                 model_id,
                 str(self._cache_dir),
                 *([RESUME] if self._resume else []),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
-                env={**os.environ, **_WORKER_ENV},
+                env=self._environment(),
+                **self._lifetime(),
             )
             stderr = await self._watch(process, model_id, repo, total, baseline)
         except BaseException:  # cancelled: the worker must not outlive the download
@@ -343,6 +350,22 @@ class HfModelFiles:
             reason = lines[-1] if lines else f"the worker exited with code {process.returncode}"
             raise SpeechSettingsError(502, f"Downloading {model_id} failed: {reason}")
         await anyio.to_thread.run_sync(self._finish, repo, model_id, previous)
+
+    def _command(self) -> tuple[str, ...]:
+        if not self._isolated:
+            return self._worker
+        return (self._worker[0], "-I", *self._worker[1:])
+
+    def _environment(self) -> dict[str, str]:
+        environment = {**os.environ, **_WORKER_ENV}
+        if self._isolated:
+            return {k: v for k, v in environment.items() if not k.upper().startswith("PYTHON")}
+        return environment
+
+    def _lifetime(self) -> dict[str, Any]:
+        if self._isolated and sys.platform == "linux":
+            return {"preexec_fn": _die_with_parent(os.getpid())}
+        return {}
 
     async def _watch(
         self,

@@ -259,6 +259,7 @@ async def _local(
             HfModelFiles,
             models_dir,
             resume=True,
+            isolated=True,
             single_file_repos=single_file_repos(DEFAULT_GPU_MODEL) | chat_single_file_repos(),
         )
     )

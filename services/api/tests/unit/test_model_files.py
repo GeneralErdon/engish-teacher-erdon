@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -1239,3 +1240,145 @@ async def test_delete_frees_a_kept_partial_after_a_sibling_download(
 
     assert not (repo / "blobs" / "0dd.incomplete").exists()
     assert await files.present({BASE, SMALL}) == {BASE, SMALL}
+
+
+# ---------------------------------------------------------------- the worker's process
+
+# Arguments: a report file; then what the real worker gets. It writes how it was started to the
+# report (its command line as the interpreter got it, whether it runs isolated, its environment,
+# its parent, and on Linux its death signal), then exits 0, having fetched nothing.
+REPORTING_WORKER = """\
+import ctypes
+import json
+import os
+import sys
+
+report = {
+    "command": sys.orig_argv,
+    "isolated": sys.flags.isolated,
+    "environment": dict(os.environ),
+    "parent": os.getppid(),
+    "death_signal": None,
+}
+if sys.platform == "linux":
+    signal = ctypes.c_int(-1)
+    ctypes.CDLL(None, use_errno=True).prctl(2, ctypes.byref(signal))  # PR_GET_PDEATHSIG
+    report["death_signal"] = signal.value
+with open(sys.argv[1], "w", encoding="utf-8") as file:
+    json.dump(report, file)
+"""
+
+
+class Reporting:
+    """The reporting fake worker, and what it reported."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.script = tmp_path / "reporting_worker.py"
+        self.script.write_text(REPORTING_WORKER)
+        self.report_file = tmp_path / "report.json"
+        self.command = (sys.executable, str(self.script), str(self.report_file))
+
+    def report(self) -> dict[str, Any]:
+        report: dict[str, Any] = json.loads(self.report_file.read_text(encoding="utf-8"))
+        return report
+
+
+def reporting_files(cache: Path, worker: Reporting, *, isolated: bool) -> HfModelFiles:
+    """As local mode builds it (`resume`), isolated or not."""
+    if not isolated:  # the argument as Docker leaves it: not given
+        return HfModelFiles(
+            cache, total_size=sized(TOTAL), worker=worker.command, poll_s=0.01, resume=True
+        )
+    return HfModelFiles(
+        cache,
+        total_size=sized(TOTAL),
+        worker=worker.command,
+        poll_s=0.01,
+        resume=True,
+        isolated=True,
+    )
+
+
+@pytest.fixture
+def learners_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The learner's own Python set-up, in the environment the api inherits from the desktop
+    app: an interpreter that honoured it would load their packages first. (The tests' own
+    `PYTHON_KEYRING_BACKEND`, from `conftest.py`, is one more.)"""
+    site = tmp_path / "learner site"
+    site.mkdir()
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    monkeypatch.setenv("PYTHONUSERBASE", str(site))
+    monkeypatch.setenv("PYTHONSTARTUP", str(site / "startup.py"))
+    monkeypatch.setenv("PythonMixedCase", "seen")
+    monkeypatch.setenv("pythonlowercase", "seen")
+    monkeypatch.setenv("VOICE_TUTOR_TEST_INHERITED", "kept")
+
+
+@pytest.mark.usefixtures("learners_python")
+async def test_an_isolated_worker_ignores_the_learners_python(tmp_path: Path, cache: Path) -> None:
+    """Final review: in local mode the bundled interpreter runs the worker with `-I` (no user
+    site, no `PYTHONPATH`, not even the script's folder on `sys.path`) and without a single
+    `PYTHON*` variable, whatever its case, so neither it nor anything it starts sees the
+    learner's Python set-up. The rest of the environment, Xet off included, is as before."""
+    worker = Reporting(tmp_path)
+    files = reporting_files(cache, worker, isolated=True)
+
+    await files.download(MODEL)
+
+    report = worker.report()
+    assert report["command"] == [
+        sys.executable,
+        "-I",
+        str(worker.script),
+        str(worker.report_file),
+        MODEL,
+        str(cache),
+        "--resume",
+    ]
+    assert report["isolated"] == 1
+    environment: dict[str, str] = report["environment"]
+    assert [name for name in environment if name.upper().startswith("PYTHON")] == []
+    assert environment["HF_HUB_DISABLE_XET"] == "1"
+    assert environment["HF_HUB_DISABLE_PROGRESS_BARS"] == "1"
+    assert environment["VOICE_TUTOR_TEST_INHERITED"] == "kept"
+    assert environment["PATH"] == os.environ["PATH"]
+    assert os.environ["PYTHONPATH"]  # the api's own environment is left as it was
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_PDEATHSIG is Linux's")
+async def test_an_isolated_worker_dies_with_the_api(tmp_path: Path, cache: Path) -> None:
+    """Final review: a hard death of the api (killed, crashed) must not leave the worker
+    downloading. It starts as the engines do (`_die_with_parent`): the api's own child, with
+    SIGKILL as its parent-death signal."""
+    worker = Reporting(tmp_path)
+    files = reporting_files(cache, worker, isolated=True)
+
+    await files.download(MODEL)
+
+    report = worker.report()
+    assert report["death_signal"] == signal.SIGKILL
+    assert report["parent"] == os.getpid()  # no wrapper in between to outlive
+
+
+@pytest.mark.usefixtures("learners_python")
+async def test_a_worker_that_is_not_isolated_starts_as_before(tmp_path: Path, cache: Path) -> None:
+    """Docker: the worker command as given, and the api's whole environment with Xet off."""
+    worker = Reporting(tmp_path)
+    files = reporting_files(cache, worker, isolated=False)
+
+    await files.download(MODEL)
+
+    report = worker.report()
+    assert report["command"] == [
+        sys.executable,
+        str(worker.script),
+        str(worker.report_file),
+        MODEL,
+        str(cache),
+        "--resume",
+    ]
+    assert report["isolated"] == 0
+    environment: dict[str, str] = report["environment"]
+    assert environment["PYTHONPATH"] == os.environ["PYTHONPATH"]
+    assert {"PYTHONMIXEDCASE", "PYTHONLOWERCASE"} <= {name.upper() for name in environment}
+    assert environment["HF_HUB_DISABLE_XET"] == "1"

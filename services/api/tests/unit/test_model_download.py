@@ -294,6 +294,34 @@ async def test_a_whole_repository_through_the_worker_process(hub: HubMirror, cac
     assert not (cache / KOKORO_REPO / DOWNLOADING_MARKER).exists()
 
 
+LEARNERS_MODULE = "import os\nos._exit(3)  # the learner's module ran in the worker\n"
+"""A module of the learner's that, run, ends the worker before it downloads anything."""
+
+
+async def test_the_isolated_worker_downloads_apart_from_the_learners_python(
+    hub: HubMirror, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Final review: local mode's default worker command, `python -I -m
+    vt_api.adapters.model_download`, still finds the api's own packages, and nothing of the
+    learner's: neither a `sitecustomize` on their `PYTHONPATH` nor a `huggingface_hub.py` in
+    the folder the api runs in (`-m` puts it first on `sys.path`, unless isolated)."""
+    learners = tmp_path / "learner's folder"
+    learners.mkdir()
+    for module in ("sitecustomize", "huggingface_hub"):
+        (learners / f"{module}.py").write_text(LEARNERS_MODULE)
+    monkeypatch.setenv("PYTHONPATH", str(learners))
+    monkeypatch.chdir(learners)
+    files = HfModelFiles(cache, poll_s=0.01, resume=True, isolated=True)
+
+    await files.download(KOKORO)
+
+    folder = await files.snapshot_dir(KOKORO)
+    assert folder is not None
+    for file in (KOKORO_MODEL_FILE, KOKORO_MMPROJ_FILE):
+        assert (cache / folder / file).read_bytes() == hub.data(KOKORO, file)
+    assert await files.present({KOKORO}) == {KOKORO}
+
+
 # ---------------------------------------------------------------- audit: interruptions
 
 # The real worker, with what a test needs, run as `HfModelFiles` runs it. Arguments: a settings

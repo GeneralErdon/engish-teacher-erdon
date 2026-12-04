@@ -883,6 +883,58 @@ async def test_docker_wiring_is_unchanged(tmp_path: Path) -> None:
     assert llm.tasks[0].model == settings.llm_model
 
 
+@pytest.fixture
+def built_folders(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The keyword arguments of each `HfModelFiles` the container builds."""
+    built: list[dict[str, Any]] = []
+    build = HfModelFiles.__init__
+
+    def recording(files: HfModelFiles, *args: Any, **kwargs: Any) -> None:
+        built.append(kwargs)
+        build(files, *args, **kwargs)
+
+    monkeypatch.setattr(HfModelFiles, "__init__", recording)
+    return built
+
+
+async def test_local_wiring_isolates_the_download_worker(
+    tmp_path: Path, built_folders: list[dict[str, Any]]
+) -> None:
+    """Final review: the all-in-one app's bundled interpreter runs the download worker isolated
+    (`-I`, no `PYTHON*` variable, dead with the api): `test_model_files.py` says what that
+    means."""
+    async with asyncio.timeout(REAL_TIMEOUT_S):
+        await _start(lambda: _settings(tmp_path), FakeLauncher())
+
+    [folder] = built_folders
+    assert folder.get("resume") is True
+    assert folder.get("isolated") is True
+
+
+async def test_docker_wiring_leaves_the_download_worker_as_it_was(
+    tmp_path: Path, built_folders: list[dict[str, Any]]
+) -> None:
+    values: dict[str, Any] = {
+        "database_url": f"sqlite:///{tmp_path}/voice-tutor.db",
+        "secret_key_file": tmp_path / "secret.key",
+        "keyring": False,
+        "notes_dir": tmp_path / "notes",
+        "speech_models_dir": tmp_path / "models",
+        "stt_base_url": NOBODY,
+        "tts_base_url": NOBODY,
+        "stt_gpu_base_url": NOBODY,
+        "llm_base_url": NOBODY,
+    }
+    settings = Settings(_env_file=None, **values)
+    assert not settings.local
+
+    async with asyncio.timeout(REAL_TIMEOUT_S), build_container(settings):
+        pass
+
+    [folder] = built_folders
+    assert not folder.get("isolated", False)
+
+
 TOO_BIG = (
     "model name=gemma-3-4b-it failed to load: ggml_vulkan: Device memory allocation of size "
     "2617245696 failed."

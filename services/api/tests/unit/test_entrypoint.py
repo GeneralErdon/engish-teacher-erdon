@@ -1,5 +1,7 @@
 """The entry point: a uvicorn server configured from `Settings`. In local mode it also stops when
-its stdin closes (spec: "The process tree"): Tauri closes it to ask for a graceful exit."""
+its stdin closes (spec: "The process tree"): Tauri closes it to ask for a graceful exit. Should
+that graceful exit hang, a timer then forces it (final review): the app's own kill may have died
+with the app."""
 
 import inspect
 import io
@@ -18,6 +20,7 @@ from pydantic import ValidationError
 from uvicorn.config import LOGGING_CONFIG
 
 from vt_api import __main__ as entrypoint
+from vt_api import lifeline
 from vt_api.logs import log_config
 from vt_api.realtime.session import CLOSE_GRACE_S
 
@@ -67,6 +70,34 @@ class FakeUvicorn:
         server = FakeServer(config, self.during_run)
         self.servers.append(server)
         return server
+
+
+class ForcedExits:
+    """`force_exit_after` in the entry point: records each call, and starts nothing. A real one
+    would end the test run with `os._exit(1)` twenty seconds after a test closed stdin."""
+
+    def __init__(self) -> None:
+        self.seconds: list[float] = []
+        self.started = threading.Event()
+
+    def __call__(self, seconds: float, exit: Callable[[int], object] = os._exit) -> threading.Timer:
+        self.seconds.append(seconds)
+        self.started.set()
+        return threading.Timer(seconds, lambda: None)  # never started
+
+
+@pytest.fixture(autouse=True)
+def forced_exits(monkeypatch: pytest.MonkeyPatch) -> Iterator[ForcedExits]:
+    """Every test here: the forced exit recorded, never armed, whether `main()` reaches it as
+    `lifeline.force_exit_after` or as a name of its own. A timer started anyway is cancelled."""
+    forced = ForcedExits()
+    monkeypatch.setattr(lifeline, "force_exit_after", forced, raising=False)
+    monkeypatch.setattr(entrypoint, "force_exit_after", forced, raising=False)
+    before = set(threading.enumerate())
+    yield forced
+    for thread in set(threading.enumerate()) - before:
+        if isinstance(thread, threading.Timer):
+            thread.cancel()
 
 
 def _no_uvicorn_run(*args: Any, **kwargs: Any) -> None:
@@ -178,6 +209,12 @@ def test_the_graceful_shutdown_outlasts_the_conversation_close_within_the_app_wa
     assert entrypoint.GRACEFUL_SHUTDOWN_S + LIFESPAN_S <= APP_EXIT_S
 
 
+def test_the_forced_exit_comes_after_the_graceful_shutdown() -> None:
+    """Forcing the exit before the graceful shutdown and the lifespan could end would lose the
+    open conversation's note, and leave the engines to their death signal."""
+    assert lifeline.FORCE_EXIT_AFTER_S >= entrypoint.GRACEFUL_SHUTDOWN_S + LIFESPAN_S
+
+
 def test_main_logs_to_the_log_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_uvicorn: FakeUvicorn
 ) -> None:
@@ -213,12 +250,36 @@ def test_main_wires_the_lifeline_only_in_local_mode(
     assert config["timeout_graceful_shutdown"] == 12
 
 
-def test_docker_mode_starts_no_lifeline(fake_uvicorn: FakeUvicorn, stdin: Stdin) -> None:
+def test_docker_mode_starts_no_lifeline(
+    fake_uvicorn: FakeUvicorn, stdin: Stdin, forced_exits: ForcedExits
+) -> None:
     """Docker runs the api with no stdin to speak of (closed or `/dev/null`): it must not stop."""
     run = _run_and_close_stdin(fake_uvicorn, stdin, wait_s=0.3)
 
     assert run.new_threads == set()
     assert run.stopping_after_eof is False
+    assert forced_exits.seconds == []  # nor be forced out
+
+
+def test_local_mode_forces_the_exit_if_the_graceful_one_hangs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fake_uvicorn: FakeUvicorn,
+    stdin: Stdin,
+    forced_exits: ForcedExits,
+) -> None:
+    """Final review (anti-goal: "A process outlives the app"): uvicorn's lifespan shutdown has
+    no timeout, and the app's 15 s kill died with a crashed app. When stdin ends, the api asks
+    for the graceful exit, as before, and arms the forced one."""
+    monkeypatch.setenv("VT_LOCAL_ENGINES_DIR", str(tmp_path))
+
+    run = _run_and_close_stdin(fake_uvicorn, stdin, wait_s=2.0)
+
+    assert run.stopping_after_eof is True
+    assert forced_exits.started.wait(2.0), "no forced exit was armed"
+    assert forced_exits.seconds == [lifeline.FORCE_EXIT_AFTER_S]
+    [server] = fake_uvicorn.servers
+    assert server.force_exit is False  # uvicorn's own forced exit would skip the note
 
 
 def test_main_fails_before_serving_on_a_bad_setting(

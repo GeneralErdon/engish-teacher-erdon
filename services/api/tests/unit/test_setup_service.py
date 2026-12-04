@@ -528,6 +528,99 @@ async def test_setup_starts_what_fits(
     assert all(i.state == "done" for i in state.items)
 
 
+async def test_setup_try_again_after_a_full_disk_asks_room_only_for_what_is_left(
+    setup: SetupService, files: FakeFiles, probe: FakeProbe
+) -> None:
+    """Final review (Review Focus 4): the large tier filled the disk partway, and its partial
+    file is kept. The learner frees some room, not the whole model's 7.7 GB again, and taps
+    "Try again": the queue starts, and the download continues (its own check, in the models
+    folder, asks room for its missing bytes only)."""
+    large = CHAT["large"]
+    files.models |= {SMALL_Q8, KOKORO}
+    files.fail[large.model_id] = SpeechSettingsError(
+        507,
+        f"Not enough disk space to finish {large.model_id}: free some space, then try again"
+        " to continue it.",
+    )
+    await setup.start(local("large"))
+    failed = await settled(setup)
+    assert item(failed, large.key).state == "failed"
+    assert large.model_id in files.partial
+    probe.free_mb = 1000  # room for the rest of it, far from the 7658 MB of the whole
+
+    await setup.start(local("large"))
+    state = await settled(setup)
+
+    assert files.downloads == [large.model_id, large.model_id]
+    assert item(state, large.key).state == "done"
+    assert state.ready
+
+
+@pytest.mark.parametrize(
+    ("partial", "free_mb"),
+    [
+        # Each download checks its own missing bytes: nothing is left to check up front.
+        pytest.param({KOKORO, CHAT["large"].model_id}, 0, id="every missing model is partial"),
+        # Kokoro alone: 258 MB, plus 10 %: about 284 MB. The large tier's partial is left out.
+        pytest.param({CHAT["large"].model_id}, 300, id="the rest fits beside a partial"),
+    ],
+)
+async def test_setup_leaves_kept_partials_out_of_the_space_check(
+    setup: SetupService, files: FakeFiles, probe: FakeProbe, partial: set[str], free_mb: int
+) -> None:
+    files.models.add(SMALL_Q8)
+    files.partial |= partial
+    probe.free_mb = free_mb
+
+    await setup.start(local("large"))
+    state = await settled(setup)
+
+    assert files.downloads == [KOKORO, CHAT["large"].model_id]
+    assert state.ready
+
+
+@pytest.mark.parametrize(
+    ("present", "partial", "free_mb", "needed_mb"),
+    [
+        # Kokoro has no partial: it still counts; the large tier's partial does not.
+        pytest.param(
+            {SMALL_Q8},
+            {CHAT["large"].model_id},
+            250,
+            284,
+            id="what has no partial still counts",
+        ),
+        # A partial of another tier says nothing of the large one's: 6962 MB, plus 10 %.
+        pytest.param(
+            {SMALL_Q8, KOKORO},
+            {CHAT["medium"].model_id},
+            1000,
+            7658,
+            id="another model's partial",
+        ),
+    ],
+)
+async def test_setup_still_refuses_what_has_no_partial_and_does_not_fit(
+    setup: SetupService,
+    files: FakeFiles,
+    probe: FakeProbe,
+    present: set[str],
+    partial: set[str],
+    free_mb: int,
+    needed_mb: int,
+) -> None:
+    files.models |= present
+    files.partial |= partial
+    probe.free_mb = free_mb
+
+    refused = await refusal(setup.start(local("large")))
+
+    assert refused.status == 507
+    assert f"about {needed_mb} MB" in refused.message
+    assert files.downloads == []
+    assert not (await setup.state()).running
+
+
 @pytest.mark.parametrize(
     "error",
     [

@@ -1,14 +1,19 @@
 """The stdin lifeline (spec: "The process tree"): in local mode the api exits when its stdin
-closes, which is how Tauri asks it to stop, and how a crashed app still stops it."""
+closes, which is how Tauri asks it to stop, and how a crashed app still stops it. If the graceful
+shutdown that follows hangs, a timer forces the exit: the app that would have killed the api may
+have died with its own 15 s wait (final review)."""
 
+import inspect
 import io
 import os
 import sys
 import threading
+import time
 from collections.abc import Buffer, Iterator
 
 import pytest
 
+from vt_api import lifeline
 from vt_api.lifeline import watch_stdin
 
 WITHIN_S = 2.0
@@ -147,3 +152,60 @@ def test_watch_stdin_calls_back_when_there_is_no_stdin(monkeypatch: pytest.Monke
     thread = watch_stdin(ends)
 
     _ended(thread, ends)
+
+
+# ---------------------------------------------------------------- the forced exit
+
+
+class Exits:
+    """An `exit` that records its status codes, in place of `os._exit`."""
+
+    def __init__(self) -> None:
+        self.codes: list[int] = []
+        self.called = threading.Event()
+
+    def __call__(self, code: int) -> None:
+        self.codes.append(code)
+        self.called.set()
+
+
+FORCE_S = 0.3
+"""A short delay for the tests: the real one is `FORCE_EXIT_AFTER_S`."""
+
+
+def test_force_exit_after_exits_with_1_once_the_delay_has_passed() -> None:
+    exits = Exits()
+    started = time.monotonic()
+
+    timer = lifeline.force_exit_after(FORCE_S, exit=exits)
+
+    assert isinstance(timer, threading.Timer)
+    assert timer.daemon  # never keeps the process alive by itself: a clean exit needs no cancel
+    assert not exits.called.wait(FORCE_S / 3)  # not before the delay
+    assert exits.called.wait(WITHIN_S), "exit was never called"
+    assert time.monotonic() - started >= FORCE_S * 0.9
+    assert exits.codes == [1]  # once, and not a clean exit
+    timer.join(WITHIN_S)
+    assert not timer.is_alive()
+
+
+def test_a_cancelled_forced_exit_never_happens() -> None:
+    """A shutdown that ends in time cancels it."""
+    exits = Exits()
+    timer = lifeline.force_exit_after(FORCE_S, exit=exits)
+
+    timer.cancel()
+
+    assert not exits.called.wait(FORCE_S * 2)
+    timer.join(WITHIN_S)
+    assert not timer.is_alive()
+    assert exits.codes == []
+
+
+def test_the_forced_exit_is_os_exit_after_twenty_seconds() -> None:
+    """`os._exit`: no `atexit` handler, no thread join, nothing that a hung shutdown could hold
+    up. Twenty seconds: after uvicorn's 12 s graceful shutdown and the lifespan's end
+    (`test_entrypoint.py` checks the order)."""
+    assert lifeline.FORCE_EXIT_AFTER_S == 20.0
+    exit_parameter = inspect.signature(lifeline.force_exit_after).parameters["exit"]
+    assert exit_parameter.default is os._exit
