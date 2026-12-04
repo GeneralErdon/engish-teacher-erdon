@@ -41,6 +41,8 @@ Variables use the `VT_` prefix and are validated at startup by `vt_api.config.Se
 | `VT_SECRET_KEY_FILE` | path | `/data/secret.key` | Where the key lives when there is no keyring (Docker), mode `0600` |
 | `VT_KEYRING` | bool | `true` | Keep the key in the OS keyring when there is one |
 | `VT_KEEP_AUDIO` | bool | `false` | Keep raw audio for debugging |
+| `VT_LOCAL_ENGINES_DIR` | existing directory | unset | Turns on **local mode**, the all-in-one app's wiring: the folder holding the pinned engines, `llama/llama-server` and `whisper/whisper-server` (`.exe` on Windows). Set, the api starts and watches the engines itself, answers only to its loopback names, and needs `VT_SPEECH_MODELS_DIR`. Unset, the Docker wiring, unchanged ([local mode](#local-mode-the-all-in-one-app)) |
+| `VT_LOG_DIR` | directory (the api creates it) | unset | Where the api writes `api.log` (rotated at 5 MiB, three old files kept), besides its console output. In local mode the engines' logs (`router.log`, `recognition.log`) go there too, or to `logs/` beside the models folder when it is unset. Unset: console only |
 
 `just dev-api` runs the api on your machine, so it overrides the model URLs with the ports Compose publishes on `127.0.0.1` (stt and tts `8000`, llm `8081`, pron `8001`) and stores data in `./data` (`data/voice-tutor.db`, `data/secret.key` when there is no keyring).
 
@@ -126,6 +128,29 @@ How the keys are handled:
 - A key a provider repeats in an error message is removed before the message is shown or logged.
 - The api never falls back to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or other credentials in its own environment.
 - `DELETE /v1/llm/settings` (**Reset** in the app) deletes the saved providers and tasks, keys included; their bytes are overwritten in the file.
+
+### Local mode (the all-in-one app)
+
+The all-in-one desktop app starts the api itself and gives it every variable it needs: there is no `.env` to edit. It runs the api with its working folder in the app's data folder, removes every inherited `VT_*` variable (in any letter case, since the api reads them that way), and sets these. The data folder is `~/.local/share/io.github.generalerdon.voicetutor` on Linux and `%APPDATA%\io.github.generalerdon.voicetutor` on Windows.
+
+| Variable | The app sets |
+|---|---|
+| `VT_HOST` / `VT_PORT` | `127.0.0.1` and a free port picked at each start |
+| `VT_LOCAL_ENGINES_DIR` | the installed app's `engines/` folder (with `just desktop-local`, the repository's `.engines/`) |
+| `VT_SPEECH_MODELS_DIR` | `models/` in the data folder: every downloaded model, the chat models included, in the Hugging Face cache layout |
+| `VT_LOG_DIR` | `logs/` in the data folder. The app adds `api-console.log` there (the api's console, rotated at 5 MiB); the Failed screen's **Open logs folder** opens it |
+| `VT_DATABASE_URL` | `voice-tutor.db` in the data folder |
+| `VT_SECRET_KEY_FILE` / `VT_KEYRING` | `secret.key` in the data folder / `true`: the master key goes to the OS keyring when there is one, else to that file ([encryption](#encryption)) |
+| `VT_NOTES_DIR` | `Documents/voice-tutor`, so Obsidian can open it (`notes/` in the data folder when the system has no Documents folder). **Settings → Learning** can choose another |
+
+What local mode changes in the api:
+- **The engines.** The api starts `llama-server` in router mode (the tutor's voice, Kokoro, and the installed local chat models) and `whisper-server` (only once a recognition model is installed), each on a free `127.0.0.1` port. A crashed engine is started again after 1, 2, 4, 8, 16 then 30 s; after five failures in ten minutes it is reported as stopped, and the next request that needs it tries once more. The router's model list (`models.ini`) and its caches live in `run/` in the data folder.
+- **The router's key** is new at every api start and reaches the router in its environment (`LLAMA_API_KEY`), never on its command line; its model instances inherit it. Inherited `LLAMA_*` variables are removed, so your own llama.cpp settings never reach it. `whisper-server` has no key option: loopback and a random port protect it.
+- **Paths.** `whisper-server` runs in the models folder and gets model paths relative to it, which are always ASCII: on Windows it reads its arguments in the ANSI code page, so a user name with accents would otherwise break it. The router's model list cannot hold a path with `;` or `#`: with a data folder like that, the voice and the local chat models fail with an error that names the path.
+- **The models.** The `VT_STT_*`, `VT_TTS_BASE_URL`, `VT_TTS_MODEL`, `VT_TTS_VOICE`, `VT_LLM_PROVIDER`, `VT_LLM_BASE_URL`, `VT_LLM_MODEL` and `VT_LLM_API_KEY` variables do not apply. Speech recognition is whisper.cpp (`ggml-small.en-q8_0.bin` until another is chosen in Settings → Voice), the voice is Kokoro on llama.cpp (`af_heart` until another is chosen), and the chat model's built-in provider is **This computer**: the router, listing the installed local chat models. `VT_TTS_SPEED` and `VT_MAX_TURN_S` still set the defaults.
+- **Routes.** `GET /v1/system` (the hardware report and the [recommendation](hardware.md#what-the-first-run-recommends)) and `GET`/`POST /v1/setup` (the first run) exist only in local mode; the Docker flavour answers 404.
+- **The `Host` check.** The api answers only requests whose `Host` is `127.0.0.1` or `localhost` (the port is not checked), so a page on another name that resolves to `127.0.0.1` (DNS rebinding) gets nothing. CORS and the WebSocket origin check stay as above.
+- **Stopping.** The api stops when its stdin closes, a pipe the app holds; a crash of the app closes it too. It gives open connections up to 12 s, so an open conversation writes its note, within the 15 s the app waits before it ends the whole process tree.
 
 ## pron (`vt_pron.config.Settings`)
 

@@ -289,7 +289,7 @@ _LOCAL_HINTS: dict[str, str] = {
 }
 """whisper.cpp may run on the CPU in the all-in-one app: its hints do not promise a GPU."""
 
-LOCAL_VOICE_SPEED_FACTOR = 1.0
+LOCAL_VOICE_SPEED_FACTOR = 1.2
 """Kokoro on llama.cpp speaks slower than on Speaches at the same `speed`: the speed sent is the
 learner's setting times this, so the setting keeps Speaches' pace (calibrated in
 `scripts/voice_check.py`)."""
