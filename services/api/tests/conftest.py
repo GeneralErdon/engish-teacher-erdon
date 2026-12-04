@@ -34,6 +34,8 @@ def _register_helper(name: str) -> None:
 
 
 _register_helper("v0003_db")  # the v0003 database builder (migration tests, e2e upgrade seed)
+_register_helper("hub_mirror")  # a local Hugging Face Hub (download tests, e2e)
+_register_helper("local_fakes")  # the models folder, engines and hardware of local mode
 
 
 @pytest.fixture(autouse=True)

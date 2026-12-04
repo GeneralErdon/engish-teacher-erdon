@@ -160,6 +160,28 @@
         ],
         "type": "string"
       },
+      "ChatRecommendation": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "local",
+              "api"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LocalTier"
+          }
+        },
+        "required": [
+          "choice",
+          "tier"
+        ],
+        "title": "ChatRecommendation",
+        "type": "object"
+      },
       "CheckRequest": {
         "additionalProperties": false,
         "description": "Body of `POST /v1/library/check`.",
@@ -446,6 +468,47 @@
         "title": "DownloadRequest",
         "type": "object"
       },
+      "EngineStatus": {
+        "additionalProperties": false,
+        "description": "One engine the api runs: `llama-server` (the router: the voice and the local chat\nmodels) or `whisper-server` (speech recognition).",
+        "properties": {
+          "engine": {
+            "enum": [
+              "recognition",
+              "router"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "state": {
+            "enum": [
+              "stopped",
+              "starting",
+              "running",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "state"
+        ],
+        "title": "EngineStatus",
+        "type": "object"
+      },
       "EntryKind": {
         "enum": [
           "file",
@@ -688,6 +751,36 @@
           "title"
         ],
         "title": "GoalView",
+        "type": "object"
+      },
+      "GpuInfo": {
+        "additionalProperties": false,
+        "description": "A GPU the engines can use, as `llama-server --list-devices` reports it.",
+        "properties": {
+          "free_mb": {
+            "title": "Free Mb",
+            "type": "integer"
+          },
+          "integrated": {
+            "title": "Integrated",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total_mb": {
+            "title": "Total Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "total_mb",
+          "free_mb",
+          "integrated"
+        ],
+        "title": "GpuInfo",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1040,6 +1133,116 @@
           "corrections",
           "notes",
           "material"
+        ],
+        "type": "string"
+      },
+      "LocalChatModel": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "approx_mb": {
+            "title": "Approx Mb",
+            "type": "integer"
+          },
+          "done_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done Bytes"
+          },
+          "in_use_by": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LlmTask"
+            },
+            "title": "In Use By",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "downloading",
+              "available"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LocalTier"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "key",
+          "tier",
+          "label",
+          "alias",
+          "approx_mb",
+          "state"
+        ],
+        "title": "LocalChatModel",
+        "type": "object"
+      },
+      "LocalChatModels": {
+        "additionalProperties": false,
+        "description": "`GET /v1/llm/local-models`.",
+        "properties": {
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/LocalChatModel"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "LocalChatModels",
+        "type": "object"
+      },
+      "LocalTier": {
+        "enum": [
+          "small",
+          "medium",
+          "large"
         ],
         "type": "string"
       },
@@ -1898,6 +2101,137 @@
         "title": "SessionUpdate",
         "type": "object"
       },
+      "SetupChoice": {
+        "additionalProperties": false,
+        "description": "`POST /v1/setup`: the chat model chosen on the first-run screen.",
+        "properties": {
+          "chat": {
+            "enum": [
+              "local",
+              "api"
+            ],
+            "title": "Chat",
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalTier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "title": "SetupChoice",
+        "type": "object"
+      },
+      "SetupItem": {
+        "additionalProperties": false,
+        "description": "One model the first run downloads.",
+        "properties": {
+          "approx_mb": {
+            "title": "Approx Mb",
+            "type": "integer"
+          },
+          "done_bytes": {
+            "default": 0,
+            "title": "Done Bytes",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "needed",
+              "waiting",
+              "downloading",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "approx_mb",
+          "state"
+        ],
+        "title": "SetupItem",
+        "type": "object"
+      },
+      "SetupState": {
+        "additionalProperties": false,
+        "description": "`GET /v1/setup`: derived from the models folder and the settings, never stored.",
+        "properties": {
+          "chat_ready": {
+            "title": "Chat Ready",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SetupItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "voice_ready": {
+            "title": "Voice Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "voice_ready",
+          "chat_ready",
+          "ready",
+          "running",
+          "items"
+        ],
+        "title": "SetupState",
+        "type": "object"
+      },
       "SpeechEngineState": {
         "additionalProperties": false,
         "properties": {
@@ -2038,6 +2372,15 @@
               }
             ],
             "title": "Last Error"
+          },
+          "mode": {
+            "default": "services",
+            "enum": [
+              "services",
+              "local"
+            ],
+            "title": "Mode",
+            "type": "string"
           },
           "models": {
             "items": {
@@ -2212,6 +2555,51 @@
           "whispercpp"
         ],
         "type": "string"
+      },
+      "SystemReport": {
+        "additionalProperties": false,
+        "description": "`GET /v1/system`: this computer, for the first-run screen.",
+        "properties": {
+          "disk_free_mb": {
+            "title": "Disk Free Mb",
+            "type": "integer"
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/EngineStatus"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "gpus": {
+            "items": {
+              "$ref": "#/components/schemas/GpuInfo"
+            },
+            "title": "Gpus",
+            "type": "array"
+          },
+          "ram_available_mb": {
+            "title": "Ram Available Mb",
+            "type": "integer"
+          },
+          "ram_total_mb": {
+            "title": "Ram Total Mb",
+            "type": "integer"
+          },
+          "recommendation": {
+            "$ref": "#/components/schemas/ChatRecommendation"
+          }
+        },
+        "required": [
+          "gpus",
+          "ram_total_mb",
+          "ram_available_mb",
+          "disk_free_mb",
+          "recommendation",
+          "engines"
+        ],
+        "title": "SystemReport",
+        "type": "object"
       },
       "TaskInput": {
         "additionalProperties": false,
@@ -3271,6 +3659,198 @@
         ]
       }
     },
+    "/v1/llm/local-models": {
+      "get": {
+        "operationId": "get_local_models_v1_llm_local_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalChatModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Local Models",
+        "tags": [
+          "local"
+        ]
+      }
+    },
+    "/v1/llm/local-models/{key}": {
+      "delete": {
+        "description": "Refused (409) while a task uses it.",
+        "operationId": "uninstall_local_model_v1_llm_local_models__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uninstall Local Model",
+        "tags": [
+          "local"
+        ]
+      }
+    },
+    "/v1/llm/local-models/{key}/download": {
+      "delete": {
+        "operationId": "cancel_local_model_download_v1_llm_local_models__key__download_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Local Model Download",
+        "tags": [
+          "local"
+        ]
+      },
+      "post": {
+        "operationId": "download_local_model_v1_llm_local_models__key__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalChatModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
+          }
+        },
+        "summary": "Download Local Model",
+        "tags": [
+          "local"
+        ]
+      }
+    },
     "/v1/llm/models": {
       "post": {
         "description": "The models of a connection that may not be saved yet, to check a key before saving.\nPOST because the body may carry an API key.",
@@ -4009,6 +4589,116 @@
         ]
       }
     },
+    "/v1/setup": {
+      "delete": {
+        "description": "The learner's Cancel: the downloads stop; Start begins again.",
+        "operationId": "cancel_setup_v1_setup_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Setup",
+        "tags": [
+          "local"
+        ]
+      },
+      "get": {
+        "description": "What the first run still needs, and its downloads.",
+        "operationId": "get_setup_v1_setup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Setup",
+        "tags": [
+          "local"
+        ]
+      },
+      "post": {
+        "description": "Download what is missing, one model at a time, for the chat model chosen.",
+        "operationId": "start_setup_v1_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Start Setup V1 Setup Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
+          }
+        },
+        "summary": "Start Setup",
+        "tags": [
+          "local"
+        ]
+      }
+    },
     "/v1/speech/models": {
       "get": {
         "operationId": "get_models_v1_speech_models_get",
@@ -4315,6 +5005,28 @@
         "summary": "Get Voices",
         "tags": [
           "speech"
+        ]
+      }
+    },
+    "/v1/system": {
+      "get": {
+        "description": "This computer: its GPUs, memory and disk, the chat model it is fit for, and the engines.",
+        "operationId": "get_system_v1_system_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get System",
+        "tags": [
+          "local"
         ]
       }
     }

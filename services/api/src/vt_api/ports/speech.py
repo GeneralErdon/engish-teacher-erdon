@@ -106,12 +106,18 @@ class ModelFiles(Protocol):
         ...
 
     async def present(self, model_ids: Collection[str]) -> set[str]:
-        """The single-file ids (`org/name/file`) among `model_ids` whose file is complete in the
-        folder. Never the file a download of ours is writing."""
+        """The ids among `model_ids` that are complete in the folder: a single file
+        (`org/name/file`), or a whole repository (`org/name`) whose snapshot holds its files.
+        Never one a download of ours is writing, or left unfinished."""
         ...
 
     async def snapshot_path(self, model_id: str) -> str | None:
         """The complete file's POSIX path relative to the folder, or `None`."""
+        ...
+
+    async def snapshot_dir(self, model_id: str) -> str | None:
+        """A complete whole repository's snapshot folder, POSIX, relative to the folder; `None`
+        otherwise (and for a single-file id)."""
         ...
 
     def cleanup(self) -> None:

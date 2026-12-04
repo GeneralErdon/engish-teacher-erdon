@@ -5,7 +5,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
+import { localBackend } from '@/lib/platform'
 
+import { LocalModelsBlock } from './local-models-block'
 import { ProvidersBlock } from './providers-block'
 import { TasksBlock } from './tasks-block'
 import { useSetLlmSettings, type LlmSettings, type Preset } from './use-llm'
@@ -52,6 +54,8 @@ export function LanguageModelSettings({
           setRemovals((count) => count + 1)
         }}
       />
+      {/* The all-in-one app on this computer: the chat models its provider "This computer" runs. */}
+      {localBackend()?.choice === 'this_computer' && <LocalModelsBlock />}
       <TasksBlock key={`tasks-${String(resets)}-${String(removals)}`} settings={settings} />
 
       {reset.isError && (

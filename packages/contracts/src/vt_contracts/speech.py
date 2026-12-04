@@ -117,6 +117,9 @@ class SpeechModels(BaseModel):
     """The speech recognition engines: `openai`, then `whispercpp`."""
     last_error: str | None
     """The last failed download, until the next one starts."""
+    mode: Literal["services", "local"] = "services"
+    """`local`: the all-in-one app, where whisper.cpp and Kokoro run on this computer and the
+    only engine is `whispercpp`. `services`: Speaches and whisper.cpp as separate servers."""
 
 
 class Voice(BaseModel):

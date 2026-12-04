@@ -202,6 +202,56 @@ def test_environment_entry_is_named_after_any_preset(kind: ProviderKind) -> None
     assert entry.from_environment is True
 
 
+LOCAL_ROUTER_URL = "http://127.0.0.1:41234/v1"
+"""The all-in-one app's router (llama.cpp), on a random loopback port."""
+
+
+def test_environment_config_name() -> None:
+    """Local mode names the environment's provider "This computer" (spec: "The chat model");
+    without a name it keeps today's "<preset> (environment)"."""
+    config = environment_config(
+        kind="openai_compatible",
+        base_url=LOCAL_ROUTER_URL + "/",
+        model="gemma-3-4b-it",
+        api_key=SecretStr(ENV_KEY),
+        name="This computer",
+    )
+
+    assert config.providers == {
+        ENVIRONMENT_PROVIDER_ID: RegisteredProvider(
+            id=ENVIRONMENT_PROVIDER_ID,
+            name="This computer",
+            kind="openai_compatible",
+            base_url=LOCAL_ROUTER_URL,
+            api_key=SecretStr(ENV_KEY),
+            from_environment=True,
+        )
+    }
+    assert config.tasks == {
+        "conversation": TaskAssignment(ENVIRONMENT_PROVIDER_ID, "gemma-3-4b-it")
+    }
+    assert config.source == "environment"
+    [entry] = to_view(config).providers
+    assert (entry.name, entry.from_environment) == ("This computer", True)
+    # Its key (the router's, new at every start) never reaches the database.
+    assert config.saved().providers == ()
+
+    # Names stay unique across the registry: no saved provider can take it.
+    with pytest.raises(InvalidSettingsError) as adding:
+        _add(config, "home", "this computer", "openai_compatible", HOME_URL)
+    assert str(adding.value) == "A provider named this computer already exists."
+
+    unnamed = environment_config(
+        kind="openai_compatible",
+        base_url=ENV_URL,
+        model=ENV_MODEL,
+        api_key=SecretStr(""),
+        name=None,
+    )
+    assert unnamed.providers[ENVIRONMENT_PROVIDER_ID].name == "OpenAI-compatible (environment)"
+    assert unnamed == _environment()
+
+
 def test_environment_view_has_conversation_on_it_and_corrections_following() -> None:
     # Global Constraints: Corrections, Notes and Material default to "Same as conversation".
     view = to_view(_environment())

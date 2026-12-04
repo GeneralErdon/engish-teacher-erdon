@@ -70,7 +70,12 @@ Run `just` to list them. The Docker profile comes from `VT_PROFILE` in `.env` (d
 | `just voice` | Speaches (speech recognition + the tutor's voice) in Docker on :8000; waits until both models are downloaded (first start only) |
 | `just dev-phone` | `voice`, then `dev-api` and `dev-lan` together: the whole loop on a phone with a cloud chat model |
 | `just desktop` | `tauri dev` window (it starts its own Vite on :1420, so do not combine it with `just dev`; run `just models` + `just dev-api`, or `just up`, for the backend) |
-| `just bundle` | `tauri build` installers for the current OS (CI builds Windows + Linux) |
+| `just bundle` | `tauri build` installers for the current OS, with neither flavour's overlay: a client under the all-in-one's name. Prefer the two below |
+| `just engines` | Fetch what `engines.toml` pins into `.engines/` (git-ignored), checked by SHA-256 and cached in `.engines/.cache/`: llama.cpp's official Vulkan build and whisper.cpp's official CPU build ([the all-in-one app](#the-all-in-one-app)) |
+| `just desktop-local` | The all-in-one app in a `tauri dev` window (`--features local-backend`), after `just engines`: it starts the api from the repository, which starts the engines of `.engines/` |
+| `just test-engines` | The api against the real engines (`pytest -m engines`), after `just engines`. Downloads its small models once (649 MB) into `~/.cache/voice-tutor-test-models` (`VT_TEST_MODELS_DIR`). Not part of `just test` |
+| `just e2e-local` | Playwright flows of the all-in-one app: the built UI against the api in local mode with the real engines and tiny models from a local Hugging Face mirror, Tauri replaced by a bridge. Needs Docker (WireMock, for the "An API" flow) |
+| `just bundle-local` / `just bundle-client` | The all-in-one installers for this OS (the api with its own CPython in `src-tauri/backend/`, the engines in `src-tauri/engines/`, the third-party notices; no models) / the client's, "voice-tutor Client" |
 | `just up [profile]` | Full stack in Docker (`just up amd`) |
 | `just watch [profile]` | Full stack in Docker with Compose Watch: api/pron images are rebuilt when their code changes |
 | `just down` | Stop every service |
@@ -78,12 +83,21 @@ Run `just` to list them. The Docker profile comes from `VT_PROFILE` in `.env` (d
 
 `just dev` vs `just watch`: `dev` runs the api on your machine with instant reload and a debugger-friendly process; `watch` runs exactly the production images and rebuilds them on change (a few seconds, thanks to the uv and pnpm cache mounts).
 
-CI (`.github/workflows/ci.yml`) runs `just check-*` and `just test-*` per stack, Rust on Ubuntu **and Windows**, and builds both Docker images; `security.yml` and `codeql.yml` scan dependencies, secrets and code. What each job enforces, how it maps to the git hooks, and the branch protection: [.github/README.md](../.github/README.md). CI also fails if `just types` or the TanStack Router route tree would change, and from Phase 2 if the README results block would (generated files must be committed up to date).
+CI (`.github/workflows/ci.yml`) runs `just check-*` and `just test-*` per stack, Rust on Ubuntu **and Windows**, and builds both Docker images; it also runs `just test-engines` and `just e2e-local` on Ubuntu, and the process-lifetime tests of the real engines on Windows. `security.yml` and `codeql.yml` scan dependencies, secrets and code. What each job enforces, how it maps to the git hooks, and the branch protection: [.github/README.md](../.github/README.md). CI also fails if `just types` or the TanStack Router route tree would change, and from Phase 2 if the README results block would (generated files must be committed up to date).
 
 ### Desktop app notes
 
-- The window's Content Security Policy (`src-tauri/tauri.conf.json`) only allows `connect-src` to `localhost:8080` / `127.0.0.1:8080`, so a desktop build talks to the local backend only. Pointing it at a home-lab server (`VITE_BACKEND_URL`, or the backend-URL setting planned for Phase 1) also needs that host in `connect-src`.
-- `capabilities/main.json` grants one Tauri permission: the opener's `open_url`, scoped to `https://`, `http://` and `mailto:` links, which notes open in the system browser. Everything else goes to the api over HTTP/WebSocket. Add the one permission a feature needs, never a whole plugin's defaults.
+- The window's Content Security Policy (`src-tauri/tauri.conf.json`) allows `connect-src` to any `http:`, `https:`, `ws:` and `wss:` address: the backend is the one set in Settings → Backend, and the all-in-one app's api listens on a port picked at each start.
+- `capabilities/main.json` grants the opener's `open_url`, scoped to `https://`, `http://` and `mailto:` links, which notes open in the system browser, and the event listening the all-in-one app's `local-backend` event needs. Everything else goes to the api over HTTP/WebSocket. Add the one permission a feature needs, never a whole plugin's defaults.
+
+### The all-in-one app
+
+The all-in-one flavour is the same app built with the cargo feature `local-backend` and the overlay `src-tauri/tauri.local.conf.json`; the client is built with `src-tauri/tauri.client.conf.json` ([ADR 16](architecture.md#architecture-decisions-summary), [design](superpowers/specs/2026-12-03-desktop-all-in-one-design.md)).
+
+- **The engines.** `engines.toml` pins llama.cpp, whisper.cpp and CPython by URL and SHA-256, at versions at least two weeks old; `scripts/engines.py` fetches them (`just engines`, CI, the installer builds). whisper.cpp publishes CPU builds only: `just engines` takes those, and CI builds `whisper-server` with Vulkan from the same tag for the installers. So a local `just bundle-local` transcribes on the CPU.
+- **`just desktop-local`.** Debug builds start the api with `uv run --project <repo> vt-api`, not a bundled Python, and the engines from `.engines/`. Release builds start `<resources>/backend/python/…/python -I -X utf8 -B -m vt_api`. Either way the api runs in the app's data folder with no inherited `VT_*` variable, so the repository's `.env` does not apply; its variables are listed in [configuration.md](configuration.md#local-mode-the-all-in-one-app).
+- **The bundle.** `scripts/bundle_backend.py` installs the locked requirements straight into the pinned CPython (no virtual environment), removes what a learner never runs, and compiles hash-checked bytecode. It stops on a bundled package whose licence is GPL with no other choice (LGPL passes, and so does a choice such as `GPL-2.0-or-later OR MIT`), and on an engine folder without its `LICENSE`. `THIRD-PARTY-NOTICES.txt` gathers every licence text, with OpenSSL's and SQLCipher's from `scripts/licences/`.
+- **One instance.** A second launch brings the running window to the front; no second api starts.
 
 ### Adding dependencies
 
@@ -131,7 +145,10 @@ def phoneme_posteriors(audio: Float[Tensor, "samples"]) -> Float[Tensor, "frames
 | Golden audio | `pron` on short WAV fixtures with known verdicts | Tolerance-based assertions; runs on CPU in CI |
 | Eval (not CI) | L2-ARCTIC + latency | `just eval`; results committed to `eval/results/` |
 | UI | Audio worklet framing, WS client, Markdown rendering is sanitised | Vitest + Testing Library |
-| Desktop | Permission handler logic, native audio framing | `cargo test`; manual smoke test of mic on Windows and Linux before each release |
+| Desktop | Permission handler logic, native audio framing; the local backend's pure modules (choice, restart policy, ports, the api's environment) | `cargo test`; manual smoke test of mic on Windows and Linux before each release |
+| Engines | The api in local mode with the pinned `llama-server` and `whisper-server`: both engines start, a real transcription, Kokoro's streamed speech, a chat reply through the router, a model switch, an engine killed and restarted, the api killed with no engine left behind, stdin closed with a clean exit | `just test-engines`; the lifetime tests also on Windows in CI |
+| E2E, local mode | The all-in-one app's flows: first run (local, and an API), a typed message answered and spoken, Settings → Voice, Settings → Backend | `just e2e-local` (Playwright) |
+| Installed builds | The all-in-one app on real hardware | [The manual checklist](#manual-checklist-the-all-in-one-app) |
 
 ### Coverage
 
@@ -140,6 +157,33 @@ def phoneme_posteriors(audio: Float[Tensor, "samples"]) -> Float[Tensor, "frames
 - Coverage is a minimum, not the goal: adapters still need contract tests, and a line executed is not a line asserted.
 - Exclusions are few and justified next to their configuration: entrypoints (`src/main.tsx`, `main.rs`), code that needs a real window/webview (`src-tauri/src/shell.rs`; keep logic out of it, in tested modules), generated code and test helpers.
 - `if __name__ == "__main__":` and `if TYPE_CHECKING:` blocks are excluded in Python.
+
+### Manual checklist: the all-in-one app
+
+On installed builds, before merging. The maintainer runs it, like the manual tests of projects 1–3. The pull request is opened with CI green, and its description says what is left for this check:
+- Linux `.rpm` and `.AppImage` on the maintainer's Fedora laptop (Intel Lunar Lake, integrated GPU). The measurements of goal 10 come from this machine; they go in the [roadmap's table](roadmap.md#measurements).
+- Windows `.exe` on the maintainer's Windows desktop, which has an AMD GPU, so the Vulkan path is tried on real hardware.
+
+Use the installers CI builds (`apps.yml`'s artifacts), not a local `just bundle-local`: only CI builds whisper.cpp with Vulkan, so a local bundle transcribes on the CPU and its latency is not the app's.
+
+The checklist:
+- first run, local and API;
+- a voice conversation;
+- close mid-conversation, and the note is there;
+- kill the app from the task manager, and no process is left;
+- reopen offline;
+- switch to another server and back;
+- uninstall;
+- listen to `voice_check.py`'s page for the pinned build;
+- launch the app twice: the window comes to the front, one api runs;
+- relaunch within 15 s of closing: the old instance is still ending (up to 15 s), so the relaunch goes to it and seems not to open;
+- each chat tier on this computer (small, medium, large, from Settings → Language model → Local models) gives a reply and a valid correction in a short real conversation: CI's tests use a tiny stand-in model, never the Gemma files;
+- on a clean Windows (a VM with no Visual C++ redistributable installed), the `.exe` installs, starts, and transcribes;
+- on GNOME (Wayland), a second launch may not raise the window (the desktop refuses focus requests): check that no second api runs.
+
+**The voice check.** `uv run scripts/voice_check.py --engines .engines --models <cache> --out <dir> [--reference <dir>]` starts the pinned `llama-server` with Kokoro, writes the eight sentences of the [design's listening test](superpowers/specs/2026-12-03-desktop-all-in-one-design.md#to-verify-first-the-plans-first-task) as WAV files at the app's default speed, and writes a `compare.html` that plays them, beside the reference WAVs of `--reference` when it is given.
+
+**Is anything left running?** On Linux, `pgrep -af 'vt_api|llama-server|whisper-server'` lists the api and the engines; on Windows, the Details tab of the Task Manager (`python.exe`, `llama-server.exe`, `whisper-server.exe`). The logs are in `logs/` in the app's data folder ([where](configuration.md#local-mode-the-all-in-one-app)).
 
 ## Branches and commits (git flow)
 

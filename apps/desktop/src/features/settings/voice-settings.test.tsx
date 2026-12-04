@@ -1,7 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { fakeApi, type FakeApi } from '@/test/fake-api'
+import {
+  KOKORO_VOICES,
+  LOCAL_SPEECH_MODELS,
+  LOCAL_SPEECH_SETTINGS,
+  fakeApi,
+  type FakeApi,
+} from '@/test/fake-api'
 import { renderApp } from '@/test/render-app'
 
 const failure = (status: number, detail: string) => () => Response.json({ detail }, { status })
@@ -955,5 +961,57 @@ describe('Speech recognition engine', () => {
     await user.click(within(engine).getByRole('radio', { name: 'whisper.cpp · GPU' }))
 
     expect(await screen.findByText('whisper.cpp (GPU) is not running.')).toBeInTheDocument()
+  })
+})
+
+/**
+ * An api in local mode (the all-in-one app) whose whisper.cpp is not running: it is starting, it
+ * failed, or it has no model yet (Review Focus 2). whisper.cpp is the only recognition engine
+ * there: no Speaches stands in.
+ */
+function localApiWithoutWhisper() {
+  const api = fakeApi()
+  api.speechModels = structuredClone(LOCAL_SPEECH_MODELS)
+  api.speechSettings = structuredClone(LOCAL_SPEECH_SETTINGS)
+  api.voices = structuredClone(KOKORO_VOICES)
+  gpuRunning(api, false)
+  return api
+}
+
+describe('Speech recognition in local mode while whisper.cpp is not running', () => {
+  it('never says Speaches stands in: there is none', async () => {
+    renderApp('/settings', localApiWithoutWhisper())
+    await recognition()
+
+    expect(
+      screen.queryByText('whisper.cpp (GPU) is not running: Speaches is used meanwhile.'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/Speaches is used meanwhile/)).not.toBeInTheDocument()
+  })
+
+  it("estimates the turn with whisper.cpp's model", async () => {
+    const api = localApiWithoutWhisper()
+    api.speechModels.models = api.speechModels.models.map((m) =>
+      m.key === 'whispercpp-small-en-q8' ? { ...m, ms_per_audio_s: 60 } : m,
+    )
+    renderApp('/settings', api)
+
+    expect(
+      await screen.findByText(
+        /With Whisper small \(English, 8-bit\), 2 min of speech take about 7 s/,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it("names whisper.cpp's default when the saved model is missing", async () => {
+    const api = localApiWithoutWhisper()
+    api.speechSettings.missing = ['recognition']
+    renderApp('/settings', api)
+
+    expect(
+      await screen.findByText(
+        'Your saved speech recognition model is not installed: Whisper small (English, 8-bit) is used meanwhile.',
+      ),
+    ).toBeInTheDocument()
   })
 })

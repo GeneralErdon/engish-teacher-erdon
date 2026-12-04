@@ -67,6 +67,8 @@ It is a monorepo: the Python services live in a [uv](https://docs.astral.sh/uv/)
 - **Docker** Engine 25+ or Docker Desktop, with **Compose v2.30+** (`docker compose version`)
 - ~10 GB of free disk for images and models, and a microphone
 
+Or install the [all-in-one desktop app](#desktop-app-and-installers) on Linux or Windows: it needs no Docker at all.
+
 **To develop it or build the desktop app**, you also need the toolchain below. The versions are pinned in the repository, so the tools pick them up automatically:
 
 | Tool | Version | Pinned in | Used for |
@@ -191,6 +193,7 @@ Then pick how much of the stack you need:
 | The full loop: models in Docker, api and UI local | `just dev` | http://localhost:1420 |
 | Try it on your phone (same Wi-Fi), with a cloud chat model | `just dev-phone` (= `voice`, then `dev-api` + `dev-lan`) | https://&lt;your computer's IP&gt;:1420 (accept the self-signed certificate once) |
 | The desktop window | `just dev-api` (or `just models` + `just dev-api`), then `just desktop` | native window |
+| The all-in-one app, no Docker: it starts the api and the pinned engines itself | `just desktop-local` ([details](docs/development.md#the-all-in-one-app)) | native window |
 | Production images with rebuild on change | `just watch` | http://localhost:8080 |
 
 - `just dev-api` runs uvicorn with auto-reload on http://localhost:8080 (API docs at `/docs`).
@@ -205,21 +208,30 @@ Adding dependencies, code conventions, testing strategy and typing rules: [docs/
 
 **Download:** every release puts the apps on the [**Releases**](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest) page, no sign-in needed. These links always get the newest one:
 
-| Platform | Files |
-|---|---|
-| Windows | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64.msi) |
-| Linux | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.rpm) |
-| Android (arm64) | [.apk](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) |
+| Platform | All-in-one (**voice-tutor**): everything on your computer | Client (**voice-tutor Client**): for a server on your network |
+|---|---|---|
+| Windows | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64.msi) | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-windows-x64.msi) |
+| Linux | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.rpm) | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-x86_64.rpm) |
+| Android (arm64) | — | [.apk](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) |
+
+The latest release, v0.1.0, predates the all-in-one app and holds the client only: these links give both flavours from the next release.
+
+**Two desktop flavours.**
+- **All-in-one** (`voice-tutor`, the main download): install it, open it and talk, with no Docker, no terminal and no settings to fill in first. The app starts the backend itself: the api with its own Python, llama.cpp for the chat model and the tutor's voice (Kokoro), and whisper.cpp for speech recognition, on your GPU through Vulkan or on the CPU. Its first launch shows your computer's GPU, RAM and free disk, recommends a chat model on this computer or an API ([how it decides](docs/hardware.md#what-the-first-run-recommends)), and downloads the voice models (about 0.5 GB) and, if you keep the chat on your computer, a chat model (0.8 to 7 GB), with progress. After that it works offline when the chat model is local. Closing the window stops everything it started. **Settings → Backend** can still point it at another server.
+- **Client** (`voice-tutor Client`): the window and the UI only, for a computer too light for the models. It connects to a voice-tutor server on your network, set in **Settings → Backend**.
+
+Both install side by side. Phones are clients only. Linux and Windows for now; macOS later ([why and how](docs/architecture.md#distribution)).
 
 The installers are not code-signed yet, so Windows SmartScreen asks for confirmation. To try a branch between releases, build it on GitHub's machines: `gh workflow run apps.yml --ref <branch>` (or **Run workflow** on the [Apps workflow](https://github.com/GeneralErdon/engish-teacher-erdon/actions/workflows/apps.yml)), then download the apps from the run's **Artifacts** (signed in to GitHub, kept 30 days).
 
 Or build them on your machine:
 
 ```bash
-just bundle
+just bundle-local     # the all-in-one app: fetches the pinned engines and bundles the api with its own Python
+just bundle-client    # the client app
 ```
 
-Output goes to `apps/desktop/src-tauri/target/release/bundle/`: `.deb`, `.rpm` and `.AppImage` on Linux; `.msi` and `.exe` (NSIS) on Windows. The app talks to the backend at `http://localhost:8080` by default, so start it with Docker or `just dev-api` first. To use a backend on another computer of your network, set its address in **Settings → Backend** (the app checks it before switching) and run the api there with `just dev-api 0.0.0.0`: it then listens on the network, which has no login, so only do it on networks you trust.
+Output goes to `apps/desktop/src-tauri/target/release/bundle/`: `.deb`, `.rpm` and `.AppImage` on Linux; `.msi` and `.exe` (NSIS) on Windows. The client talks to the backend at `http://localhost:8080` by default, so start it with Docker or `just dev-api` first. To use a backend on another computer of your network, set its address in **Settings → Backend** (the app checks it before switching) and run the api there with `just dev-api 0.0.0.0`: it then listens on the network, which has no login, so only do it on networks you trust.
 
 **On an Android phone:**
 
@@ -228,8 +240,6 @@ Output goes to `apps/desktop/src-tauri/target/release/bundle/`: `.deb`, `.rpm` a
 3. In the app: **Settings → Backend**, enter the computer's address (`192.168.x.x:8080`) and **Check and use**. The first call asks for the microphone.
 
 Every APK is signed with the same key, so a new release installs over the previous one and keeps your settings.
-
-Today the apps are **clients**: the installer contains the window and the UI, not the models. An all-in-one installer is planned for Phase 4: it starts the backend by itself and downloads the models on first run, with no Docker ([why and how](docs/architecture.md#distribution)).
 
 ## Configuration
 
@@ -286,7 +296,8 @@ Run `just` to list everything. The main recipes:
 | `just dev` | Models in Docker + api and UI locally |
 | `just dev-api` / `just dev-ui` | One half of `just dev` |
 | `just desktop` | Tauri dev window |
-| `just bundle` | Desktop installers for this OS |
+| `just desktop-local` | The all-in-one app in a Tauri dev window: it starts the api and the pinned engines (`just engines`) itself |
+| `just bundle-local` / `just bundle-client` | The all-in-one / client installers for this OS |
 | `just up [profile]` / `just watch [profile]` / `just down` | Full stack in Docker / with Compose Watch / stop it |
 | `just eval` | Evaluations and README results table *(Phase 2)* |
 
@@ -302,6 +313,7 @@ CI runs the same `check` and `test` recipes on every pull request and every push
 ├── services/pron/        # vt_pron: pronunciation scoring
 ├── docs/                 # architecture, development, configuration, hardware, evaluation, roadmap
 ├── compose.yaml          # every service; hardware selected with --profile
+├── engines.toml          # the all-in-one app's llama.cpp, whisper.cpp and Python, pinned by checksum
 ├── justfile              # task runner
 ├── pyproject.toml        # uv workspace + ruff / mypy / pytest / import-linter config
 └── package.json          # pnpm workspace root

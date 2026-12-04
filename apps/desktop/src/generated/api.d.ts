@@ -198,6 +198,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/llm/local-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Local Models */
+        get: operations["get_local_models_v1_llm_local_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/local-models/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Uninstall Local Model
+         * @description Refused (409) while a task uses it.
+         */
+        delete: operations["uninstall_local_model_v1_llm_local_models__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/local-models/{key}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download Local Model */
+        post: operations["download_local_model_v1_llm_local_models__key__download_post"];
+        /** Cancel Local Model Download */
+        delete: operations["cancel_local_model_download_v1_llm_local_models__key__download_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/llm/models": {
         parameters: {
             query?: never;
@@ -442,6 +497,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Setup
+         * @description What the first run still needs, and its downloads.
+         */
+        get: operations["get_setup_v1_setup_get"];
+        put?: never;
+        /**
+         * Start Setup
+         * @description Download what is missing, one model at a time, for the chat model chosen.
+         */
+        post: operations["start_setup_v1_setup_post"];
+        /**
+         * Cancel Setup
+         * @description The learner's Cancel: the downloads stop; Start begins again.
+         */
+        delete: operations["cancel_setup_v1_setup_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/speech/models": {
         parameters: {
             query?: never;
@@ -578,6 +661,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get System
+         * @description This computer: its GPUs, memory and disk, the chat model it is fit for, and the engines.
+         */
+        get: operations["get_system_v1_system_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -673,6 +776,15 @@ export interface components {
         };
         /** @enum {string} */
         CefrLevel: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+        /** ChatRecommendation */
+        ChatRecommendation: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "local" | "api";
+            tier: components["schemas"]["LocalTier"];
+        };
         /**
          * CheckRequest
          * @description Body of `POST /v1/library/check`.
@@ -771,6 +883,25 @@ export interface components {
              */
             activate: boolean;
         };
+        /**
+         * EngineStatus
+         * @description One engine the api runs: `llama-server` (the router: the voice and the local chat
+         *     models) or `whisper-server` (speech recognition).
+         */
+        EngineStatus: {
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "recognition" | "router";
+            /** Message */
+            message?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "stopped" | "starting" | "running" | "failed";
+        };
         /** @enum {string} */
         EntryKind: "file" | "folder";
         /** @enum {string} */
@@ -861,6 +992,20 @@ export interface components {
             id: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * GpuInfo
+         * @description A GPU the engines can use, as `llama-server --list-devices` reports it.
+         */
+        GpuInfo: {
+            /** Free Mb */
+            free_mb: number;
+            /** Integrated */
+            integrated: boolean;
+            /** Name */
+            name: string;
+            /** Total Mb */
+            total_mb: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1031,6 +1176,44 @@ export interface components {
         };
         /** @enum {string} */
         LlmTask: "conversation" | "corrections" | "notes" | "material";
+        /** LocalChatModel */
+        LocalChatModel: {
+            /** Alias */
+            alias: string;
+            /** Approx Mb */
+            approx_mb: number;
+            /** Done Bytes */
+            done_bytes?: number | null;
+            /**
+             * In Use By
+             * @default []
+             */
+            in_use_by: components["schemas"]["LlmTask"][];
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "installed" | "downloading" | "available";
+            tier: components["schemas"]["LocalTier"];
+            /** Total Bytes */
+            total_bytes?: number | null;
+        };
+        /**
+         * LocalChatModels
+         * @description `GET /v1/llm/local-models`.
+         */
+        LocalChatModels: {
+            /** Last Error */
+            last_error?: string | null;
+            /** Models */
+            models: components["schemas"]["LocalChatModel"][];
+        };
+        /** @enum {string} */
+        LocalTier: "small" | "medium" | "large";
         /**
          * MaterialRequest
          * @description Body of `POST /v1/notebook/requests`: exercises or a guide, in the learner's words.
@@ -1382,6 +1565,60 @@ export interface components {
              */
             v: 1;
         };
+        /**
+         * SetupChoice
+         * @description `POST /v1/setup`: the chat model chosen on the first-run screen.
+         */
+        SetupChoice: {
+            /**
+             * Chat
+             * @enum {string}
+             */
+            chat: "local" | "api";
+            tier?: components["schemas"]["LocalTier"] | null;
+        };
+        /**
+         * SetupItem
+         * @description One model the first run downloads.
+         */
+        SetupItem: {
+            /** Approx Mb */
+            approx_mb: number;
+            /**
+             * Done Bytes
+             * @default 0
+             */
+            done_bytes: number;
+            /** Error */
+            error?: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "needed" | "waiting" | "downloading" | "done" | "failed";
+            /** Total Bytes */
+            total_bytes?: number | null;
+        };
+        /**
+         * SetupState
+         * @description `GET /v1/setup`: derived from the models folder and the settings, never stored.
+         */
+        SetupState: {
+            /** Chat Ready */
+            chat_ready: boolean;
+            /** Items */
+            items: components["schemas"]["SetupItem"][];
+            /** Ready */
+            ready: boolean;
+            /** Running */
+            running: boolean;
+            /** Voice Ready */
+            voice_ready: boolean;
+        };
         /** SpeechEngineState */
         SpeechEngineState: {
             engine: components["schemas"]["SttEngine"];
@@ -1428,6 +1665,12 @@ export interface components {
             engines: components["schemas"]["SpeechEngineState"][];
             /** Last Error */
             last_error: string | null;
+            /**
+             * Mode
+             * @default services
+             * @enum {string}
+             */
+            mode: "services" | "local";
             /** Models */
             models: components["schemas"]["SpeechModel"][];
             /** Recognition Manageable */
@@ -1493,6 +1736,23 @@ export interface components {
         };
         /** @enum {string} */
         SttEngine: "openai" | "whispercpp";
+        /**
+         * SystemReport
+         * @description `GET /v1/system`: this computer, for the first-run screen.
+         */
+        SystemReport: {
+            /** Disk Free Mb */
+            disk_free_mb: number;
+            /** Engines */
+            engines: components["schemas"]["EngineStatus"][];
+            /** Gpus */
+            gpus: components["schemas"]["GpuInfo"][];
+            /** Ram Available Mb */
+            ram_available_mb: number;
+            /** Ram Total Mb */
+            ram_total_mb: number;
+            recommendation: components["schemas"]["ChatRecommendation"];
+        };
         /**
          * TaskInput
          * @description Body of `PUT /v1/llm/tasks/{task}`: a provider and a model, or follow the conversation.
@@ -2109,6 +2369,169 @@ export interface operations {
             };
         };
     };
+    get_local_models_v1_llm_local_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalChatModels"];
+                };
+            };
+        };
+    };
+    uninstall_local_model_v1_llm_local_models__key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_local_model_v1_llm_local_models__key__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalChatModels"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Insufficient Storage */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    cancel_local_model_download_v1_llm_local_models__key__download_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_models_v1_llm_models_post: {
         parameters: {
             query?: never;
@@ -2629,6 +3052,97 @@ export interface operations {
             };
         };
     };
+    get_setup_v1_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+        };
+    };
+    start_setup_v1_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Insufficient Storage */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    cancel_setup_v1_setup_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+        };
+    };
     get_models_v1_speech_models_get: {
         parameters: {
             query?: never;
@@ -2875,6 +3389,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_system_v1_system_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemReport"];
                 };
             };
         };

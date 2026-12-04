@@ -23,6 +23,7 @@ from vt_api.domain.llm import (
 )
 from vt_api.ports.llm import ChatModel
 from vt_api.services import llm as llm_service
+from vt_api.services.engines import EngineUnavailable
 from vt_api.services.llm import LlmService
 from vt_contracts.llm import (
     ENVIRONMENT_PROVIDER_ID,
@@ -274,6 +275,142 @@ async def test_session_models_differ_by_provider_alone(service: LlmService) -> N
 
     assert models.corrections_differs is True
     assert models.corrections_task.provider_id == "p2"
+
+
+# ---------------------------------------------------------------- local mode: the warm-up
+
+LOCAL_URL = "http://127.0.0.1:41234/v1"
+LOCAL_KEY = "rout" * 3 + "1357"
+LOCAL_MODEL = "gemma-3-4b-it"
+THIS_COMPUTER = environment_config(
+    kind="openai_compatible",
+    base_url=LOCAL_URL,
+    model=LOCAL_MODEL,
+    api_key=SecretStr(LOCAL_KEY),
+    name="This computer",
+)
+"""The environment's provider in local mode: the router, with chat-medium's alias."""
+
+
+class WarmUps:
+    """The local models each conversation's start asked the router to load; `error` makes the
+    warm-up fail as the router would."""
+
+    def __init__(self) -> None:
+        self.models: list[str] = []
+        self.error: Exception | None = None
+
+    async def __call__(self, model: str) -> None:
+        await asyncio.sleep(0)  # an HTTP call
+        self.models.append(model)
+        if self.error is not None:
+            raise self.error
+
+
+@pytest.fixture
+def warm_ups() -> WarmUps:
+    return WarmUps()
+
+
+@pytest.fixture
+def local_service(
+    repository: MemoryRepository, factory: ScriptedFactory, warm_ups: WarmUps
+) -> LlmService:
+    return LlmService(
+        repository=repository,
+        chat_models=factory,
+        environment=THIS_COMPUTER,
+        new_id=_sequential_ids(),
+        warm_up=warm_ups,
+    )
+
+
+async def test_session_models_warms_up_the_local_model(
+    local_service: LlmService, warm_ups: WarmUps
+) -> None:
+    """Spec: "When a conversation starts on a local model, the api asks the router to load it,
+    so the first reply is not slowed by loading." Each start asks: the router may have dropped
+    it for another since."""
+    models = await local_service.session_models()
+
+    assert warm_ups.models == [LOCAL_MODEL]
+    assert (models.conversation_task.provider_id, models.conversation_task.provider_name) == (
+        ENVIRONMENT_PROVIDER_ID,
+        "This computer",
+    )
+
+    await local_service.assign_task(
+        "conversation", TaskInput(provider_id=ENVIRONMENT_PROVIDER_ID, model="gemma-3-12b-it")
+    )
+    await local_service.session_models()
+    await local_service.session_models()
+
+    assert warm_ups.models == [LOCAL_MODEL, "gemma-3-12b-it", "gemma-3-12b-it"]
+
+
+async def test_a_conversation_on_a_saved_provider_warms_up_nothing(
+    local_service: LlmService, warm_ups: WarmUps
+) -> None:
+    """The learner picked an API at first run: no local model to load."""
+    await local_service.add_provider(ANTHROPIC_AT_WORK)
+    await local_service.assign_task("conversation", TaskInput(provider_id="p1", model="sonnet"))
+
+    models = await local_service.session_models()
+
+    assert models.conversation_task.provider_id == "p1"
+    assert warm_ups.models == []
+
+
+async def test_other_tasks_do_not_warm_up(local_service: LlmService, warm_ups: WarmUps) -> None:
+    """Only a conversation's start loads ahead: the note-taker's calls load on demand."""
+    await local_service.task_model("notes")
+
+    assert warm_ups.models == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            ProviderError(
+                "unavailable", "The provider failed (HTTP 500): model name=x failed to load"
+            ),
+            id="load-error",
+        ),
+        pytest.param(
+            EngineUnavailable(
+                "router", "router could not start (llama-server): Exec format error."
+            ),
+            id="router-down",
+        ),
+        pytest.param(RuntimeError("an unexpected failure"), id="any-exception"),
+    ],
+)
+async def test_warm_up_failure_does_not_block_the_conversation(
+    local_service: LlmService,
+    factory: ScriptedFactory,
+    warm_ups: WarmUps,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    """Review Focus 3: a model too big for the GPU, or a router that is down. The conversation
+    still starts, and its replies show the provider's error themselves; the warm-up's failure
+    is logged, never raised."""
+    warm_ups.error = error
+
+    with caplog.at_level(logging.WARNING, logger=llm_service.__name__):
+        models = await local_service.session_models()
+
+    assert warm_ups.models == [LOCAL_MODEL]
+    assert models.conversation is factory.built_for(LOCAL_MODEL)
+    assert "".join([chunk async for chunk in models.conversation.stream(llm_service.TEST_PROMPT)])
+    warnings = [
+        record
+        for record in caplog.records
+        if record.name == llm_service.__name__ and record.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert LOCAL_MODEL in warnings[0].getMessage()
 
 
 async def test_task_model_follows_conversation(

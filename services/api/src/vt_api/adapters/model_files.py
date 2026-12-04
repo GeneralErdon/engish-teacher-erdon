@@ -19,6 +19,12 @@ being downloaded (an empty one, from an older api, means the whole repository), 
 removal there spares the files that are complete: only orphan `*.incomplete` blobs, dangling
 snapshot links and the marker go, and the folder goes once no snapshot file is left and no
 download of ours writes into it.
+
+With `resume` (the all-in-one app), a download that fails, or that the api's shutdown or death
+cuts, keeps what it wrote and its marker: the next download of that model continues it (the
+worker's `--resume`). Only the learner's `cancel()` and `delete()` remove those files, and
+`cleanup()` leaves them. A whole repository (Kokoro: two files) counts as present once its
+`refs/main` snapshot holds its files and nothing of ours is unfinished in it.
 """
 
 import asyncio
@@ -37,6 +43,8 @@ import anyio
 from huggingface_hub import HfApi
 from huggingface_hub.file_download import repo_folder_name
 
+from vt_api.adapters.local_processes import _die_with_parent
+from vt_api.adapters.model_download import EXIT_DISK_FULL, RESUME
 from vt_api.domain.speech import SpeechSettingsError, split_model_id
 from vt_contracts.speech import DownloadProgress
 
@@ -86,6 +94,8 @@ class HfModelFiles:
         total_size: Callable[[str], Awaitable[int]] = hub_total_size,
         worker: Sequence[str] = (sys.executable, "-m", "vt_api.adapters.model_download"),
         poll_s: float = 0.5,
+        resume: bool = False,
+        isolated: bool = False,
     ) -> None:
         self._cache_dir = cache_dir
         self._single_file_folders = {
@@ -94,6 +104,12 @@ class HfModelFiles:
         self._total_size = total_size
         self._worker = tuple(worker)
         self._poll_s = poll_s
+        self._resume = resume
+        # Local mode: the bundled CPython runs the worker as the app runs the api (`-I`, no
+        # PYTHON* variables: the learner's user site and PYTHONPATH stay out), and on Linux it
+        # dies with the api, as the engines do.
+        self._isolated = isolated
+        self._cancelled_by_learner = False
         self._task: asyncio.Task[Any] | None = None
         self._progress: tuple[str, DownloadProgress] | None = None
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -105,12 +121,18 @@ class HfModelFiles:
     async def download(self, model_id: str) -> None:
         repo = self._repo(model_id)
         self._task = asyncio.current_task()
+        self._cancelled_by_learner = False
         self._progress = (model_id, DownloadProgress(done_bytes=0, total_bytes=None))
         try:
             total = await self._size(model_id)
             self._progress = (model_id, DownloadProgress(done_bytes=0, total_bytes=total))
-            await self._check_space(model_id, total)
-            await self._run_worker(model_id, repo, total)
+            # Whose partial the folder keeps now: another file's stays that file's.
+            previous = await anyio.to_thread.run_sync(_marked_model, repo)
+            baseline, already = await anyio.to_thread.run_sync(
+                self._baseline, repo, model_id, previous
+            )
+            await self._check_space(model_id, max(total - already, 0))
+            await self._run_worker(model_id, repo, total, baseline, previous)
         finally:
             self._task = None
             self._progress = None
@@ -119,6 +141,7 @@ class HfModelFiles:
         task = self._task
         if task is None:
             return
+        self._cancelled_by_learner = True  # its partial files go, even with resume
         if not task.cancelling():  # a second cancel would cut the first one's cleanup short
             task.cancel()
         await asyncio.wait({task})
@@ -131,6 +154,8 @@ class HfModelFiles:
                 await anyio.to_thread.run_sync(_delete, repo)
             else:
                 await anyio.to_thread.run_sync(_delete_file, repo, file)
+                if self._resume and _marked_model(repo) == model_id:  # a kept partial of it
+                    await anyio.to_thread.run_sync(_remove_partial_files, repo)
         except OSError as error:
             raise SpeechSettingsError(
                 500, f"Could not delete {model_id}: {error.strerror or error}"
@@ -145,7 +170,12 @@ class HfModelFiles:
     async def snapshot_path(self, model_id: str) -> str | None:
         return await anyio.to_thread.run_sync(self._snapshot_path, model_id)
 
+    async def snapshot_dir(self, model_id: str) -> str | None:
+        return await anyio.to_thread.run_sync(self._snapshot_dir, model_id)
+
     def cleanup(self) -> None:
+        if self._resume:  # what an interrupted download left is where the next one continues
+            return
         quiet_since = time.time() - STALE_AFTER_S
         for repo in self._cache_dir.glob("models--*"):
             if _is_partial(repo) and _last_change(repo) < quiet_since:
@@ -163,8 +193,32 @@ class HfModelFiles:
         return {
             model_id
             for model_id in model_ids
-            if model_id not in downloading and self._snapshot_path(model_id) is not None
+            if model_id not in downloading
+            and (
+                self._snapshot_path(model_id)
+                if split_model_id(model_id)[1] is not None
+                else self._snapshot_dir(model_id)
+            )
+            is not None
         }
+
+    def _snapshot_dir(self, model_id: str) -> str | None:
+        """A whole repository's snapshot folder, once it is complete: `refs/main` names a
+        snapshot that holds files, no link dangles, and no download of ours is unfinished."""
+        if split_model_id(model_id)[1] is not None:
+            return None
+        repo = self._repo(model_id)
+        if _is_partial(repo):
+            return None
+        try:
+            revision = (repo / "refs" / "main").read_text().strip()
+        except OSError:
+            return None
+        snapshot = repo / "snapshots" / revision
+        entries = [entry for entry in snapshot.rglob("*") if not entry.is_dir()]
+        if not revision or not entries or any(not entry.exists() for entry in entries):
+            return None
+        return snapshot.relative_to(self._cache_dir).as_posix()
 
     def _snapshot_path(self, model_id: str) -> str | None:
         file = split_model_id(model_id)[1]
@@ -180,6 +234,36 @@ class HfModelFiles:
             if (snapshot / file).is_file():
                 return (snapshot / file).relative_to(self._cache_dir).as_posix()
         return None
+
+    def _baseline(self, repo: Path, model_id: str, previous: str | None) -> tuple[int, int]:
+        """The folder's bytes that are not this download's (those of its other files), and the
+        bytes of it already there. With `resume`, an earlier attempt's partial of this model
+        counts as progress; another model's kept partial does not."""
+        on_disk = _bytes_on_disk(repo)
+        if not self._resume:
+            return (0 if split_model_id(model_id)[1] is None else on_disk), 0
+        if split_model_id(model_id)[1] is None:
+            return 0, on_disk
+        if previous is not None and previous != model_id:  # the partials there are another's
+            return on_disk, 0
+        baseline = _bytes_on_disk(repo, complete_only=True)
+        return baseline, on_disk - baseline
+
+    def _finish(self, repo: Path, model_id: str, previous: str | None) -> None:
+        """After a success: a sibling's kept partial keeps its marker; else what is left
+        unfinished is an older version's, of no use now (with `resume`)."""
+        if (
+            self._resume
+            and previous is not None
+            and previous != model_id
+            and _orphan_partials(repo)
+        ):
+            _mark_downloading(repo, previous)
+            return
+        _unmark(repo)
+        if self._resume:
+            for part in _orphan_partials(repo):
+                part.unlink(missing_ok=True)
 
     def _repo(self, model_id: str) -> Path:
         """`models--{org}--{name}`. Raises `ValueError` for an id the Hub would refuse, so no
@@ -214,9 +298,9 @@ class HfModelFiles:
                 502, f"Could not get the size of {model_id} from Hugging Face: {error}"
             ) from error
 
-    async def _check_space(self, model_id: str, total: int) -> None:
-        """Refuse a download that would not fit with 10 % to spare."""
-        needed = total + total // 10
+    async def _check_space(self, model_id: str, missing: int) -> None:
+        """Refuse a download whose missing bytes would not fit with 10 % to spare."""
+        needed = missing + missing // 10
         free = (await anyio.to_thread.run_sync(shutil.disk_usage, self._cache_dir)).free
         if free < needed:
             raise SpeechSettingsError(
@@ -225,36 +309,63 @@ class HfModelFiles:
                 f"and {free // _MB} MB are free.",
             )
 
-    async def _run_worker(self, model_id: str, repo: Path, total: int) -> None:
+    async def _run_worker(
+        self, model_id: str, repo: Path, total: int, baseline: int, previous: str | None
+    ) -> None:
         process: asyncio.subprocess.Process | None = None
         try:
             await anyio.to_thread.run_sync(_mark_downloading, repo, model_id)
-            baseline = (
-                await anyio.to_thread.run_sync(_bytes_on_disk, repo)
-                if split_model_id(model_id)[1] is not None
-                else 0
-            )
             process = await asyncio.create_subprocess_exec(
-                *self._worker,
+                *self._command(),
                 model_id,
                 str(self._cache_dir),
+                *([RESUME] if self._resume else []),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
-                env={**os.environ, **_WORKER_ENV},
+                env=self._environment(),
+                **self._lifetime(),
             )
             stderr = await self._watch(process, model_id, repo, total, baseline)
         except BaseException:  # cancelled: the worker must not outlive the download
-            await asyncio.shield(self._discard(process, repo))
+            if self._resume and not self._cancelled_by_learner:  # the api stops: keep it
+                if process is not None:
+                    await asyncio.shield(_stop(process))
+            else:
+                await asyncio.shield(self._discard(process, repo))
             raise
         if process.returncode != 0:
-            await anyio.to_thread.run_sync(self._remove_partial, repo)
+            if not self._resume:
+                await anyio.to_thread.run_sync(self._remove_partial, repo)
             text = stderr.decode(errors="replace")
+            if process.returncode == EXIT_DISK_FULL:
+                logger.warning("Downloading %s filled the disk:\n%s", model_id, text)
+                raise SpeechSettingsError(
+                    507,
+                    f"Not enough disk space to finish {model_id}: free some space, then try "
+                    "again" + (" to continue it." if self._resume else "."),
+                )
             logger.warning("Downloading %s failed:\n%s", model_id, text)
             lines = text.strip().splitlines()
             reason = lines[-1] if lines else f"the worker exited with code {process.returncode}"
             raise SpeechSettingsError(502, f"Downloading {model_id} failed: {reason}")
-        await anyio.to_thread.run_sync(_unmark, repo)
+        await anyio.to_thread.run_sync(self._finish, repo, model_id, previous)
+
+    def _command(self) -> tuple[str, ...]:
+        if not self._isolated:
+            return self._worker
+        return (self._worker[0], "-I", *self._worker[1:])
+
+    def _environment(self) -> dict[str, str]:
+        environment = {**os.environ, **_WORKER_ENV}
+        if self._isolated:
+            return {k: v for k, v in environment.items() if not k.upper().startswith("PYTHON")}
+        return environment
+
+    def _lifetime(self) -> dict[str, Any]:
+        if self._isolated and sys.platform == "linux":
+            return {"preexec_fn": _die_with_parent(os.getpid())}
+        return {}
 
     async def _watch(
         self,
@@ -308,11 +419,14 @@ def _unmark(repo: Path) -> None:
     (repo / DOWNLOADING_MARKER).unlink(missing_ok=True)
 
 
-def _bytes_on_disk(repo: Path) -> int:
-    """The size of the repo's blobs, those still being written included."""
+def _bytes_on_disk(repo: Path, *, complete_only: bool = False) -> int:
+    """The size of the repo's blobs, those still being written included unless
+    `complete_only`."""
     size = 0
     with suppress(FileNotFoundError):  # no blobs yet
         for blob in (repo / "blobs").iterdir():
+            if complete_only and blob.name.endswith(".incomplete"):
+                continue
             with suppress(FileNotFoundError):  # renamed when complete, since it was listed
                 size += blob.stat().st_size
     return size
@@ -363,13 +477,21 @@ def _snapshot_links(repo: Path) -> list[Path]:
     return [link for snapshot in (repo / "snapshots").glob("*") for link in snapshot.glob("*")]
 
 
+def _orphan_partials(repo: Path) -> list[Path]:
+    """The unfinished blobs that no finished blob of the same etag stands beside."""
+    blobs = repo / "blobs"
+    return [
+        part
+        for part in blobs.glob("*.incomplete")
+        if not (blobs / part.name.split(".", 1)[0]).exists()
+    ]
+
+
 def _remove_partial_files(repo: Path) -> None:
     """Remove what an unfinished single-file download left, sparing the complete files: the
     orphan blobs, the links to them, the marker, and the folder when nothing else is in it."""
-    blobs = repo / "blobs"
-    for part in blobs.glob("*.incomplete"):
-        if not (blobs / part.name.split(".", 1)[0]).exists():
-            part.unlink(missing_ok=True)
+    for part in _orphan_partials(repo):
+        part.unlink(missing_ok=True)
     for link in _snapshot_links(repo):
         if link.is_symlink() and not link.exists():
             link.unlink(missing_ok=True)

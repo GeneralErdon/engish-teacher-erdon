@@ -4,7 +4,7 @@ task uses, model lists and connection tests; and the chat models a conversation 
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -28,6 +28,7 @@ from vt_api.domain.llm import (
 )
 from vt_api.ports.llm import ChatModel, ChatModelFactory, LlmConfigRepository
 from vt_contracts.llm import (
+    ENVIRONMENT_PROVIDER_ID,
     ConnectionTestResult,
     LlmSettingsView,
     LlmTask,
@@ -79,7 +80,11 @@ class LlmService:
         chat_models: ChatModelFactory,
         environment: LlmConfig,
         new_id: Callable[[], str] = _new_id,
+        warm_up: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
+        """`warm_up`: local mode loads the conversation's local model when a conversation
+        starts, so the first reply is not slowed by loading."""
+        self._warm_up = warm_up
         self._repository = repository
         self._chat_models = chat_models
         self._environment = environment
@@ -184,6 +189,18 @@ class LlmService:
             ok=True, latency_ms=latency_ms, reply=reply.strip()[:MAX_REPLY_CHARS]
         )
 
+    async def _warm(self, model: str) -> None:
+        """Never in the conversation's way: a model that does not load shows in its reply."""
+        assert self._warm_up is not None  # noqa: S101 (checked by the caller)
+        try:
+            await self._warm_up(model)
+        except Exception as error:
+            logger.warning(
+                "Could not load the local model %s ahead of the conversation: %s",
+                model,
+                getattr(error, "message", error),
+            )
+
     async def task_model(self, task: LlmTask) -> TaskModel:
         """The model `task` uses right now, following the conversation where it does."""
         resolved = resolve_task(await self.config(), task)
@@ -199,6 +216,8 @@ class LlmService:
             conversation.config.model,
         )
         conversation_model = self._chat_models(conversation.config)
+        if self._warm_up is not None and conversation.provider_id == ENVIRONMENT_PROVIDER_ID:
+            await self._warm(conversation.config.model)
         return SessionModels(
             conversation=conversation_model,
             conversation_task=conversation,

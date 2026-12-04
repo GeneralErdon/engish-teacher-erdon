@@ -5,13 +5,16 @@ plain HTTP. Nothing here touches the network, the real worker command or `HfApi`
 """
 
 import asyncio
+import json
 import os
 import shutil
+import signal
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import huggingface_hub
 import pytest
@@ -666,3 +669,716 @@ def test_cleanup_removes_a_single_file_repo_with_nothing_complete(cache: Path) -
     HfModelFiles(cache, single_file_repos={GGML})
 
     assert not repo.exists()
+
+
+# ---------------------------------------------------------------- whole repositories
+
+KOKORO = "ggml-org/Kokoro-82M-GGUF"
+KOKORO_REPO = "models--ggml-org--Kokoro-82M-GGUF"
+KOKORO_FILES = (("Kokoro-82M-F32.gguf", "aaa"), ("mmproj-Kokoro-82M-F16.gguf", "bbb"))
+REV = "c0ffee" + "0" * 34
+
+
+def kokoro_repo(
+    cache: Path, *, files: Sequence[tuple[str, str | None]] = KOKORO_FILES, refs: bool = True
+) -> Path:
+    """Kokoro as `huggingface_hub` leaves it: both files linked in the snapshot `refs/main`
+    names."""
+    repo = cache / KOKORO_REPO
+    (repo / "refs").mkdir(parents=True)
+    if refs:
+        (repo / "refs" / "main").write_text(REV)
+    for file, etag in files:
+        link(repo, REV, file, etag)
+    return repo
+
+
+async def test_present_accepts_whole_repositories(cache: Path) -> None:
+    repo = kokoro_repo(cache)
+    files: ModelFiles = HfModelFiles(cache)
+
+    assert await files.present({KOKORO, "org/absent"}) == {KOKORO}
+
+    unfinished = repo / "blobs" / "ccc.incomplete"  # a third file, not finished
+    unfinished.write_bytes(b"x")
+    assert await files.present({KOKORO}) == set()
+    unfinished.unlink()
+
+    (repo / DOWNLOADING_MARKER).write_text(KOKORO)  # a download of ours writes into it
+    assert await files.present({KOKORO}) == set()
+    (repo / DOWNLOADING_MARKER).write_text("")  # an older api's marker
+    assert await files.present({KOKORO}) == set()
+    (repo / DOWNLOADING_MARKER).unlink()
+    assert await files.present({KOKORO}) == {KOKORO}
+
+    (repo / "refs" / "main").unlink()
+    assert await files.present({KOKORO}) == set()
+
+
+async def test_a_finished_blob_beside_a_stray_incomplete_is_present(cache: Path) -> None:
+    # huggingface_hub names each attempt's temporary file uniquely: a killed attempt leaves
+    # one beside the blob a later attempt finished.
+    repo = kokoro_repo(cache)
+    (repo / "blobs" / "aaa.1a2b3c4d.incomplete").write_bytes(b"x")
+    (repo / "blobs" / "bbb.incomplete").write_bytes(b"x")  # our worker's fixed name
+
+    assert await HfModelFiles(cache).present({KOKORO}) == {KOKORO}
+
+
+@pytest.mark.parametrize(
+    "broken",
+    ["dangling link", "no snapshot of refs/main", "empty snapshot", "no snapshots"],
+)
+async def test_a_whole_repository_that_is_not_complete_is_absent(cache: Path, broken: str) -> None:
+    match broken:
+        case "dangling link":  # a blob that is gone
+            kokoro_repo(cache, files=[KOKORO_FILES[0], ("mmproj-Kokoro-82M-F16.gguf", None)])
+        case "no snapshot of refs/main":  # the revision moved: no file of it yet
+            repo = kokoro_repo(cache)
+            (repo / "refs" / "main").write_text("d" * 40)
+        case "empty snapshot":
+            repo = kokoro_repo(cache, files=[])
+            (repo / "snapshots" / REV).mkdir(parents=True)
+        case _:
+            kokoro_repo(cache, files=[])
+    files = HfModelFiles(cache)
+
+    assert await files.present({KOKORO}) == set()
+    assert await files.snapshot_dir(KOKORO) is None
+
+
+async def test_a_whole_repository_of_copies_is_present(cache: Path) -> None:
+    # Where symlinks are not allowed (Windows without developer mode), huggingface_hub moves
+    # the blob into the snapshot.
+    repo = kokoro_repo(cache, files=[])
+    snapshot = repo / "snapshots" / REV
+    snapshot.mkdir(parents=True)
+    for file, _etag in KOKORO_FILES:
+        (snapshot / file).write_bytes(b"x" * 10)
+
+    assert await HfModelFiles(cache).present({KOKORO}) == {KOKORO}
+
+
+async def test_present_mixes_whole_repositories_and_single_files(cache: Path) -> None:
+    kokoro_repo(cache)
+    ggml_repo(cache, files=BASE_AND_SMALL)
+    files = ggml_files(cache)
+
+    assert await files.present({KOKORO, BASE, SMALL, MEDIUM, "org/absent"}) == {
+        KOKORO,
+        BASE,
+        SMALL,
+    }
+
+
+async def test_snapshot_dir(cache: Path) -> None:
+    repo = kokoro_repo(cache)
+    files: ModelFiles = HfModelFiles(cache)
+
+    folder = await files.snapshot_dir(KOKORO)
+
+    assert folder == f"{KOKORO_REPO}/snapshots/{REV}"  # POSIX, relative to the cache
+    assert all((cache / folder / file).is_file() for file, _etag in KOKORO_FILES)
+    assert await files.snapshot_dir("org/absent") is None
+
+    (repo / DOWNLOADING_MARKER).write_text(KOKORO)
+    assert await files.snapshot_dir(KOKORO) is None
+    (repo / DOWNLOADING_MARKER).unlink()
+    (repo / "blobs" / "ccc.incomplete").write_bytes(b"x")
+    assert await files.snapshot_dir(KOKORO) is None
+
+
+# ---------------------------------------------------------------- downloads that resume
+
+# Arguments: a plan file and a log file; then what the real worker gets: the model id, the
+# cache folder and, with resume, `--resume`. Each run takes the first step of the plan (a JSON
+# list), logs its arguments and the size of the partial blob it found, waits `wait` seconds,
+# then appends 100 bytes every `pause` seconds to `blobs/<etag>.incomplete` (`etag` defaults to
+# f00d; a fixed name, as the real worker with `--resume` does) until it holds `until` bytes.
+# With `hold` ([bytes, gate file]), once the partial holds that many bytes it writes no more
+# until the gate file exists (10 s at most): a test reads the progress at a known point however
+# loaded the machine is. Then, by `mode`:
+#   ok:   renames it `blobs/<etag>`, links `snapshots/<REV>/<file>` to it (`model.gguf` for a
+#         whole repository), writes refs/main;
+#   fail: exits 1, "Connection reset by peer";
+#   full: exits 28 (`EXIT_DISK_FULL`), "No space left on device".
+RESUMABLE_WORKER = f"""\
+import json
+import sys
+import time
+from pathlib import Path
+
+plan_file, log_file, *args = sys.argv[1:]
+model_id, cache_dir = args[:2]
+plan = json.loads(Path(plan_file).read_text())
+step = plan.pop(0)
+Path(plan_file).write_text(json.dumps(plan))
+repo = Path(cache_dir) / ("models--" + "--".join(model_id.split("/")[:2]))
+etag = step.get("etag", "f00d")
+part = repo / "blobs" / (etag + ".incomplete")
+found = part.stat().st_size if part.exists() else None
+with open(log_file, "a") as log:
+    log.write(json.dumps({{"args": args, "found": found}}) + "\\n")
+time.sleep(step.get("wait", 0))
+hold = step.get("hold")
+while not part.exists() or part.stat().st_size < step.get("until", {TOTAL}):
+    if hold is not None and (part.stat().st_size if part.exists() else 0) >= hold[0]:
+        deadline = time.monotonic() + 10
+        while not Path(hold[1]).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        hold = None
+    part.parent.mkdir(parents=True, exist_ok=True)  # alive after a cancel, it would show
+    with part.open("ab") as blob:
+        blob.write(b"x" * 100)
+    time.sleep(step.get("pause", 0.01))
+if step["mode"] == "fail":
+    sys.exit("Connection reset by peer")
+if step["mode"] == "full":
+    sys.stderr.write("No space left on device\\n")
+    sys.exit(28)
+part.rename(repo / "blobs" / etag)
+snapshot = repo / "snapshots" / "{REV}"
+snapshot.mkdir(parents=True, exist_ok=True)
+name = model_id.split("/")[2] if model_id.count("/") == 2 else "model.gguf"
+(snapshot / name).unlink(missing_ok=True)
+(snapshot / name).symlink_to("../../blobs/" + etag)
+(repo / "refs").mkdir(exist_ok=True)
+(repo / "refs" / "main").write_text("{REV}")
+"""
+
+# A worker that would write for ten seconds: the tests end it long before.
+HANG = {"mode": "ok", "until": 10_000, "pause": 0.1}
+
+
+class Planned:
+    """The resumable fake worker, its plan and what each run logged."""
+
+    def __init__(self, tmp_path: Path, *steps: dict[str, object]) -> None:
+        script = tmp_path / "resumable_worker.py"
+        script.write_text(RESUMABLE_WORKER)
+        self._plan = tmp_path / "plan.json"
+        self._plan.write_text(json.dumps(list(steps)))
+        self._log = tmp_path / "runs.jsonl"
+        self.command = (sys.executable, str(script), str(self._plan), str(self._log))
+
+    def runs(self) -> list[dict[str, Any]]:
+        if not self._log.exists():
+            return []
+        return [json.loads(line) for line in self._log.read_text().splitlines()]
+
+
+def resumable(
+    cache: Path, worker: Planned, *, resume: bool = True, single_file_repos: Sequence[str] = ()
+) -> HfModelFiles:
+    return HfModelFiles(
+        cache,
+        single_file_repos=single_file_repos,
+        total_size=sized(TOTAL),
+        worker=worker.command,
+        poll_s=0.01,
+        resume=resume,
+    )
+
+
+def partial(cache: Path, repo: str = REPO) -> Path:
+    return cache / repo / "blobs" / "f00d.incomplete"
+
+
+async def watch(files: HfModelFiles, download: asyncio.Task[None]) -> list[int]:
+    """Every progress reading while the worker writes (its total known), until it ends."""
+    seen: list[int] = []
+    while not download.done():
+        if (current := files.progress()) is not None and current[1].total_bytes == TOTAL:
+            seen.append(current[1].done_bytes)
+        await asyncio.sleep(0.005)
+    return seen
+
+
+def open_gate(gate: Path) -> None:
+    gate.touch()
+
+
+async def held_progress(files: HfModelFiles, gate: Path) -> int:
+    """The first positive progress reading while the fake worker waits at `gate` (its `hold`),
+    then lets it go on. Nothing is written while it waits, so the reading is exact."""
+    async with asyncio.timeout(10):
+        while True:
+            if (current := files.progress()) is not None and current[1].done_bytes > 0:
+                open_gate(gate)
+                return current[1].done_bytes
+            await asyncio.sleep(0.005)
+
+
+async def until_worker_wrote(files: HfModelFiles, at_least: int = 1) -> None:
+    """Polls, as `until_bytes_on_disk`, for `at_least` bytes."""
+    async with asyncio.timeout(10):
+        while True:
+            if (current := files.progress()) is not None and current[1].done_bytes >= at_least:
+                return
+            await asyncio.sleep(0.005)
+
+
+async def test_resume_keeps_partial_blobs_after_a_failure(tmp_path: Path, cache: Path) -> None:
+    gate = tmp_path / "gate"
+    worker = Planned(
+        tmp_path,
+        {"mode": "fail", "until": 500},
+        {"mode": "ok", "hold": [0, str(gate)]},  # writes nothing until the test has looked
+    )
+    files = resumable(cache, worker)
+
+    with pytest.raises(SpeechSettingsError) as caught:
+        await files.download(MODEL)
+
+    assert caught.value.status == 502
+    assert caught.value.message == "Downloading org/m failed: Connection reset by peer"
+    assert partial(cache).stat().st_size == 500  # kept, to continue
+    assert (cache / REPO / DOWNLOADING_MARKER).exists()
+    assert files.progress() is None
+    assert await files.present({MODEL}) == set()
+    assert await files.incomplete() == {MODEL}
+
+    download = asyncio.create_task(files.download(MODEL))
+    first_reading = await held_progress(files, gate)
+    seen = await watch(files, download)
+    await download
+
+    first, second = worker.runs()
+    assert first == {"args": [MODEL, str(cache), "--resume"], "found": None}
+    assert second == {"args": [MODEL, str(cache), "--resume"], "found": 500}  # not emptied
+    assert first_reading == 500  # the partial counts
+    assert seen == sorted(seen)
+    assert all(500 <= done <= TOTAL for done in seen)
+    assert (cache / REPO / "blobs" / "f00d").stat().st_size == TOTAL
+    assert not (cache / REPO / DOWNLOADING_MARKER).exists()
+    assert await files.present({MODEL}) == {MODEL}
+    assert await files.snapshot_dir(MODEL) == f"{REPO}/snapshots/{REV}"
+    assert await files.incomplete() == set()
+
+
+async def test_progress_with_resume_counts_only_the_partial_beyond_complete_blobs(
+    tmp_path: Path, cache: Path
+) -> None:
+    # A single-file repository: a complete 1 000-byte sibling and a 300-byte partial of ours.
+    repo = ggml_repo(cache, files=[("r2", "ggml-small.en-q8_0.bin", "bbb")])
+    (repo / "blobs" / "bbb").write_bytes(b"x" * 1000)
+    (repo / "blobs" / "f00d.incomplete").write_bytes(b"x" * 300)
+    (repo / DOWNLOADING_MARKER).write_text(BASE)
+    gate = tmp_path / "gate"
+    worker = Planned(tmp_path, {"mode": "ok", "hold": [0, str(gate)]})
+    files = resumable(cache, worker, single_file_repos=[GGML])
+
+    download = asyncio.create_task(files.download(BASE))
+    first_reading = await held_progress(files, gate)
+    seen = await watch(files, download)
+    await download
+
+    assert first_reading == 300
+    assert all(300 <= done <= TOTAL for done in seen)
+    assert worker.runs()[0]["found"] == 300
+    assert (repo / "blobs" / "bbb").stat().st_size == 1000
+
+
+async def test_without_resume_the_worker_gets_the_model_and_the_folder_only(
+    tmp_path: Path, cache: Path
+) -> None:
+    worker = Planned(tmp_path, {"mode": "fail", "until": 500})
+    files = resumable(cache, worker, resume=False)
+
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MODEL)
+
+    assert worker.runs()[0]["args"] == [MODEL, str(cache)]
+    assert not (cache / REPO).exists()  # today's behaviour: a failure leaves nothing
+
+
+async def test_cancel_removes_partials_even_with_resume(tmp_path: Path, cache: Path) -> None:
+    worker = Planned(tmp_path, {"mode": "fail", "until": 500}, HANG)
+    files = resumable(cache, worker)
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MODEL)
+    download = asyncio.create_task(files.download(MODEL))
+    await until_worker_wrote(files, 600)
+
+    await files.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await download
+    assert files.progress() is None
+    assert not (cache / REPO).exists()
+    await asyncio.sleep(0.3)  # three steps: a worker still running would bring the folder back
+    assert not (cache / REPO).exists()
+
+
+async def test_cancel_of_a_single_file_download_with_resume_keeps_its_siblings(
+    tmp_path: Path, cache: Path
+) -> None:
+    repo = ggml_repo(cache, files=BASE_AND_SMALL)
+    worker = Planned(tmp_path, HANG)
+    files = resumable(cache, worker, single_file_repos=[GGML])
+    download = asyncio.create_task(files.download(MEDIUM))
+    await until_worker_wrote(files)
+
+    await files.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await download
+    assert not partial(cache, GGML_REPO).exists()
+    assert not (repo / DOWNLOADING_MARKER).exists()
+    assert await files.present({BASE, SMALL}) == {BASE, SMALL}
+
+
+async def test_a_shutdown_cancellation_keeps_partials_with_resume(
+    tmp_path: Path, cache: Path
+) -> None:
+    """The api shutting down cancels the download's task, not through `cancel()`: the worker
+    stops, and the partial stays for the next start (Goal 7, "by closing the app")."""
+    worker = Planned(tmp_path, HANG, {"mode": "ok"})
+    files = resumable(cache, worker)
+    download = asyncio.create_task(files.download(MODEL))
+    await until_worker_wrote(files)
+
+    download.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await download
+
+    assert files.progress() is None
+    kept = partial(cache).stat().st_size
+    assert kept > 0
+    assert (cache / REPO / DOWNLOADING_MARKER).exists()
+    await asyncio.sleep(0.3)  # three steps: a worker still running would grow the partial
+    assert partial(cache).stat().st_size == kept
+
+    await files.download(MODEL)
+
+    assert worker.runs()[1]["found"] == kept
+    assert await files.present({MODEL}) == {MODEL}
+
+
+async def test_a_shutdown_cancellation_without_resume_removes_the_partial(
+    tmp_path: Path, cache: Path
+) -> None:
+    files = hf_files(cache, fake_worker(tmp_path, steps=1000, pause=0.01))
+    download = asyncio.create_task(files.download(MODEL))
+    await until_bytes_on_disk(files)
+
+    download.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await download
+
+    assert not (cache / REPO).exists()
+
+
+def stale_partials(cache: Path) -> tuple[Path, Path, Path]:
+    """A whole repository and a single-file one that a killed api left half-written, and a
+    whole repository with an unfinished blob and no marker; all quiet for long."""
+    killed = make_repo(cache, "org/killed", blobs=("f00d.incomplete",), marked=True)
+    ggml = ggml_repo(cache, files=BASE_AND_SMALL)
+    (ggml / "blobs" / "f00d.incomplete").write_bytes(b"x" * 10)
+    (ggml / DOWNLOADING_MARKER).write_text(MEDIUM)
+    unmarked = make_repo(cache, "org/unmarked", blobs=("aaa", "f00d.incomplete"))
+    return gone_quiet(killed), gone_quiet(ggml), gone_quiet(unmarked)
+
+
+def test_cleanup_spares_resumable_partials(cache: Path) -> None:
+    killed, ggml, unmarked = stale_partials(cache)
+
+    files = HfModelFiles(cache, single_file_repos={GGML}, resume=True)
+    files.cleanup()
+
+    assert (killed / "blobs" / "f00d.incomplete").stat().st_size == 10
+    assert (killed / DOWNLOADING_MARKER).exists()
+    assert (ggml / "blobs" / "f00d.incomplete").stat().st_size == 10
+    assert (ggml / DOWNLOADING_MARKER).read_text() == MEDIUM
+    assert (unmarked / "blobs" / "f00d.incomplete").exists()
+
+
+def test_cleanup_without_resume_still_removes_stale_partials(cache: Path) -> None:
+    killed, ggml, unmarked = stale_partials(cache)
+
+    HfModelFiles(cache, single_file_repos={GGML})
+
+    assert not killed.exists()
+    assert not unmarked.exists()
+    assert not (ggml / "blobs" / "f00d.incomplete").exists()
+    assert not (ggml / DOWNLOADING_MARKER).exists()
+    assert (ggml / "snapshots" / "r2" / "ggml-base.en.bin").exists()
+
+
+async def test_disk_full_during_download_keeps_the_partial_with_resume(
+    tmp_path: Path, cache: Path
+) -> None:
+    """Review Focus 4: the space check passed, then the disk filled up. The learner frees
+    space and tries again: the download continues."""
+    worker = Planned(tmp_path, {"mode": "full", "until": 500}, {"mode": "ok"})
+    files = resumable(cache, worker)
+
+    with pytest.raises(SpeechSettingsError) as caught:
+        await files.download(MODEL)
+
+    assert caught.value.status == 507
+    assert caught.value.message.startswith("Not enough disk space to finish org/m")
+    assert partial(cache).stat().st_size == 500
+    assert (cache / REPO / DOWNLOADING_MARKER).exists()
+    assert files.progress() is None
+
+    await files.download(MODEL)  # "Try again"
+
+    assert worker.runs()[1] == {"args": [MODEL, str(cache), "--resume"], "found": 500}
+    assert await files.present({MODEL}) == {MODEL}
+
+
+async def test_disk_full_during_download_without_resume_removes_the_partial(
+    tmp_path: Path, cache: Path
+) -> None:
+    worker = Planned(tmp_path, {"mode": "full", "until": 500})
+    files = resumable(cache, worker, resume=False)
+
+    with pytest.raises(SpeechSettingsError) as caught:
+        await files.download(MODEL)
+
+    assert caught.value.status == 507
+    assert caught.value.message.startswith("Not enough disk space to finish org/m")
+    assert not (cache / REPO).exists()
+
+
+async def test_delete_removes_a_resumable_partial(tmp_path: Path, cache: Path) -> None:
+    worker = Planned(tmp_path, {"mode": "fail", "until": 500})
+    files = resumable(cache, worker)
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MODEL)
+
+    await files.delete(MODEL)
+
+    assert not (cache / REPO).exists()
+    assert await files.incomplete() == set()
+
+
+async def test_delete_removes_the_resumable_partial_of_a_single_file(
+    tmp_path: Path, cache: Path
+) -> None:
+    """The learner gives up on a half-downloaded file: its partial goes, its siblings stay."""
+    repo = ggml_repo(cache, files=BASE_AND_SMALL)
+    worker = Planned(tmp_path, {"mode": "fail", "until": 500})
+    files = resumable(cache, worker, single_file_repos=[GGML])
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MEDIUM)
+    assert partial(cache, GGML_REPO).exists()
+
+    await files.delete(MEDIUM)
+
+    assert not partial(cache, GGML_REPO).exists()
+    assert not (repo / DOWNLOADING_MARKER).exists()
+    assert await files.incomplete() == set()
+    assert await files.present({BASE, SMALL}) == {BASE, SMALL}
+
+
+async def test_try_again_needs_room_only_for_what_is_left(
+    tmp_path: Path, cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review Focus 4: the disk filled up 500 bytes into a 1 000-byte model. The learner frees
+    room for the rest, with a margin, but not for the whole model again: "Try again" continues,
+    as the partial already holds the first half."""
+    worker = Planned(tmp_path, {"mode": "full", "until": 500}, {"mode": "ok"})
+    files = resumable(cache, worker)
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MODEL)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: SimpleNamespace(free=700))
+
+    await files.download(MODEL)
+
+    assert worker.runs()[1]["found"] == 500
+    assert await files.present({MODEL}) == {MODEL}
+
+
+async def test_a_sibling_download_does_not_count_another_files_partial(
+    tmp_path: Path, cache: Path
+) -> None:
+    """Medium failed and kept 500 bytes. Base, a sibling in the same folder, then downloads:
+    its progress is its own bytes only. Medium's partial survives it, and continues later."""
+    repo = ggml_repo(cache, files=[("r2", "ggml-small.en-q8_0.bin", "bbb")])
+    gate = tmp_path / "gate"
+    worker = Planned(
+        tmp_path,
+        {"mode": "fail", "until": 500, "etag": "0dd"},
+        {"mode": "ok", "etag": "ba5e", "hold": [100, str(gate)]},
+        {"mode": "ok", "etag": "0dd"},
+    )
+    files = resumable(cache, worker, single_file_repos=[GGML])
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MEDIUM)
+
+    download = asyncio.create_task(files.download(BASE))
+    # Base writes 100 bytes, then waits: medium's 500 bytes are not base's progress.
+    first_reading = await held_progress(files, gate)
+    await download
+
+    assert first_reading == 100
+    assert (repo / "blobs" / "0dd.incomplete").stat().st_size == 500
+    await files.download(MEDIUM)
+    assert worker.runs()[2]["found"] == 500
+    assert await files.present({BASE, SMALL, MEDIUM}) == {BASE, SMALL, MEDIUM}
+
+
+async def test_delete_frees_a_kept_partial_after_a_sibling_download(
+    tmp_path: Path, cache: Path
+) -> None:
+    """Medium failed and kept 500 bytes; base then downloaded into the same folder. The
+    learner gives up on medium: its partial goes, nothing else."""
+    repo = ggml_repo(cache, files=[("r2", "ggml-small.en-q8_0.bin", "bbb")])
+    worker = Planned(
+        tmp_path,
+        {"mode": "fail", "until": 500, "etag": "0dd"},
+        {"mode": "ok", "etag": "ba5e"},
+    )
+    files = resumable(cache, worker, single_file_repos=[GGML])
+    with pytest.raises(SpeechSettingsError):
+        await files.download(MEDIUM)
+    await files.download(BASE)
+
+    await files.delete(MEDIUM)
+
+    assert not (repo / "blobs" / "0dd.incomplete").exists()
+    assert await files.present({BASE, SMALL}) == {BASE, SMALL}
+
+
+# ---------------------------------------------------------------- the worker's process
+
+# Arguments: a report file; then what the real worker gets. It writes how it was started to the
+# report (its command line as the interpreter got it, whether it runs isolated, its environment,
+# its parent, and on Linux its death signal), then exits 0, having fetched nothing.
+REPORTING_WORKER = """\
+import ctypes
+import json
+import os
+import sys
+
+report = {
+    "command": sys.orig_argv,
+    "isolated": sys.flags.isolated,
+    "environment": dict(os.environ),
+    "parent": os.getppid(),
+    "death_signal": None,
+}
+if sys.platform == "linux":
+    signal = ctypes.c_int(-1)
+    ctypes.CDLL(None, use_errno=True).prctl(2, ctypes.byref(signal))  # PR_GET_PDEATHSIG
+    report["death_signal"] = signal.value
+with open(sys.argv[1], "w", encoding="utf-8") as file:
+    json.dump(report, file)
+"""
+
+
+class Reporting:
+    """The reporting fake worker, and what it reported."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.script = tmp_path / "reporting_worker.py"
+        self.script.write_text(REPORTING_WORKER)
+        self.report_file = tmp_path / "report.json"
+        self.command = (sys.executable, str(self.script), str(self.report_file))
+
+    def report(self) -> dict[str, Any]:
+        report: dict[str, Any] = json.loads(self.report_file.read_text(encoding="utf-8"))
+        return report
+
+
+def reporting_files(cache: Path, worker: Reporting, *, isolated: bool) -> HfModelFiles:
+    """As local mode builds it (`resume`), isolated or not."""
+    if not isolated:  # the argument as Docker leaves it: not given
+        return HfModelFiles(
+            cache, total_size=sized(TOTAL), worker=worker.command, poll_s=0.01, resume=True
+        )
+    return HfModelFiles(
+        cache,
+        total_size=sized(TOTAL),
+        worker=worker.command,
+        poll_s=0.01,
+        resume=True,
+        isolated=True,
+    )
+
+
+@pytest.fixture
+def learners_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The learner's own Python set-up, in the environment the api inherits from the desktop
+    app: an interpreter that honoured it would load their packages first. (The tests' own
+    `PYTHON_KEYRING_BACKEND`, from `conftest.py`, is one more.)"""
+    site = tmp_path / "learner site"
+    site.mkdir()
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    monkeypatch.setenv("PYTHONUSERBASE", str(site))
+    monkeypatch.setenv("PYTHONSTARTUP", str(site / "startup.py"))
+    monkeypatch.setenv("PythonMixedCase", "seen")
+    monkeypatch.setenv("pythonlowercase", "seen")
+    monkeypatch.setenv("VOICE_TUTOR_TEST_INHERITED", "kept")
+
+
+@pytest.mark.usefixtures("learners_python")
+async def test_an_isolated_worker_ignores_the_learners_python(tmp_path: Path, cache: Path) -> None:
+    """Final review: in local mode the bundled interpreter runs the worker with `-I` (no user
+    site, no `PYTHONPATH`, not even the script's folder on `sys.path`) and without a single
+    `PYTHON*` variable, whatever its case, so neither it nor anything it starts sees the
+    learner's Python set-up. The rest of the environment, Xet off included, is as before."""
+    worker = Reporting(tmp_path)
+    files = reporting_files(cache, worker, isolated=True)
+
+    await files.download(MODEL)
+
+    report = worker.report()
+    assert report["command"] == [
+        sys.executable,
+        "-I",
+        str(worker.script),
+        str(worker.report_file),
+        MODEL,
+        str(cache),
+        "--resume",
+    ]
+    assert report["isolated"] == 1
+    environment: dict[str, str] = report["environment"]
+    assert [name for name in environment if name.upper().startswith("PYTHON")] == []
+    assert environment["HF_HUB_DISABLE_XET"] == "1"
+    assert environment["HF_HUB_DISABLE_PROGRESS_BARS"] == "1"
+    assert environment["VOICE_TUTOR_TEST_INHERITED"] == "kept"
+    assert environment["PATH"] == os.environ["PATH"]
+    assert os.environ["PYTHONPATH"]  # the api's own environment is left as it was
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_PDEATHSIG is Linux's")
+async def test_an_isolated_worker_dies_with_the_api(tmp_path: Path, cache: Path) -> None:
+    """Final review: a hard death of the api (killed, crashed) must not leave the worker
+    downloading. It starts as the engines do (`_die_with_parent`): the api's own child, with
+    SIGKILL as its parent-death signal."""
+    worker = Reporting(tmp_path)
+    files = reporting_files(cache, worker, isolated=True)
+
+    await files.download(MODEL)
+
+    report = worker.report()
+    assert report["death_signal"] == signal.SIGKILL
+    assert report["parent"] == os.getpid()  # no wrapper in between to outlive
+
+
+@pytest.mark.usefixtures("learners_python")
+async def test_a_worker_that_is_not_isolated_starts_as_before(tmp_path: Path, cache: Path) -> None:
+    """Docker: the worker command as given, and the api's whole environment with Xet off."""
+    worker = Reporting(tmp_path)
+    files = reporting_files(cache, worker, isolated=False)
+
+    await files.download(MODEL)
+
+    report = worker.report()
+    assert report["command"] == [
+        sys.executable,
+        str(worker.script),
+        str(worker.report_file),
+        MODEL,
+        str(cache),
+        "--resume",
+    ]
+    assert report["isolated"] == 0
+    environment: dict[str, str] = report["environment"]
+    assert environment["PYTHONPATH"] == os.environ["PYTHONPATH"]
+    assert {"PYTHONMIXEDCASE", "PYTHONLOWERCASE"} <= {name.upper() for name in environment}
+    assert environment["HF_HUB_DISABLE_XET"] == "1"

@@ -17,6 +17,7 @@
     "tauri": "tauri",
     "test:cov": "vitest run --coverage",
     "e2e": "playwright test --config e2e/playwright.config.ts",
+    "e2e:local": "playwright test --config e2e/local/playwright.local.config.ts",
     "types": "openapi-typescript openapi.json -o src/generated/api.d.ts",
     "types:live": "openapi-typescript ${VT_API_URL:-http://localhost:8080}/openapi.json -o src/generated/api.d.ts"
   },

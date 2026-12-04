@@ -49,16 +49,32 @@ Each phase ends with something usable and measured. Time boxes are deliberate: i
 
 ## Phase 4: One-click desktop install, no Docker (≈ 20–30 h)
 Goal: download the installer, open it, talk. Docker Compose stays as the server and home-lab install; both run the same code ([architecture.md#distribution](architecture.md#distribution)).
-- [ ] Tauri sidecars started and stopped by the app: `llama-server` and the whisper.cpp server (Vulkan builds cover AMD, NVIDIA and Intel GPUs on Linux and Windows; Metal on macOS), and the api as a self-contained executable
-- [ ] First-run setup screen: hardware detection, model choice by available VRAM/RAM, model download with progress, disk-space check
-- [ ] Pronunciation and TTS on ONNX Runtime, so no torch at runtime: wav2vec2 phoneme model exported to ONNX, Kokoro ONNX
-- [ ] Installers built in CI for Windows, Linux and macOS. Code signing (Windows) and notarization (macOS) when there is a budget for certificates
-- [ ] Measure: installer size, first-run time to first conversation, idle RAM. Stop and re-scope if the installer passes ~400 MB without models
+- [x] **Linux and Windows:** the app starts the api, with its own Python (CPython 3.14 from python-build-standalone), and the api starts `llama-server` (the local chat models and the tutor's voice, Kokoro as GGUF) and `whisper-server`: Vulkan builds for AMD, NVIDIA and Intel GPUs that fall back to the CPU, pinned with checksums in `engines.toml`. Closing the app stops everything it started, after the open conversation's note is written ([ADR 16](architecture.md#architecture-decisions-summary), [design](superpowers/specs/2026-12-03-desktop-all-in-one-design.md), 2026-12-04)
+- [x] **Linux and Windows:** first-run setup screen: hardware report (GPUs, RAM, free disk), a local chat model or an API recommended from the free GPU memory ([rule](hardware.md#what-the-first-run-recommends)), model downloads one at a time with progress that resume after an interruption, disk-space check, then into Practice (2026-12-04)
+- [x] **Linux and Windows:** local chat models in Settings → Language model (three sizes to download and uninstall) and the built-in "This computer" provider; Settings → Backend switches between this computer and another server (2026-12-04)
+- [x] **Linux and Windows:** installers built in CI in two flavours, the all-in-one `voice-tutor` and the client `voice-tutor Client`, with whisper.cpp built with Vulkan, third-party notices and no GPL code (2026-12-04)
+- [ ] macOS: the engines with Metal, and its installer
+- [ ] Pronunciation on ONNX Runtime, so no torch at runtime: the wav2vec2 phoneme model exported to ONNX. The voice no longer needs ONNX: Kokoro runs on llama.cpp
+- [ ] Code signing (Windows) and notarization (macOS) when there is a budget for certificates
+- [ ] The maintainer's [manual checklist](development.md#manual-checklist-the-all-in-one-app) on installed builds, and the measurements below
+
+### Measurements
+
+Goal 10 of the [design](superpowers/specs/2026-12-03-desktop-all-in-one-design.md#goals). Stop and re-scope if the installer passes ~400 MB without models.
+
+| Measure | Figure | Where it comes from |
+|---|---|---|
+| Installer size without models, CI builds (Linux `.deb`, `.rpm`, `.AppImage`; Windows `.exe`, `.msi`) | pending (apps.yml) | The "Installer sizes" summary of apps.yml run 47383484148 |
+| Installer size without models, a local build | `.deb` 185 MiB, `.rpm` 187 MiB, `.AppImage` 218 MiB | `just bundle-local` on Fedora, before the bundle stopped copying symbolic links as whole files: its backend was 355 MiB, and 276 MiB after that fix. The installers were not measured again. whisper.cpp in this build is the official CPU one, not CI's Vulkan build |
+| Time from first launch to the first conversation | pending the maintainer's run | The maintainer's Fedora laptop (Intel Lunar Lake), `.rpm` and `.AppImage` |
+| Idle memory | pending the maintainer's run | The same laptop |
+| Voice-to-voice latency | pending the maintainer's run | The same laptop: `heard` + `first sound` under a reply |
 
 ## Later / maybe
 - Python 3.15 once torch, onnxruntime and ctranslate2 publish cp315 wheels (one-line change: `.python-version` + `requires-python`)
 - TypeScript 7 (native compiler) once `typescript-eslint` supports it; Node 26 LTS (2026-10-28) when convenient
 - Try Astral's `ty` as the type checker once it leaves beta
 - Pipecat or WebRTC transport as an alternative to the hand-written WebSocket
+- The Docker flavour's voice on llama.cpp's Kokoro, as in the all-in-one app (it keeps Speaches for now)
 - Wake word ("hey tutor") with a local model
 - More learner L1s

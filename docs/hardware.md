@@ -39,7 +39,7 @@ extra_hosts:
 
 ## GPU speech recognition (Linux)
 
-`stt-gpu` runs whisper.cpp with Vulkan, so any GPU with a Mesa driver (RADV for AMD, ANV for Intel) can transcribe, with no ROCm and no per-vendor image. It needs `/dev/dri`, so it is **Linux only**: Docker on Windows and macOS exposes only NVIDIA GPUs. Phase 4 runs the same engine natively.
+`stt-gpu` runs whisper.cpp with Vulkan, so any GPU with a Mesa driver (RADV for AMD, ANV for Intel) can transcribe, with no ROCm and no per-vendor image. It needs `/dev/dri`, so it is **Linux only**: Docker on Windows and macOS exposes only NVIDIA GPUs. The all-in-one desktop app runs the same engine natively, on Linux and Windows ([below](#what-the-first-run-recommends)).
 
 The Vulkan drivers are the Mesa ones inside the image, not the host's, and they must support your GPU. Check it once the server runs, as you would with `vulkaninfo`: `docker compose logs stt-gpu` names each GPU whisper.cpp found, under `ggml_vulkan: Found N Vulkan devices:`. No device, or only `llvmpipe` (a software renderer), means the image's Mesa does not drive your GPU: report it and use Speaches.
 
@@ -59,6 +59,30 @@ Then pick **whisper.cpp · GPU** in **Settings → Voice** and compare the `hear
 | 12–16 GB | 12–14B instruct (e.g. Gemma 3 12B, Qwen3 14B or newer equivalents) | `large-v3-turbo` |
 
 Always leave ~2 GB of headroom when STT shares the GPU with the LLM.
+
+## What the first run recommends
+
+The all-in-one desktop app needs no profile. Its engines, llama.cpp and whisper.cpp, are Vulkan builds: they use an AMD, NVIDIA or Intel GPU, integrated ones included, and fall back to the CPU by themselves. Its first-run screen shows this computer's GPUs, RAM and free disk, and recommends where the chat model runs: **on this computer**, in one of three sizes, or **an API**. The learner confirms with one click, or picks the other option. The voice is always on this computer (Whisper small for speech recognition and Kokoro for the tutor's voice, about 0.5 GB).
+
+**The GPUs** are exactly the devices the engines will use: `llama-server --verbose --list-devices` reports each one's name, total memory and free memory.
+
+**The sizes** are Gemma 3 instruct models, Q4_K_M:
+
+| Size | Model | File | Free GPU memory it needs |
+|---|---|---|---|
+| small | Gemma 3 1B | 769 MiB | 2305 MiB |
+| medium | Gemma 3 4B | 2374 MiB | 3910 MiB |
+| large | Gemma 3 12B | 6962 MiB | 8498 MiB |
+
+**The rule** (`services/api/src/vt_api/domain/recommend.py`):
+- A size fits a GPU when its file plus 1.5 GB (1536 MiB) fits in that GPU's **free** memory. The margin holds the context, the voice and room for the desktop.
+- **An integrated GPU**, one that shares the system's memory (such as Intel Lunar Lake), is capped at **medium**, even when large would fit. Shared memory is slower, and a larger model would hurt voice-to-voice latency.
+- **Several GPUs:** the one that gives the largest size.
+- **No GPU, or none where even small fits:** the recommendation is **an API**. "On this computer" still offers the small size, marked "may be slow on this computer".
+
+Free disk is shown but does not change the recommendation: it is checked before each download instead, and one that cannot fit is refused before it starts. RAM only helps tell an integrated GPU apart, below.
+
+**Integrated or discrete?** ggml's Vulkan backend says it in `--verbose` output: `uma: 1` means the GPU shares the system's memory (the maintainer's Lunar Lake laptop reports it). Where a build does not say, a GPU that reports half the system's RAM or more counts as integrated.
 
 ## Remote access
 

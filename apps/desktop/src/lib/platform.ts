@@ -1,5 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core'
 
+import type { LocalBackend } from './local-backend'
+
 const LOCAL_API = 'http://localhost:8080'
 const SERVER_KEY = 'voice-tutor:server'
 
@@ -12,11 +14,27 @@ export interface BackendContext {
   inTauri: boolean
   /** `window.location.origin`. */
   origin: string
+  /** The all-in-one app's local backend, as main.tsx read it; `null` elsewhere. */
+  local: LocalBackend | null
+}
+
+let local: LocalBackend | null = null
+
+/** Called once by main.tsx, before the app (and its api client) loads. */
+export function setLocalBackend(backend: LocalBackend | null) {
+  local = backend
+}
+
+/** The all-in-one app's local backend as the page loaded with it; `null` elsewhere. */
+export function localBackend(): LocalBackend | null {
+  return local
 }
 
 /**
  * Where the api lives.
  *
+ * - The all-in-one app: the api it runs on this computer, or the other server chosen in Settings
+ *   → Backend (`http://localhost:8080` while its api has no address yet).
  * - A server saved in the app wins: the desktop or Android app reaching a computer on the LAN.
  * - Then `VITE_BACKEND_URL`, set at build time.
  * - The Tauri app defaults to the api on this computer.
@@ -25,6 +43,10 @@ export interface BackendContext {
  *   phone on the LAN reaches it (`just dev-lan`).
  */
 export function resolveBackendUrl(ctx: BackendContext): string {
+  if (ctx.local) {
+    const address = ctx.local.choice === 'another_server' ? ctx.local.server : ctx.local.url
+    return (address ?? LOCAL_API).replace(/\/+$/, '')
+  }
   const chosen = ctx.saved ?? ctx.configured
   if (chosen) return chosen.replace(/\/+$/, '')
   if (ctx.inTauri) return LOCAL_API
@@ -72,6 +94,7 @@ export function backendUrl(): string {
     configured: import.meta.env.VITE_BACKEND_URL,
     inTauri: isTauri(),
     origin: window.location.origin,
+    local,
   })
 }
 

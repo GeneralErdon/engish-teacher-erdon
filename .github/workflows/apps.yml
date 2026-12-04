@@ -1,5 +1,9 @@
-# Installable apps, built on GitHub's machines: Linux (.deb, .rpm, .AppImage), Windows (.msi,
-# setup .exe) and Android (.apk, arm64). A full build takes about 25 minutes, so not on every push:
+# Installable apps, built on GitHub's machines, for Linux (.deb, .rpm, .AppImage) and Windows (.msi,
+# setup .exe) in two flavours, and Android (.apk, arm64):
+#   - the all-in-one app (voice-tutor): the UI with the api, CPython, llama.cpp and whisper.cpp
+#     (built here with Vulkan) inside the installer; models download on its first run
+#   - the client app (voice-tutor Client): the UI alone, for a voice-tutor server on the network
+# A full build takes about 40 minutes, so not on every push:
 #   - every release: release.yml calls this workflow and attaches the apps to the GitHub release
 #   - by hand, to try a branch between releases: gh workflow run apps.yml --ref <branch> (or the
 #     Run workflow button); the apps are then the run's artifacts, kept 30 days
@@ -24,9 +28,16 @@ on:
 permissions:
   contents: read
 
+# The Vulkan SDK that whisper.cpp's Vulkan backend builds with (LunarG, 2026-11-02). The checksums
+# are LunarG's own (sdk.lunarg.com/sdk/sha/<version>/<os>/<file>.txt).
+env:
+  VULKAN_SDK_VERSION: 1.4.363.1
+  VULKAN_SDK_SHA256_LINUX: b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8
+  VULKAN_SDK_SHA256_WINDOWS: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
+
 jobs:
-  desktop:
-    name: Desktop · ${{ matrix.platform }}
+  desktop-client:
+    name: Desktop · client · ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,10 +63,234 @@ jobs:
           cache: ${{ !inputs.release }}
       - uses: $/.github/actions/setup-rust
         with:
-          cache-key: apps
+          cache-key: apps-client
           cache: ${{ !inputs.release }}
       - name: Build the installers
-        run: pnpm --filter @voice-tutor/desktop tauri build
+        run: pnpm --filter @voice-tutor/desktop tauri build --config src-tauri/tauri.client.conf.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voice-tutor-client-${{ matrix.platform }}
+          path: ${{ matrix.installers }}
+          if-no-files-found: error
+          retention-days: ${{ inputs.release && 1 || 30 }}
+
+  # whisper.cpp's releases carry CPU builds only: the all-in-one app's whisper-server is built here
+  # with Vulkan (AMD, Intel and NVIDIA GPUs), as upstream builds its own (release.yml at the tag):
+  # every CPU variant loaded at run time, so a computer without Vulkan still transcribes. The
+  # result has the layout of `.engines/whisper/` (just engines), its LICENSE included.
+  whisper-vulkan:
+    name: whisper.cpp · Vulkan · ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on the oldest supported Ubuntu, so its libraries load on older distributions.
+          - os: ubuntu-22.04
+            platform: linux
+          - os: windows-latest
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: 0.13.4
+          enable-cache: false
+      - id: pin
+        name: whisper.cpp's source, as engines.toml pins it
+        run: |
+          uv run --no-project python - >> "$GITHUB_OUTPUT" << 'EOF'
+          import tomllib
+          with open("engines.toml", "rb") as file:
+              whisper = tomllib.load(file)["whisper"]
+          print(f"version={whisper['version']}")
+          print(f"url={whisper['source']['url']}")
+          print(f"sha256={whisper['source']['sha256']}")
+          EOF
+      # Cached by the tag and the SDK (and the build's own revision, r1): releases build anew.
+      - id: cache
+        if: ${{ !inputs.release }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: whisper-vulkan.tar.gz
+          key: whisper-vulkan-${{ matrix.platform }}-${{ steps.pin.outputs.version }}-vulkan-${{ env.VULKAN_SDK_VERSION }}-r1
+      # The SDK brings the headers and glslc; the loader to link against is the system's, as on a
+      # learner's computer (the .deb recommends libvulkan1).
+      - name: Vulkan SDK (Linux)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev
+          curl -fsSL -o vulkansdk.tar.xz \
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz"
+          echo "$VULKAN_SDK_SHA256_LINUX  vulkansdk.tar.xz" | sha256sum --check --strict
+          mkdir vulkansdk
+          tar -xJf vulkansdk.tar.xz -C vulkansdk --strip-components=1
+          echo "VULKAN_SDK=$PWD/vulkansdk/x86_64" >> "$GITHUB_ENV"
+          echo "$PWD/vulkansdk/x86_64/bin" >> "$GITHUB_PATH"
+      - name: Vulkan SDK (Windows)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk.exe'
+          $root = "C:\VulkanSDK\$env:VULKAN_SDK_VERSION"
+          curl.exe -fsSL -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_SDK_VERSION.exe"
+          if ((Get-FileHash -Algorithm SHA256 $installer).Hash -ne $env:VULKAN_SDK_SHA256_WINDOWS) {
+            throw 'The Vulkan SDK installer does not match its checksum'
+          }
+          Start-Process -FilePath $installer -Wait -NoNewWindow -ArgumentList `
+            '--root', $root, '--accept-licenses', '--default-answer', '--confirm-command', 'install'
+          if (-not (Test-Path "$root\Bin\glslc.exe")) { throw "No glslc in $root" }
+          "VULKAN_SDK=$root" | Out-File -Append -FilePath $env:GITHUB_ENV
+          "$root\Bin" | Out-File -Append -FilePath $env:GITHUB_PATH
+      - name: Build whisper-server with Vulkan
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SOURCE_URL: ${{ steps.pin.outputs.url }}
+          SOURCE_SHA256: ${{ steps.pin.outputs.sha256 }}
+        run: |
+          curl -fsSL -o whisper-src.tar.gz "$SOURCE_URL"
+          echo "$SOURCE_SHA256  whisper-src.tar.gz" | sha256sum --check --strict
+          mkdir whisper-src
+          tar -xzf whisper-src.tar.gz -C whisper-src --strip-components=1
+          cmake -S whisper-src -B whisper-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_VULKAN=ON \
+            -DWHISPER_SDL2=OFF \
+            -DWHISPER_BUILD_TESTS=OFF
+          cmake --build whisper-build --config Release --parallel 4
+          bin=whisper-build/bin
+          if [[ -d "$bin/Release" ]]; then bin="$bin/Release"; fi
+          cp whisper-src/LICENSE "$bin/"
+          ls -la "$bin"
+          test -f "$bin/whisper-server" || test -f "$bin/whisper-server.exe"
+          # A tarball keeps the executable bits and the library links that an artifact would lose.
+          tar -czf whisper-vulkan.tar.gz -C "$bin" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whisper-vulkan-${{ matrix.platform }}
+          path: whisper-vulkan.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # The all-in-one app (just bundle-local, with whisper.cpp from the job above).
+  desktop-local:
+    name: Desktop · all-in-one · ${{ matrix.platform }}
+    needs: whisper-vulkan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux
+            installers: |
+              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+              apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
+              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+          - os: windows-latest
+            platform: windows
+            installers: |
+              apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+              apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-node
+        with:
+          cache: ${{ !inputs.release }}
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: apps-local
+          cache: ${{ !inputs.release }}
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: 0.13.4 # keep in sync with .github/actions/setup-python
+          enable-cache: ${{ !inputs.release }}
+      - name: llama.cpp and CPython, as engines.toml pins them
+        run: uv run --no-project scripts/engines.py fetch --dest .engines --only llama,python
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whisper-vulkan-${{ matrix.platform }}
+      - name: whisper.cpp with Vulkan
+        run: |
+          mkdir -p .engines/whisper
+          tar -xzf whisper-vulkan.tar.gz -C .engines/whisper
+      - name: The bundled api
+        run: uv run --no-project scripts/bundle_backend.py --dest apps/desktop/src-tauri/backend
+      - name: The engines
+        run: |
+          mkdir -p apps/desktop/src-tauri/engines
+          cp -a .engines/llama .engines/whisper apps/desktop/src-tauri/engines/
+      - name: Build the installers
+        run: pnpm --filter @voice-tutor/desktop tauri build --features local-backend --config src-tauri/tauri.local.conf.json
+      - name: The Linux packages carry the api and the engines
+        if: runner.os == 'Linux'
+        run: |
+          contents=$(dpkg-deb --contents apps/desktop/src-tauri/target/release/bundle/deb/*.deb)
+          for file in backend/python/bin/python3 engines/whisper/whisper-server engines/llama/llama-server; do
+            grep -q "$file\$" <<< "$contents" || { echo "::error::the .deb has no $file"; exit 1; }
+          done
+      # What the installed app runs, run: the bundled interpreter, isolated as the app runs it,
+      # imports the api; each engine starts (a missing library or a lost exec bit fails here).
+      - name: The Linux package's api and engines run
+        if: runner.os == 'Linux'
+        run: |
+          root="$RUNNER_TEMP/deb"
+          dpkg-deb -x apps/desktop/src-tauri/target/release/bundle/deb/*.deb "$root"
+          python=$(find "$root" -path '*/backend/python/bin/python3' -print -quit)
+          engines=$(dirname "$(dirname "$(dirname "$(dirname "$python")")")")/engines
+          "$python" -I -X utf8 -B -c "import vt_api.main, sqlcipher3, huggingface_hub; print('the api imports')"
+          "$engines/llama/llama-server" --version
+          "$engines/whisper/whisper-server" --help 2>&1 | grep -qi usage
+      - name: The Windows installer carries the api and the engines
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $target = Join-Path $env:RUNNER_TEMP 'installed'
+          Start-Process -FilePath $setup.FullName -Wait -ArgumentList '/S', "/D=$target"
+          foreach ($file in 'backend\python\python.exe', 'engines\whisper\whisper-server.exe', 'engines\llama\llama-server.exe') {
+            if (-not (Test-Path (Join-Path $target $file))) { throw "The installed app has no $file" }
+          }
+          # What the installed app runs, run (a missing DLL or C runtime fails here).
+          & (Join-Path $target 'backend\python\python.exe') -I -X utf8 -B -c "import vt_api.main, sqlcipher3, huggingface_hub; print('the api imports')"
+          if ($LASTEXITCODE -ne 0) { throw "The bundled api does not import ($LASTEXITCODE)" }
+          & (Join-Path $target 'engines\llama\llama-server.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "llama-server does not start ($LASTEXITCODE)" }
+          $usage = & (Join-Path $target 'engines\whisper\whisper-server.exe') --help 2>&1 | Out-String
+          if ($usage -notmatch 'usage') { throw "whisper-server does not start ($LASTEXITCODE): $usage" }
+      - name: Installer sizes
+        env:
+          INSTALLERS: ${{ matrix.installers }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          {
+            echo "### voice-tutor (all-in-one) · $PLATFORM"
+            echo
+            echo '| Installer | Size |'
+            echo '|---|---|'
+            for pattern in $INSTALLERS; do
+              for file in $pattern; do
+                echo "| $(basename "$file") | $(du -h "$file" | cut -f1) |"
+              done
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: voice-tutor-${{ matrix.platform }}

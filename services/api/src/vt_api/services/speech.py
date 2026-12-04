@@ -6,12 +6,16 @@ on whisper.cpp (GPU), and the voice; `stt_engine` says which recognition engine 
 downloaded and uninstalled only where a track is *manageable*: Speaches or whisper.cpp (GPU), with
 `VT_SPEECH_MODELS_DIR` set. Any other OpenAI-compatible server keeps working, with read-only
 lists.
+
+In local mode (the all-in-one app) there are two tracks: whisper.cpp, the only recognition
+engine, and Kokoro on the llama.cpp router. Both are managed with the models folder, which alone
+says what is installed; no Speaches exists to ask, or to stand in when whisper.cpp fails.
 """
 
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -36,6 +40,7 @@ from vt_api.ports.speech import (
     SpeechToText,
     TextToSpeech,
 )
+from vt_api.services import downloads
 from vt_contracts.audio import OUTPUT_SAMPLE_RATE_HZ
 from vt_contracts.speech import (
     SpeechEngineState,
@@ -93,6 +98,9 @@ _NOT_RUNNING: dict[SttEngine, str] = {
         "GPU)."
     ),
 }
+_NO_SPEACHES_HERE = (
+    "Speech recognition runs on whisper.cpp in this app: there is no Speaches to switch to."
+)
 _GPU_NEEDS_FILES = (
     "whisper.cpp (GPU) needs VT_SPEECH_MODELS_DIR, the models folder it shares with the api (see "
     "docs/configuration.md)."
@@ -153,7 +161,15 @@ class SpeechService:
         defaults: SpeechSettings,
         gpu_stt: GpuSpeechToText | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        mode: Literal["services", "local"] = "services",
+        models_changed: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
+        """`models_changed`: local mode's engines, told when a model is installed, removed or
+        chosen, so they serve it without a restart of the app."""
+        self._models_changed = models_changed
+        self._mode: Literal["services", "local"] = mode
+        self._local = mode == "local"
+        self._tracks: tuple[_Track, ...] = (_GPU, _VOICE) if self._local else _TRACKS
         self._repository = repository
         self._stt = stt
         self._tts = tts
@@ -191,7 +207,7 @@ class SpeechService:
         server cannot tell what is installed."""
         async with self._settings_lock:
             current = await self._settings()
-            for track in _TRACKS:
+            for track in self._tracks:
                 if _model(settings, track) != _model(current, track):
                     await self._check_installed(track, _model(settings, track))
             if settings.stt_engine != current.stt_engine:
@@ -203,11 +219,15 @@ class SpeechService:
                         422, f"{settings.tts_model} has no voice {settings.tts_voice!r}."
                     )
             await self._store(settings, current)
+        if settings.stt_gpu_model != current.stt_gpu_model:
+            await self._tell_engines()
         missing = (await self._session(settings, load=False)).missing
         return self._view(settings, saved=True, missing=missing)
 
     async def models(self) -> SpeechModels:
         settings = await self._settings()
+        if self._local:
+            return await self._local_models(settings)
         speaches, gpu, voice, gpu_running = await asyncio.gather(
             self._track_models(_SPEACHES, settings.stt_model),
             self._track_models(_GPU, settings.stt_gpu_model),
@@ -229,6 +249,33 @@ class SpeechService:
             last_error=self._last_error,
         )
 
+    async def _local_models(self, settings: SpeechSettings) -> SpeechModels:
+        gpu, voice, gpu_running = await asyncio.gather(
+            self._track_models(_GPU, settings.stt_gpu_model),
+            self._track_models(_VOICE, settings.tts_model),
+            self._gpu_running(),
+        )
+        return SpeechModels(
+            models=gpu.rows + voice.rows,
+            recognition_manageable=gpu.manageable,
+            voice_manageable=voice.manageable,
+            engines=[
+                SpeechEngineState(
+                    engine="whispercpp", running=gpu_running, manageable=gpu.manageable
+                )
+            ],
+            last_error=self._last_error,
+            mode="local",
+        )
+
+    async def recognition_model(self) -> str:
+        """The whisper.cpp model a conversation would use now: the saved one when its file is
+        there, else the default. Local mode starts whisper.cpp on it."""
+        settings = await self._settings()
+        saved, default = settings.stt_gpu_model, self._default(_GPU)
+        present = await self._files.present({saved, default}) if self._files is not None else set()
+        return saved if saved in present else default
+
     async def download(self, key: str, activate: bool) -> SpeechModels:
         """Start downloading `key` in the background; with `activate`, it becomes the active
         choice when the download ends. An installed model is selected at once instead.
@@ -246,12 +293,17 @@ class SpeechService:
         elif installed:
             if activate:
                 await self._select(entry)
+                await self._tell_engines()
         elif running is not None:
             raise SpeechSettingsError(
                 409, f"{running.entry.label} is downloading: wait for it, or cancel it first."
             )
         elif files is None:
             raise _unmanageable(_track_of(entry))
+        elif downloads.busy(files):  # the first run or Local models, in the same folder
+            raise SpeechSettingsError(
+                409, "Another model is downloading: wait for it, or cancel it first."
+            )
         else:
             download = _Download(entry, activate)
             download.task = asyncio.create_task(self._run(download, files))
@@ -290,12 +342,13 @@ class SpeechService:
         files = await self._files_for(track)
         if files is None:
             raise _unmanageable(track)
-        if track != _GPU:  # the GPU server loads a file only to transcribe, and keeps none
+        if track != _GPU and not self._local:  # the GPU server keeps no file loaded
             try:
                 await self._servers[entry.kind].unload(entry.model_id)
             except ProviderError as error:  # not fatal: the files still go
                 logger.warning("Could not unload %s: %s", entry.model_id, error.message)
         await files.delete(entry.model_id)
+        await self._tell_engines()
 
     async def voices(self, model_id: str) -> list[Voice]:
         """The English voices of a voice model; none when the server does not say."""
@@ -382,6 +435,8 @@ class SpeechService:
         Speaches as the fallback; when it cannot, Speaches does, and `gpu_problem` says why.
         `load` is for a conversation that starts: only it makes the GPU server load a model.
         """
+        if self._local:
+            return await self._local_session(settings, load=load)
         stt_model, tts_model, on_the_gpu = await asyncio.gather(
             self._installed_or_default(_SPEACHES, settings.stt_model),
             self._installed_or_default(_VOICE, settings.tts_model),
@@ -405,6 +460,33 @@ class SpeechService:
             fallback=speaches if gpu is not None else None,
             gpu_problem=on_the_gpu.problem,
             gpu_model_label=on_the_gpu.model_label,
+        )
+
+    async def _local_session(self, settings: SpeechSettings, *, load: bool) -> SessionSpeech:
+        """Local mode: whisper.cpp transcribes, whatever happens to it. A stopped engine is
+        started by the next request that needs it, and a model that does not load fails each
+        turn with its own error: nothing stands in."""
+        model, tts_model = await asyncio.gather(
+            self.recognition_model(), self._installed_or_default(_VOICE, settings.tts_model)
+        )
+        path = await self._files.snapshot_path(model) if self._files is not None else None
+        gpu = self._gpu()
+        if load and gpu is not None and path is not None:
+            try:
+                await gpu.load(path)
+            except ProviderError as error:
+                logger.warning("whisper.cpp could not load %s: %s", model, error.message)
+        missing: list[SpeechKind] = []
+        if model != settings.stt_gpu_model:
+            missing.append("recognition")
+        if tts_model != settings.tts_model:
+            missing.append("voice")
+        voice = settings.tts_voice if tts_model == settings.tts_model else self._defaults.tts_voice
+        return SessionSpeech(
+            recognition=Recognition("whispercpp", model, path or ""),
+            voice=_voice_choice(tts_model, voice, settings.tts_speed),
+            max_turn_s=settings.max_turn_s,
+            missing=tuple(missing),
         )
 
     async def _on_the_gpu(self, settings: SpeechSettings, *, load: bool) -> _OnTheGpu:
@@ -469,6 +551,10 @@ class SpeechService:
     async def _check_engine(self, engine: SttEngine) -> None:
         """Raises `SpeechSettingsError` (409) when `engine` cannot transcribe now, with how to
         start it."""
+        if self._local:
+            if engine != "whispercpp":
+                raise SpeechSettingsError(409, _NO_SPEACHES_HERE)
+            return
         if engine == "whispercpp" and self._files is None:
             raise SpeechSettingsError(409, _GPU_NEEDS_FILES)
         if not await self._engine_running(engine):
@@ -532,7 +618,8 @@ class SpeechService:
             # The server itself, not `_installed()`: that leaves out the model still downloading.
             # The GPU server never lists its files: they are found in the models folder.
             if (
-                _track_of(entry) != _GPU
+                not self._local
+                and _track_of(entry) != _GPU
                 and entry.model_id not in await self._servers[entry.kind].installed()
             ):
                 self._last_error = _NOT_SEEN_BY_SPEACHES
@@ -542,12 +629,19 @@ class SpeechService:
                     logger.warning("Could not remove %s: %s", entry.model_id, error.message)
             elif download.activate:
                 await self._select(entry, download)
+            await self._tell_engines()
         except (SpeechSettingsError, ProviderError) as error:
             logger.warning("Downloading %s failed: %s", entry.model_id, error.message)
             self._last_error = error.message
         except Exception as error:
             logger.exception("Downloading %s failed", entry.model_id)
             self._last_error = f"Downloading {entry.model_id} failed: {error}"
+
+    async def _tell_engines(self) -> None:
+        """Local mode: the engines serve what the models folder and the settings say now. Never
+        cut short by a cancel, which would leave an engine stopped mid-restart."""
+        if self._models_changed is not None:
+            await asyncio.shield(self._models_changed())
 
     async def _stop(self) -> None:
         """Cancel our download task. `ModelFiles.download` removes the partial files as it ends."""
@@ -614,7 +708,7 @@ class SpeechService:
         the catalog's files that are complete in the models folder, and none without it.
         """
         kind, engine = track
-        if engine == "whispercpp":
+        if engine == "whispercpp" or self._local:  # the models folder says
             ids = [entry.model_id for entry in self._catalog(track)]
             installed = await self._files.present(ids) if self._files is not None else set()
         else:
@@ -636,6 +730,8 @@ class SpeechService:
         """The model files when the track is manageable: with `VT_SPEECH_MODELS_DIR`, on Speaches
         and on the GPU engine (whose server need not be running)."""
         kind, engine = track
+        if self._local:
+            return self._files
         if engine == "whispercpp":
             return self._files if self._gpu() is not None else None
         if self._files is not None and await self._servers[kind].is_speaches():
@@ -644,14 +740,16 @@ class SpeechService:
 
     def _entry(self, key: str) -> CatalogEntry:
         """The catalog entry for `key`, the configured defaults included. Raises 404."""
-        found = next((e for track in _TRACKS for e in self._catalog(track) if e.key == key), None)
+        found = next(
+            (e for track in self._tracks for e in self._catalog(track) if e.key == key), None
+        )
         if found is None:
             raise SpeechSettingsError(404, f"There is no speech model {key!r}.")
         return found
 
     def _catalog(self, track: _Track) -> list[CatalogEntry]:
         kind, engine = track
-        return catalog(kind, self._default(track), engine)
+        return catalog(kind, self._default(track), engine, local=self._local)
 
     def _default(self, track: _Track) -> str:
         return _model(self._defaults, track)

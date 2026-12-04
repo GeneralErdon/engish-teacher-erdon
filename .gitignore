@@ -10,6 +10,11 @@ data/*
 data/models/*
 !data/models/.gitkeep
 
+# Pinned engine binaries (`just engines`, engines.toml), and what `just bundle-local` assembles
+/.engines/
+apps/desktop/src-tauri/backend/
+apps/desktop/src-tauri/engines/
+
 # Models and checkpoints (downloaded at runtime, never committed)
 /models/
 *.gguf

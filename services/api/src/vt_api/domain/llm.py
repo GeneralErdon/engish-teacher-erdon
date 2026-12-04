@@ -257,13 +257,19 @@ class ResolvedTask:
 
 
 def environment_config(
-    *, kind: ProviderKind, base_url: str, model: str, api_key: SecretStr
+    *,
+    kind: ProviderKind,
+    base_url: str,
+    model: str,
+    api_key: SecretStr,
+    name: str | None = None,
 ) -> LlmConfig:
     """The `VT_LLM_*` variables as a config: a read-only provider the conversation uses until
-    the user saves something from the UI."""
+    the user saves something from the UI. Local mode names it "This computer": the local
+    router."""
     provider = RegisteredProvider(
         id=ENVIRONMENT_PROVIDER_ID,
-        name=f"{PROVIDERS[kind].label} (environment)",
+        name=name if name is not None else f"{PROVIDERS[kind].label} (environment)",
         kind=kind,
         base_url=base_url.rstrip("/"),
         api_key=api_key,

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, CircleDashed, RotateCw, TriangleAlert } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -7,7 +8,7 @@ import type { Schemas } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 
 import { LoadError } from '@/components/load-error'
-import { useSpeechStatus } from './use-speech'
+import { speechModelsQuery, useSpeechStatus } from './use-speech'
 import { VoiceSettings } from './voice-settings'
 
 type ModelStatus = Schemas['ModelStatus']
@@ -36,6 +37,9 @@ export function SpeechSection() {
  */
 function Readiness() {
   const speech = useSpeechStatus()
+  // The all-in-one app runs whisper.cpp and Kokoro itself, maybe on the processor: no Speaches, no
+  // Docker commands, no GPU promised. Each row's detail says why it is not ready.
+  const local = useQuery(speechModelsQuery).data?.mode === 'local'
 
   if (!speech.data) {
     return speech.isError ? (
@@ -58,12 +62,12 @@ function Readiness() {
     <div className="flex flex-col gap-4">
       <ul className="flex flex-col gap-2">
         <ModelRow
-          label={gpu ? 'Speech recognition · whisper.cpp (GPU)' : 'Speech recognition'}
+          label={gpu && !local ? 'Speech recognition · whisper.cpp (GPU)' : 'Speech recognition'}
           status={recognition}
         />
         <ModelRow label="Tutor's voice" status={synthesis} />
       </ul>
-      {missing.length > 0 && (
+      {missing.length > 0 && !local && (
         <Alert>
           <TriangleAlert className="text-warning" />
           <AlertTitle>One-time setup</AlertTitle>
