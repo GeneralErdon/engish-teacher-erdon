@@ -1,7 +1,8 @@
 # Releases. Every merge into master (a release or hotfix pull request) publishes vX.Y.Z, the version
 # set with `just bump X.Y.Z` (scripts/version.py):
-#   - a GitHub release with the apps built by apps.yml (Linux, Windows, Android), under names that
-#     never change, so .../releases/latest/download/<name> always gets the newest one
+#   - a GitHub release with the apps built by apps.yml (Linux and Windows, all-in-one and client;
+#     Android), under names that never change, so .../releases/latest/download/<name> always gets
+#     the newest one
 #   - the api and pron images, multi-arch, on GHCR
 # On a pull request into master it only checks the version: new, and the same in every package.
 # Release builds start from scratch: no caches that other runs could have written.
@@ -108,23 +109,29 @@ jobs:
           pattern: voice-tutor-*
           path: artifacts
       # Tauri puts the version in the file names; the release uses fixed ones, for stable links.
+      # Each artifact has its own folder: both flavours make a .deb, an .msi...
       - name: Installers under fixed names, with checksums
         run: |
           mkdir release
           pick() {
-            mapfile -t found < <(find artifacts -type f -name "$1")
+            mapfile -t found < <(find "artifacts/$1" -type f -name "$2")
             if (( ${#found[@]} != 1 )); then
-              echo "::error::expected one $1 among the apps, found ${#found[@]}"
+              echo "::error::expected one $2 in $1, found ${#found[@]}"
               exit 1
             fi
-            mv "${found[0]}" "release/$2"
+            mv "${found[0]}" "release/$3"
           }
-          pick '*.AppImage' voice-tutor-linux-x86_64.AppImage
-          pick '*.deb' voice-tutor-linux-amd64.deb
-          pick '*.rpm' voice-tutor-linux-x86_64.rpm
-          pick '*-setup.exe' voice-tutor-windows-x64-setup.exe
-          pick '*.msi' voice-tutor-windows-x64.msi
-          pick '*.apk' voice-tutor-android-arm64.apk
+          pick voice-tutor-linux '*.AppImage' voice-tutor-linux-x86_64.AppImage
+          pick voice-tutor-linux '*.deb' voice-tutor-linux-amd64.deb
+          pick voice-tutor-linux '*.rpm' voice-tutor-linux-x86_64.rpm
+          pick voice-tutor-windows '*-setup.exe' voice-tutor-windows-x64-setup.exe
+          pick voice-tutor-windows '*.msi' voice-tutor-windows-x64.msi
+          pick voice-tutor-client-linux '*.AppImage' voice-tutor-client-linux-x86_64.AppImage
+          pick voice-tutor-client-linux '*.deb' voice-tutor-client-linux-amd64.deb
+          pick voice-tutor-client-linux '*.rpm' voice-tutor-client-linux-x86_64.rpm
+          pick voice-tutor-client-windows '*-setup.exe' voice-tutor-client-windows-x64-setup.exe
+          pick voice-tutor-client-windows '*.msi' voice-tutor-client-windows-x64.msi
+          pick voice-tutor-android '*.apk' voice-tutor-android-arm64.apk
           (cd release && sha256sum -- * > SHA256SUMS)
       # The notes start with the download links; GitHub appends the merged pull requests.
       - name: Release v${{ needs.version.outputs.version }}
@@ -140,12 +147,12 @@ jobs:
 
           | Platform | Files |
           |---|---|
-          | **Windows** | [Installer (.exe)]($base/voice-tutor-windows-x64-setup.exe) · [.msi]($base/voice-tutor-windows-x64.msi) |
-          | **Linux** | [.AppImage]($base/voice-tutor-linux-x86_64.AppImage) · [.deb]($base/voice-tutor-linux-amd64.deb) · [.rpm]($base/voice-tutor-linux-x86_64.rpm) |
+          | **Windows / Linux** (all-in-one) | [Windows installer (.exe)]($base/voice-tutor-windows-x64-setup.exe) · [.msi]($base/voice-tutor-windows-x64.msi) · [.AppImage]($base/voice-tutor-linux-x86_64.AppImage) · [.deb]($base/voice-tutor-linux-amd64.deb) · [.rpm]($base/voice-tutor-linux-x86_64.rpm) |
+          | **Windows / Linux** (client) | [Windows installer (.exe)]($base/voice-tutor-client-windows-x64-setup.exe) · [.msi]($base/voice-tutor-client-windows-x64.msi) · [.AppImage]($base/voice-tutor-client-linux-x86_64.AppImage) · [.deb]($base/voice-tutor-client-linux-amd64.deb) · [.rpm]($base/voice-tutor-client-linux-x86_64.rpm) |
           | **Android** (arm64) | [.apk]($base/voice-tutor-android-arm64.apk) |
           | **Server** (Docker) | \`$images-api:$VERSION\` · \`$images-pron:$VERSION\` |
 
-          The apps talk to the voice-tutor server, so start it first ([Run it with Docker](https://github.com/$GITHUB_REPOSITORY#run-it-with-docker)). They are not code-signed yet: Windows SmartScreen asks for confirmation, and Android asks to allow installing from this source. Checksums: [SHA256SUMS]($base/SHA256SUMS).
+          The all-in-one app runs everything on your computer: install it and open it. Its first launch downloads the voice models (about 0.5 GB) and, if you keep the chat on your computer, a chat model (0.8 to 7 GB, picked for your hardware); after that it works offline. The client app and the Android app talk to a voice-tutor server on your network, so start that first ([Run it with Docker](https://github.com/$GITHUB_REPOSITORY#run-it-with-docker)); use them on a computer too light for the models. The apps are not code-signed yet: Windows SmartScreen asks for confirmation, and Android asks to allow installing from this source. Checksums: [SHA256SUMS]($base/SHA256SUMS).
           EOF
           gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "voice-tutor v$VERSION" \
             --notes-file notes.md --generate-notes --latest
