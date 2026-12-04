@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "backend/": "backend/",
+      "engines/": "engines/"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libgomp1", "libssl3"],
+        "recommends": ["libvulkan1"]
+      },
+      "rpm": {
+        "depends": ["libgomp", "openssl-libs"],
+        "recommends": ["vulkan-loader"]
+      }
+    }
+  }
+}

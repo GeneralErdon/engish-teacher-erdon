@@ -1,0 +1,6 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "voice-tutor Client",
+  "mainBinaryName": "voice-tutor-client",
+  "identifier": "io.github.generalerdon.voicetutor.client"
+}
