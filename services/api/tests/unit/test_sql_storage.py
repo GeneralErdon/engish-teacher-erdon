@@ -1313,3 +1313,116 @@ async def test_database_work_never_overlaps(database: Database) -> None:
     assert most_in_use == 1, f"{most_in_use} connections were in use at once"
     assert checkouts >= len(operations)
     assert [result for result in results if isinstance(result, BaseException)] == []
+
+
+# ---------------------------------------------------------------- closing while in use
+
+
+CLOSE_HOLD_S = 0.5
+"""How long the closing tests keep an operation inside its session while `close()` runs. When
+closing waits for the operation, as it must, each test takes that much longer."""
+
+CLOSE_WAIT_S = 10
+"""The longest any wait in the closing tests lasts, so a failure never hangs the run."""
+
+
+def test_closing_waits_for_the_operation_in_progress(database: Database) -> None:
+    """The api shuts down (or the desktop window closes) while an operation still runs in a
+    worker thread. The sqlcipher dialect's pool (`SingletonThreadPool`) closes every connection
+    it handed out when disposed of, the one in use too: the api died of SIGSEGV in
+    `sqlite3_column_name` when a statement was running on it. So `close()` waits for the
+    operation in progress: the session keeps a working connection until it ends, and only then
+    does `close()` return."""
+    # A statement running when its connection is closed crashes the driver, which would end the
+    # test run instead of failing this test. So the operation waits between statements, never
+    # during one, and its next statement runs only once `close()` is seen waiting.
+    inside = threading.Event()
+    query_again = threading.Event()
+    queried_again = threading.Event()
+    leave = threading.Event()
+    seen: list[int] = []
+    errors: list[BaseException] = []
+
+    def operation() -> None:
+        try:
+            with database.session() as session:
+                seen.append(session.execute(text("SELECT 1")).scalar_one())
+                inside.set()
+                query_again.wait(CLOSE_WAIT_S)
+                seen.append(session.execute(text("SELECT 2")).scalar_one())
+                queried_again.set()
+                leave.wait(CLOSE_WAIT_S)
+        except Exception as error:  # checked below, not lost in the thread
+            errors.append(error)
+
+    worker = threading.Thread(target=operation)
+    closer = threading.Thread(target=database.close)
+    worker.start()
+    try:
+        assert inside.wait(CLOSE_WAIT_S), errors
+        closer.start()
+        closer.join(CLOSE_HOLD_S)
+        assert closer.is_alive(), "close() returned while a session was still using its connection"
+
+        query_again.set()
+        assert queried_again.wait(CLOSE_WAIT_S), errors
+        assert seen == [1, 2]
+        assert closer.is_alive(), "close() returned while a session was still using its connection"
+
+        leave.set()
+        closer.join(CLOSE_WAIT_S)
+        assert not closer.is_alive(), "close() did not return once the session ended"
+    finally:
+        query_again.set()
+        leave.set()
+        worker.join(CLOSE_WAIT_S)
+        if closer.ident is not None:
+            closer.join(CLOSE_WAIT_S)
+    assert errors == []
+
+
+async def test_closing_at_shutdown_waits_for_a_load_in_a_worker_thread(database: Database) -> None:
+    """As at the api's shutdown: a settings load runs in a worker thread, and the container
+    closes the database from the event loop (`build_container`). `close()` returns only once
+    the load has ended its session, and the load still gets the saved settings."""
+    notebook = SqlNotebookSettingsRepository(database)
+    saved = NotebookSettings(folder="/home/learner/notes", auto_material=True)
+    await notebook.save(saved)
+    armed = threading.Event()
+    begun = threading.Event()
+    release = threading.Event()
+    ended = threading.Event()
+
+    def hold(_connection: Connection) -> None:
+        # After the load's BEGIN, before its SELECT: between statements (see the test above).
+        if armed.is_set() and not begun.is_set():
+            begun.set()
+            release.wait(CLOSE_WAIT_S)
+
+    def checkin(*_: object) -> None:
+        if begun.is_set():
+            ended.set()
+
+    event.listen(database.engine, "begin", hold)
+    event.listen(database.engine, "checkin", checkin)
+    outcome: list[NotebookSettings | BaseException | None] = []
+
+    async def load() -> None:
+        try:
+            outcome.append(await notebook.load())
+        except Exception as error:  # checked below
+            outcome.append(error)
+
+    armed.set()
+    loading = asyncio.create_task(load())
+    release_later = threading.Timer(CLOSE_HOLD_S, release.set)
+    try:
+        assert await to_thread.run_sync(begun.wait, CLOSE_WAIT_S)
+        release_later.start()
+        database.close()  # on the event loop's thread, as the container's exit stack calls it
+        assert ended.is_set(), "close() returned while a load was still using its connection"
+    finally:
+        release.set()
+        release_later.cancel()
+        await loading
+    assert outcome == [saved]
