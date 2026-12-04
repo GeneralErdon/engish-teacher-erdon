@@ -1,6 +1,6 @@
 [package]
 name = "voice-tutor-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "voice-tutor desktop shell (Tauri 2)"
 authors = ["GeneralErdon"]
 license = "MIT"
