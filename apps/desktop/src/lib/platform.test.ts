@@ -1,23 +1,36 @@
 import { isTauri } from '@tauri-apps/api/core'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { ANOTHER_SERVER, FAILED, READY, STARTING } from '@/test/fake-tauri'
 
 import {
   type BackendContext,
   backendUrl,
   inApp,
+  localBackend,
   normalizeServer,
   resolveBackendUrl,
   saveServer,
   savedServer,
+  setLocalBackend,
 } from './platform'
 
-vi.mock('@tauri-apps/api/core', () => ({ isTauri: vi.fn(() => false) }))
+// Only `isTauri` is faked: the local backend's module still finds the real `invoke`.
+vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
+  isTauri: vi.fn(() => false),
+}))
+
+afterEach(() => {
+  setLocalBackend(null)
+})
 
 const browser: BackendContext = {
   saved: undefined,
   configured: undefined,
   inTauri: false,
   origin: 'https://tutor.home.lan',
+  local: null,
 }
 
 describe('resolveBackendUrl', () => {
@@ -44,6 +57,43 @@ describe('resolveBackendUrl', () => {
     }
 
     expect(resolveBackendUrl(ctx)).toBe('http://192.168.0.111:8080')
+  })
+})
+
+describe('resolveBackendUrl in the all-in-one app', () => {
+  const app: BackendContext = { ...browser, inTauri: true }
+
+  it('talks to the api Tauri started, on the port Tauri picked', () => {
+    expect(resolveBackendUrl({ ...app, local: READY })).toBe('http://127.0.0.1:43123')
+  })
+
+  it('talks to the other server chosen in Settings → Backend', () => {
+    expect(resolveBackendUrl({ ...app, local: ANOTHER_SERVER })).toBe('http://192.168.0.111:8080')
+  })
+
+  it('drops a trailing slash from the address Tauri reports', () => {
+    const server = { ...ANOTHER_SERVER, server: 'http://192.168.0.111:8080/' }
+
+    expect(resolveBackendUrl({ ...app, local: server })).toBe('http://192.168.0.111:8080')
+  })
+
+  it.each([STARTING, FAILED])(
+    'falls back to the local api while there is no URL ($state)',
+    (local) => {
+      expect(resolveBackendUrl({ ...app, local })).toBe('http://localhost:8080')
+    },
+  )
+
+  it("follows Tauri's choice over a server saved on this device or set at build time", () => {
+    const ctx: BackendContext = {
+      ...app,
+      saved: 'http://192.168.0.50:8080',
+      configured: 'http://homelab:8080',
+      local: READY,
+    }
+
+    expect(resolveBackendUrl(ctx)).toBe('http://127.0.0.1:43123')
+    expect(resolveBackendUrl({ ...ctx, local: ANOTHER_SERVER })).toBe('http://192.168.0.111:8080')
   })
 })
 
@@ -77,6 +127,42 @@ describe('backendUrl', () => {
 
     expect(inApp()).toBe(true)
     expect(inApp()).toBe(false)
+  })
+})
+
+describe('the local backend', () => {
+  it('is unknown until main.tsx reads it from Tauri', () => {
+    expect(localBackend()).toBeNull()
+  })
+
+  it('is what main.tsx read from Tauri, and gives the api its URL', () => {
+    vi.mocked(isTauri).mockReturnValue(true)
+    saveServer('http://192.168.0.50:8080')
+
+    setLocalBackend(READY)
+
+    expect(localBackend()).toEqual(READY)
+    expect(backendUrl()).toBe('http://127.0.0.1:43123')
+    expect(inApp()).toBe(true)
+  })
+
+  it('gives the other server once it is the choice', () => {
+    vi.mocked(isTauri).mockReturnValue(true)
+
+    setLocalBackend(ANOTHER_SERVER)
+
+    expect(backendUrl()).toBe('http://192.168.0.111:8080')
+  })
+
+  it("leaves the client and phone apps to today's rules", () => {
+    vi.mocked(isTauri).mockReturnValue(true)
+
+    setLocalBackend(null)
+
+    expect(localBackend()).toBeNull()
+    expect(backendUrl()).toBe('http://localhost:8080')
+    saveServer('http://192.168.0.111:8080')
+    expect(backendUrl()).toBe('http://192.168.0.111:8080')
   })
 })
 

@@ -3,6 +3,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { LazyMotion, MotionConfig } from 'motion/react'
 import { useState } from 'react'
 
+import { LocalBackendGate } from './local-backend-gate'
 import { createAppQueryClient } from './query-client'
 import { createAppRouter } from './router'
 
@@ -24,7 +25,10 @@ export function App(props: AppProps) {
           the OS setting, keeping opacity fades but dropping movement. */}
       <LazyMotion features={loadMotionFeatures} strict>
         <MotionConfig reducedMotion="user">
-          <RouterProvider router={router} />
+          {/* The all-in-one app: the router (and its api calls) wait for the api it runs. */}
+          <LocalBackendGate>
+            <RouterProvider router={router} />
+          </LocalBackendGate>
         </MotionConfig>
       </LazyMotion>
     </QueryClientProvider>

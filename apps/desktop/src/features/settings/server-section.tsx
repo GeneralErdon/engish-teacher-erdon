@@ -1,41 +1,158 @@
 import { RotateCcw } from 'lucide-react'
+import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { BackendStatus } from '@/features/status/backend-status'
 import {
+  switchToAnotherServer,
+  switchToThisComputer,
+  type LocalBackend,
+  type LocalState,
+} from '@/lib/local-backend'
+import {
   backendUrl,
   inApp,
+  localBackend,
   normalizeServer,
   reloadApp,
   saveServer,
   savedServer,
 } from '@/lib/platform'
+import { cn } from '@/lib/utils'
 
 const CHECK_TIMEOUT_MS = 5_000
 
 /**
  * Where the app finds the tutor. In a browser, the page's own server. In the installed app
  * (desktop or Android), any computer on the network: checked, saved on this device, then the app
- * reloads to use it.
+ * reloads to use it. The all-in-one app chooses between its own api on this computer and
+ * another server.
  */
 export function ServerSection() {
+  const local = localBackend()
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <code className="bg-muted rounded-md px-2 py-1">{backendUrl()}</code>
         <BackendStatus />
       </div>
-      {inApp() && <ServerForm />}
+      {local ? <BackendChoice local={local} /> : inApp() && <ServerForm />}
     </div>
   )
 }
 
-function ServerForm() {
-  const saved = savedServer()
-  const [address, setAddress] = useState(saved ?? '')
+const STATES: Record<LocalState, string> = {
+  ready: 'Running',
+  starting: 'Starting…',
+  failed: 'Failed',
+  off: 'Stopped',
+}
+
+type Choice = LocalBackend['choice']
+
+/**
+ * The all-in-one app: its own api on this computer, or another server. Switching goes through
+ * Tauri, which stops or starts the api here, then the app reloads on the new address.
+ */
+function BackendChoice({ local }: { local: LocalBackend }) {
+  const [choice, setChoice] = useState<Choice>(local.choice)
+  const [switching, setSwitching] = useState(false)
+  // Another server being checked or switched to: one switch at a time, or two race in Tauri.
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string>()
+
+  const chooseThisComputer = () => {
+    setSwitching(true)
+    setError(undefined)
+    // On success the page reloads: the choice stays disabled until then.
+    void switchToThisComputer().then(reloadApp, (failure: unknown) => {
+      setChoice(local.choice)
+      setSwitching(false)
+      setError(`Could not switch to this computer: ${String(failure)}`)
+    })
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <RadioGroupPrimitive.Root
+        aria-label="Backend"
+        value={choice}
+        disabled={switching || checking}
+        onValueChange={(next) => {
+          const picked = next as Choice
+          setChoice(picked)
+          // This computer has nothing to check: switch at once. Another server needs an address.
+          if (picked === 'this_computer' && local.choice !== 'this_computer') chooseThisComputer()
+        }}
+        className="grid gap-2 sm:grid-cols-2"
+      >
+        <Option value="this_computer" title="This computer" hint={STATES[local.state]} />
+        <Option
+          value="another_server"
+          title="Another server"
+          hint="A computer on your network running the tutor"
+        />
+      </RadioGroupPrimitive.Root>
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
+      {choice === 'another_server' && (
+        <ServerForm
+          initial={local.server ?? ''}
+          onUse={switchToAnotherServer}
+          onBusy={setChecking}
+        />
+      )}
+    </div>
+  )
+}
+
+function Option({ value, title, hint }: { value: Choice; title: string; hint: string }) {
+  const titleId = `backend-${value}`
+  return (
+    <RadioGroupPrimitive.Item
+      value={value}
+      aria-labelledby={titleId}
+      aria-describedby={`${titleId}-hint`}
+      className={cn(
+        'focus-visible:ring-ring/50 flex flex-col gap-1 rounded-lg border p-3 text-left text-sm outline-none focus-visible:ring-[3px] disabled:opacity-60',
+        'data-[state=checked]:border-primary',
+      )}
+    >
+      <span id={titleId} className="font-medium">
+        {title}
+      </span>
+      <span id={`${titleId}-hint`} className="text-muted-foreground text-xs">
+        {hint}
+      </span>
+    </RadioGroupPrimitive.Item>
+  )
+}
+
+function ServerForm({
+  initial,
+  onUse,
+  onBusy,
+}: {
+  /** The all-in-one app: the other server it uses, if any. */
+  initial?: string
+  /** The all-in-one app: switch through Tauri. Else the address is saved on this device. */
+  onUse?: (url: string) => Promise<unknown>
+  /** Told when a check (and switch) starts and ends. */
+  onBusy?: (busy: boolean) => void
+}) {
+  const saved = onUse ? undefined : savedServer()
+  const [address, setAddress] = useState(initial ?? saved ?? '')
+  const [checking, setCheckingState] = useState(false)
+  const [error, setError] = useState<string>()
+
+  const setChecking = (busy: boolean) => {
+    setCheckingState(busy)
+    onBusy?.(busy)
+  }
 
   const save = async () => {
     const url = normalizeServer(address)
@@ -57,7 +174,17 @@ function ServerForm() {
       )
       return
     }
-    saveServer(url)
+    if (onUse) {
+      try {
+        await onUse(url)
+      } catch (failure) {
+        setChecking(false)
+        setError(`Could not switch to ${url}: ${String(failure)}`)
+        return
+      }
+    } else {
+      saveServer(url)
+    }
     reloadApp()
   }
 
@@ -110,7 +237,9 @@ function ServerForm() {
         className={error ? 'text-destructive text-sm' : 'text-muted-foreground text-sm'}
       >
         {error ??
-          'Empty means this computer. To use the tutor from your phone, run the api on your computer with just dev-api 0.0.0.0 and enter its address here.'}
+          (onUse
+            ? 'The address of a computer running the tutor, like 192.168.0.10:8080.'
+            : 'Empty means this computer. To use the tutor from your phone, run the api on your computer with just dev-api 0.0.0.0 and enter its address here.')}
       </p>
     </form>
   )
