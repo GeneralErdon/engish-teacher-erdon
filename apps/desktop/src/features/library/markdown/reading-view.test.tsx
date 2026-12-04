@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 
 import { exerciseNote } from '@/test/exercises'
 import { ODD_NOTE_URL, fakeApi } from '@/test/fake-api'
-import { clickEntry, expectBefore, expectUrl } from '@/test/library'
+import { clickEntry, escapeRegExp, expectBefore, expectUrl } from '@/test/library'
 import {
   CHANGED,
   WRITE_ROUTE,
@@ -213,7 +213,7 @@ describe('Reading view: [[links]]', () => {
     await waitFor(() => {
       expect(plan().getByRole('link', { name })).toHaveAttribute(
         'href',
-        expect.stringMatching(new RegExp(`^${libraryHref(path).replace(/[.?]/g, '\\$&')}(#.*)?$`)),
+        expect.stringMatching(new RegExp(`^${escapeRegExp(libraryHref(path))}(#.*)?$`)),
       )
     })
     expect(plan().getByRole('link', { name })).not.toHaveAttribute('data-unresolved')

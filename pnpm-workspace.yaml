@@ -20,3 +20,7 @@ overrides:
   mdast-util-mdx-jsx: 3.2.1
   mdast-util-to-markdown: 2.2.3
   stringify-entities: 4.0.4
+  # A security exception to the two-week rule (maintainer, 2026-12-04): cross-spawn < 7.1.1 has a
+  # critical and two high advisories (command injection on Windows); 7.1.x, the only fix, was
+  # released 2026-11-28. It reaches us through eslint only (development and CI).
+  cross-spawn: 7.1.2
