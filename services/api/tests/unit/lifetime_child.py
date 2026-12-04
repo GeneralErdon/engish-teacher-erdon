@@ -6,8 +6,10 @@ stops the engine nor closes the launcher, as a crashed api would not. The engine
 
 Usage: python lifetime_child.py <log file> [<engine argv, JSON> [<extra environment, JSON>]]
 
-The engine is, by default, a Python process that sleeps for a minute. Its home folder is `home`
-next to the log file.
+The engine is, by default, the base Python interpreter sleeping for a minute: a plain program,
+as the real engines are. (On Windows a virtual environment's `python.exe` is a redirector that runs
+the base interpreter as its own child, so the pid printed would not be the program's.) Its home
+folder is `home` next to the log file.
 """
 
 import asyncio
@@ -20,6 +22,7 @@ from pathlib import Path
 from vt_api.adapters.local_processes import SubprocessLauncher
 
 ENGINE = "import time; time.sleep(60)"
+PYTHON: str = getattr(sys, "_base_executable", sys.executable)
 
 
 async def main(log_file: Path, argv: Sequence[str], env: Mapping[str, str] | None) -> None:
@@ -31,8 +34,6 @@ async def main(log_file: Path, argv: Sequence[str], env: Mapping[str, str] | Non
 
 
 if __name__ == "__main__":
-    argv: list[str] = (
-        json.loads(sys.argv[2]) if len(sys.argv) > 2 else [sys.executable, "-c", ENGINE]
-    )
+    argv: list[str] = json.loads(sys.argv[2]) if len(sys.argv) > 2 else [PYTHON, "-c", ENGINE]
     env: dict[str, str] | None = json.loads(sys.argv[3]) if len(sys.argv) > 3 else None
     asyncio.run(main(Path(sys.argv[1]), argv, env))

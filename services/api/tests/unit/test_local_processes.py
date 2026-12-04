@@ -26,7 +26,13 @@ import pytest
 from vt_api.adapters.local_processes import HttpHealthProbe, SubprocessLauncher, free_port
 from vt_api.ports.engines import EngineProcess, HealthProbe, ProcessLauncher
 
-PYTHON = sys.executable
+PYTHON: str = getattr(sys, "_base_executable", sys.executable)
+"""What the launched children run: the base interpreter, a plain program as the real engines are.
+On Windows a virtual environment's `python.exe` is a redirector that runs the base one as its own
+child, so the pid the launcher sees would not be the program's. The children need only the
+standard library."""
+VENV_PYTHON = sys.executable
+"""The tests' own interpreter, with `vt_api`: the stand-in api (`lifetime_child.py`) runs on it."""
 HELPER = Path(__file__).with_name("lifetime_child.py")
 WAIT_S = 10.0
 """How long a test waits for a child to end before it fails."""
@@ -494,7 +500,7 @@ def test_children_die_with_their_parent(ending: str, tmp_path: Path, strays: lis
     on Windows (spec: "A crash of the api alone kills its engines")."""
     log_file = tmp_path / "José Pérez" / "logs" / "router.log"
     with subprocess.Popen(  # noqa: S603 (our own interpreter and helper)
-        [PYTHON, str(HELPER), str(log_file)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        [VENV_PYTHON, str(HELPER), str(log_file)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as api:
         try:
             assert api.stdin is not None
