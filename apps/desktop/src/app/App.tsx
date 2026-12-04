@@ -20,6 +20,8 @@ export interface AppProps {
 export function App(props: AppProps) {
   const [queryClient] = useState(() => props.queryClient ?? createAppQueryClient())
   const [router] = useState(() => props.router ?? createAppRouter(queryClient))
+  // The first run's models are in: the learner lands in Practice (spec: "done: into Practice").
+  const [openPractice] = useState(() => () => void router.navigate({ to: '/practice' }))
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -30,7 +32,7 @@ export function App(props: AppProps) {
           {/* The all-in-one app: the router (and its api calls) wait for the api it runs, then
               for its first run's models. */}
           <LocalBackendGate>
-            <SetupGate>
+            <SetupGate onFirstRunDone={openPractice}>
               <RouterProvider router={router} />
             </SetupGate>
           </LocalBackendGate>

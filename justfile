@@ -124,6 +124,14 @@ e2e:
     pnpm --filter {{ desktop }} exec playwright install chromium
     pnpm --filter {{ desktop }} e2e
 
+# End-to-end flows of the all-in-one app: the built UI against the api in local mode with the real
+# engines (just engines), models from a local Hugging Face mirror, Tauri stood in by a bridge
+[group('quality')]
+e2e-local: engines
+    pnpm --filter {{ desktop }} build
+    pnpm --filter {{ desktop }} exec playwright install chromium
+    pnpm --filter {{ desktop }} e2e:local
+
 # Fast test run without coverage (used by the pre-push hook)
 [group('quality')]
 test-fast:

@@ -11,6 +11,8 @@ const baseURL = process.env.VT_E2E_BASE_URL
 
 export default defineConfig({
   testDir: '.',
+  // The all-in-one app's flows have their own config, setup and engines (`just e2e-local`).
+  testIgnore: 'local/**',
   outputDir: '../test-results',
   globalSetup: './global-setup.ts',
   // One api and one database for the whole run: tests share its state, so they run one at a time.

@@ -211,6 +211,40 @@ jobs:
             apps/desktop/test-results
           retention-days: 7
 
+  # The all-in-one app's flows: the built UI against the api in local mode, with the pinned engines
+  # and tiny models served by a local Hugging Face mirror (e2e/local); Tauri is a bridge in the page.
+  e2e-local:
+    name: E2E · local mode (real engines)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-node
+      - uses: $/.github/actions/setup-python
+      # Its own key (it holds fewer files than the engines job's), starting from that cache.
+      - name: The pinned engines and the test models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .engines
+            ~/.cache/voice-tutor-test-models
+          key: e2e-local-${{ runner.os }}-${{ hashFiles('engines.toml', 'apps/desktop/e2e/local/hf-mirror.ts') }}
+          restore-keys: engines-${{ runner.os }}-
+      - name: Chromium and the system libraries it needs
+        run: pnpm --filter @voice-tutor/desktop exec playwright install --with-deps chromium
+      - run: just e2e-local
+      - name: Report, traces and the api and engine logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-local
+          path: |
+            apps/desktop/playwright-report/local
+            apps/desktop/test-results/local
+          retention-days: 7
+
   # A real Ollama with the smallest chat model: one round trip over the Ollama protocol. It
   # downloads a large image and a model, so it runs where the slow jobs run.
   ollama:
@@ -291,7 +325,21 @@ jobs:
     name: CI ok
     if: ${{ always() }}
     needs:
-      [commits, hygiene, python, ui, desktop, docker, containers, e2e, engines, engines-windows, ollama, dependencies]
+      [
+        commits,
+        hygiene,
+        python,
+        ui,
+        desktop,
+        docker,
+        containers,
+        e2e,
+        e2e-local,
+        engines,
+        engines-windows,
+        ollama,
+        dependencies,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

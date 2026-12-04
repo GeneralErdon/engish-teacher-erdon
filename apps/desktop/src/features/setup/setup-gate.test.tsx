@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { StrictMode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setLocalBackend } from '@/lib/platform'
 import {
@@ -12,6 +13,7 @@ import {
   pending,
 } from '@/test/fake-api'
 import { ANOTHER_SERVER, READY, fakeTauri, resetTauri } from '@/test/fake-tauri'
+import { installFakeSocket } from '@/test/fake-socket'
 import {
   THE_APP,
   WELCOME,
@@ -27,6 +29,15 @@ import {
 import { renderApp } from '@/test/render-app'
 
 import { SetupGate } from './setup-gate'
+
+// Practice, where the app lands after the first run, plays the tutor's voice.
+vi.mock('@/lib/audio/player', async () => {
+  const { FakePlayer } = await import('@/test/fake-audio')
+  return {
+    createVoicePlayer: (onPlayingChange: (playing: boolean) => void) =>
+      new FakePlayer(onPlayingChange),
+  }
+})
 
 afterEach(resetTauri)
 
@@ -171,6 +182,104 @@ describe('SetupGate: never stuck, never taken back', () => {
   })
 })
 
+describe('SetupGate: when the first run is done', () => {
+  /** The gate, with `done` as what the app does once the first run is over. */
+  const gateCalling = (done: () => void) => (
+    <SetupGate onFirstRunDone={done}>
+      <p>{THE_APP}</p>
+    </SetupGate>
+  )
+
+  function downloadingApi() {
+    const api = firstRunApi()
+    api.setup = running([
+      done(RECOGNITION_ITEM),
+      downloading(VOICE_ITEM, 129, 258),
+      waiting(chatItem('medium')),
+    ])
+    return api
+  }
+
+  it('tells the app once, when it opens after the first-run screen', async () => {
+    const firstRunDone = vi.fn()
+    const api = downloadingApi()
+    const { queryClient } = renderLocal(gateCalling(firstRunDone), { api })
+    expect(await welcome()).toBeInTheDocument()
+    expect(firstRunDone).not.toHaveBeenCalled()
+
+    api.setup = finished([RECOGNITION_ITEM, VOICE_ITEM, chatItem('medium')])
+    expect(await screen.findByText(THE_APP)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(firstRunDone).toHaveBeenCalledOnce()
+    })
+
+    // Later reads (on focus) that change what the gate holds: it renders again, and the first
+    // run is still over. One says ready with nothing listed, one says a model went missing.
+    api.setup = structuredClone(SETUP_READY)
+    await queryClient.refetchQueries()
+    await settle()
+    api.setup = structuredClone(FIRST_RUN)
+    await queryClient.refetchQueries()
+    await settle()
+    expect(api.calls('GET /v1/setup')).toBeGreaterThanOrEqual(4)
+    expect(theApp()).toBeInTheDocument()
+    expect(firstRunDone).toHaveBeenCalledOnce()
+  })
+
+  it('tells the app once in StrictMode too, as main.tsx renders it', async () => {
+    const firstRunDone = vi.fn()
+    const api = downloadingApi()
+    renderLocal(<StrictMode>{gateCalling(firstRunDone)}</StrictMode>, { api })
+    expect(await welcome()).toBeInTheDocument()
+
+    api.setup = finished([RECOGNITION_ITEM, VOICE_ITEM, chatItem('medium')])
+    expect(await screen.findByText(THE_APP)).toBeInTheDocument()
+    await settle()
+
+    expect(firstRunDone).toHaveBeenCalledOnce()
+  })
+
+  it('tells it nothing when the setup was ready at once', async () => {
+    const firstRunDone = vi.fn()
+    const { queryClient } = renderLocal(gateCalling(firstRunDone), { api: fakeApi() })
+
+    expect(await screen.findByText(THE_APP)).toBeInTheDocument()
+    await queryClient.refetchQueries()
+    await settle()
+
+    expect(firstRunDone).not.toHaveBeenCalled()
+  })
+
+  it('tells it nothing when the first read failed, even once a later read says ready', async () => {
+    const firstRunDone = vi.fn()
+    let asked = 0
+    const broken = () =>
+      Response.json({ detail: 'The settings database is locked.' }, { status: 500 })
+    const api = fakeApi({ setup: () => (++asked === 1 ? broken() : undefined) })
+    const { queryClient } = renderLocal(gateCalling(firstRunDone), { api })
+
+    expect(await screen.findByText(THE_APP)).toBeInTheDocument()
+    await queryClient.refetchQueries()
+    await settle()
+
+    expect(api.calls('GET /v1/setup')).toBe(2)
+    expect(firstRunDone).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the client app', null],
+    ['another server', ANOTHER_SERVER],
+  ])('never tells it in %s, which has no first run', async (_, backend) => {
+    const firstRunDone = vi.fn()
+
+    renderLocal(gateCalling(firstRunDone), { api: firstRunApi(), backend })
+
+    expect(theApp()).toBeInTheDocument()
+    await settle()
+    expect(firstRunDone).not.toHaveBeenCalled()
+  })
+})
+
 describe('SetupGate in the app', () => {
   const HOME = { name: /speak english with confidence/i }
 
@@ -193,14 +302,29 @@ describe('SetupGate in the app', () => {
     expect(api.calls('GET /v1/speech/status')).toBe(0)
   })
 
-  it('opens on the page when the setup is ready', async () => {
+  it('opens on the page it was opened at when the setup is ready, without going anywhere', async () => {
     asAllInOne()
     const api = fakeApi()
-    renderApp('/', api)
+    const { router } = renderApp('/', api)
 
     expect(await screen.findByRole('heading', HOME)).toBeInTheDocument()
     expect(api.calls('GET /v1/setup')).toBeGreaterThan(0)
     expect(firstRunScreen()).not.toBeInTheDocument()
+    await settle()
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.history.length).toBe(1)
+  })
+
+  it('keeps any page it was opened at when the setup is ready: Library stays Library', async () => {
+    asAllInOne()
+    const { router } = renderApp('/library', fakeApi())
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/library')
+    })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Progress' })).toBeInTheDocument()
+    await settle()
+    expect(router.state.location.pathname).toBe('/library')
   })
 
   it('opens on the page in the client app, without asking for the setup', async () => {
@@ -211,16 +335,46 @@ describe('SetupGate in the app', () => {
     expect(api.calls('GET /v1/setup')).toBe(0)
   })
 
-  it('opens on the page once the downloads finish', async () => {
+  it('lands in Practice once the downloads finish (spec: "done: into Practice")', async () => {
+    installFakeSocket()
     asAllInOne()
     const api = firstRunApi()
     const chat = chatItem('medium')
     api.setup = running([done(RECOGNITION_ITEM), done(VOICE_ITEM), downloading(chat, 2000, 2374)])
-    renderApp('/', api)
+    const { router } = renderApp('/', api)
     expect(await welcome()).toBeInTheDocument()
 
     api.setup = finished([RECOGNITION_ITEM, VOICE_ITEM, chat])
 
-    expect(await screen.findByRole('heading', HOME, { timeout: 5_000 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Practice' }, { timeout: 5_000 }),
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/practice')
+    expect(screen.queryByRole('heading', HOME)).not.toBeInTheDocument()
+    expect(firstRunScreen()).not.toBeInTheDocument()
+  })
+
+  it('stays where the learner goes after landing in Practice, through later reads', async () => {
+    installFakeSocket()
+    asAllInOne()
+    const api = firstRunApi()
+    const chat = chatItem('medium')
+    api.setup = running([done(RECOGNITION_ITEM), done(VOICE_ITEM), downloading(chat, 2000, 2374)])
+    const { router, queryClient } = renderApp('/', api)
+    expect(await welcome()).toBeInTheDocument()
+    api.setup = finished([RECOGNITION_ITEM, VOICE_ITEM, chat])
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/practice')
+      },
+      { timeout: 5_000 },
+    )
+
+    await router.navigate({ to: '/library' })
+    await queryClient.refetchQueries()
+    await settle()
+
+    // Landing in Practice happens once: a later read of the setup never sends the learner back.
+    expect(router.state.location.pathname).toBe('/library')
   })
 })
