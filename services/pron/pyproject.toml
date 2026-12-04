@@ -1,6 +1,6 @@
 [project]
 name = "vt-pron"
-version = "0.1.0"
+version = "0.2.0"
 description = "voice-tutor pronunciation scoring: G2P, wav2vec2 phoneme recognition, alignment, per-phoneme verdicts."
 readme = "README.md"
 license = "MIT"

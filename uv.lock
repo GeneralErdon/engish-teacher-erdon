@@ -1561,7 +1561,7 @@ wheels = [
 
 [[package]]
 name = "vt-api"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/api" }
 dependencies = [
     { name = "alembic" },
@@ -1604,7 +1604,7 @@ requires-dist = [
 
 [[package]]
 name = "vt-contracts"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/contracts" }
 dependencies = [
     { name = "pydantic" },
@@ -1615,7 +1615,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.14.1" }]
 
 [[package]]
 name = "vt-pron"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "services/pron" }
 dependencies = [
     { name = "fastapi" },

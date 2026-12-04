@@ -85,6 +85,10 @@ CORRECTION = {
 }
 CORRECTIONS_PROMPT = "corrections as JSON"
 """In the corrections task's system prompt (`teacher/prompts.py`), never in the reply's."""
+NOTES_PROMPT = "You take notes for an English learner"
+"""In the Notes pass's system prompt (`teacher/prompts.py`), and so in its retry. The
+note-taker sends it after every conversation here; its other prompts (checks, material) never
+come, since the mock's reply is no JSON and the Notes pass gives up."""
 
 TURN_TIMEOUT_S = 15.0
 QUIET_S = 1.0
@@ -356,6 +360,8 @@ class Seen:
     @property
     def task(self) -> LlmTask:
         """Which task's prompt the request carried."""
+        if NOTES_PROMPT in self.body:
+            return "notes"
         return "corrections" if CORRECTIONS_PROMPT in self.body else "conversation"
 
     @property
@@ -575,6 +581,9 @@ def test_each_task_reaches_its_own_provider_and_model(
 
     with api.conversation() as session:
         events = session.turn(LEARNER_SAID, until={"turn.metrics", "correction"})
+    # Once the conversation is over, the note-taker asks the Notes task, and asks again when the
+    # answer is no JSON: how many of its requests have come by now is down to timing.
+    _eventually(lambda: any(seen.task == "notes" for seen in _journal(wiremock)), "the note-taker")
 
     assert (session.ready.provider, session.ready.model) == (ANTHROPIC.name, "m-conv")
     [reply] = [event for event in events if isinstance(event, AssistantTextDone)]
@@ -582,11 +591,15 @@ def test_each_task_reaches_its_own_provider_and_model(
     [correction] = [event for event in events if isinstance(event, Correction)]
     assert correction.corrected == CORRECTION["corrected"]
     assert [item.suggestion for item in correction.items] == ["went"]
-    chats = [(seen.task, seen.path, seen.model) for seen in _journal(wiremock)]
+    journal = _journal(wiremock)
+    chats = [(seen.task, seen.path, seen.model) for seen in journal if seen.task != "notes"]
     assert sorted(chats) == [
         ("conversation", "/anthropic/v1/messages", "m-conv"),
         ("corrections", "/openai/v1/chat/completions", "m-corr"),
     ]
+    # Notes has no assignment: it follows the conversation ("Same as conversation").
+    notes = {(seen.path, seen.model) for seen in journal if seen.task == "notes"}
+    assert notes == {("/anthropic/v1/messages", "m-conv")}
 
 
 STRAY_VARIABLES = {

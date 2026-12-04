@@ -58,7 +58,11 @@ class Database:
             yield session
 
     def close(self) -> None:
-        self.engine.dispose()
+        """Dispose of the engine once the operation in progress, if any, ends. The sqlcipher
+        dialect pools with `SingletonThreadPool`, whose `dispose()` closes every thread's
+        connection, a statement's included: a read still running at shutdown crashed (SIGSEGV)."""
+        with self.lock:
+            self.engine.dispose()
 
 
 def sqlite_path(url: str) -> Path:
