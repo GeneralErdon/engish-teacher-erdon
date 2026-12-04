@@ -52,6 +52,7 @@ export function VoiceSettings() {
 
   const view = settings.data
   const { models, engines, last_error: lastError } = catalogue.data
+  const local = catalogue.data.mode === 'local'
   const running = (engine: Engine) => engines.find((state) => state.engine === engine)?.running
   // The saved engine, unless it is down: the api then transcribes with Speaches.
   const engineInUse: Engine = running(view.stt_engine) ? view.stt_engine : 'openai'
@@ -129,15 +130,20 @@ export function VoiceSettings() {
       })}
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">Speech recognition</h3>
-        <EngineChoice
-          engines={engines}
-          value={view.stt_engine}
-          disabled={save.isPending}
-          onChange={(engine) => {
-            update({ stt_engine: engine })
-          }}
-        />
+        <h3 className="text-sm font-medium">
+          {local ? 'Speech recognition (on this computer)' : 'Speech recognition'}
+        </h3>
+        {/* In local mode whisper.cpp is the only engine: there is nothing to choose. */}
+        {!local && (
+          <EngineChoice
+            engines={engines}
+            value={view.stt_engine}
+            disabled={save.isPending}
+            onChange={(engine) => {
+              update({ stt_engine: engine })
+            }}
+          />
+        )}
         <ModelList
           label="Speech recognition model"
           kind="recognition"

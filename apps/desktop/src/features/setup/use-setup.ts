@@ -18,9 +18,6 @@ export const setupQuery = api.queryOptions('get', '/v1/setup', undefined, {
 /** `GET /v1/system`: this computer's GPUs, memory and free disk, and the chat recommendation. */
 export const systemQuery = api.queryOptions('get', '/v1/system')
 
-/** `GET /v1/llm/local-models`: the chat tiers "This computer" can run, with label and size. */
-export const localModelsQuery = api.queryOptions('get', '/v1/llm/local-models')
-
 /** `POST /v1/setup`: start (or resume) the downloads; the queue's state replaces the cached one. */
 export function useStartSetup() {
   const queryClient = useQueryClient()

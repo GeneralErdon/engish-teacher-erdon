@@ -10,6 +10,7 @@ import { fakeApi } from '@/test/fake-api'
 import {
   ANOTHER_SERVER,
   FAILED,
+  LOG_DIR,
   READY,
   STARTING,
   deferred,
@@ -79,6 +80,63 @@ function commandsAtReload(tauri: ReturnType<typeof fakeTauri>) {
 /** The URLs the page fetched, in order. */
 function fetched(api: ReturnType<typeof fakeApi>) {
   return api.fetch.mock.calls.map(([request]) => request.url)
+}
+
+/** Where the all-in-one app keeps its engines (`VT_LOCAL_ENGINES_DIR`). */
+const ENGINES_DIR = '/usr/lib/voice-tutor/engines'
+
+/**
+ * `EngineSupervisor`'s messages for an engine it gave up (Review Focus 2): they name the binary
+ * and the log file.
+ */
+const ENGINE_FAILURES = {
+  recognition:
+    `recognition could not start (${ENGINES_DIR}/whisper/whisper-server): [Errno 8] Exec ` +
+    `format error. See ${LOG_DIR}/recognition.log.`,
+  router:
+    `router exited with status 127 (${ENGINES_DIR}/llama/llama-server). See ` +
+    `${LOG_DIR}/router.log.`,
+} as const
+
+/** How Settings → Backend names each engine of `GET /v1/system`. */
+const ENGINE_NAMES = { recognition: 'Speech recognition', router: 'Voice and local chat' } as const
+
+/** `GET /v1/system` with `engine` given up, and the other one running. */
+function withFailed(engine: 'recognition' | 'router') {
+  const api = fakeApi()
+  api.system = {
+    ...api.system,
+    engines: api.system.engines.map((status) =>
+      status.engine === engine
+        ? { engine, state: 'failed', message: ENGINE_FAILURES[engine] }
+        : status,
+    ),
+  }
+  return api
+}
+
+/**
+ * The innermost element whose text, across its children and with spaces collapsed, matches
+ * `pattern` (a string: equals it). "Speech recognition: <b>running</b>" reads as one line.
+ */
+function line(pattern: string | RegExp) {
+  const matches = (element: Element) => {
+    const text = element.textContent.replace(/\s+/g, ' ').trim()
+    return typeof pattern === 'string' ? text === pattern : pattern.test(text)
+  }
+  return (_content: string, element: Element | null) =>
+    element !== null && matches(element) && Array.from(element.children).every((c) => !matches(c))
+}
+
+/** No engine state shows, and none was asked for. */
+async function expectNoEngines(
+  section: Pick<typeof screen, 'queryByText'>,
+  api: ReturnType<typeof fakeApi>,
+) {
+  await act(settle)
+  expect(section.queryByText(line(/^Speech recognition:/))).not.toBeInTheDocument()
+  expect(section.queryByText(line(/^Voice and local chat:/))).not.toBeInTheDocument()
+  expect(api.calls('GET /v1/system')).toBe(0)
 }
 
 describe('Backend settings', () => {
@@ -236,7 +294,106 @@ describe('Backend settings in the all-in-one app', () => {
   })
 })
 
+describe("Backend settings in the all-in-one app: this computer's engines", () => {
+  it('shows each engine running', async () => {
+    asAllInOne(READY)
+    const api = fakeApi()
+    const { section } = await backendSection(api)
+
+    expect(await section.findByText(line('Speech recognition: running'))).toBeInTheDocument()
+    expect(section.getByText(line('Voice and local chat: running'))).toBeInTheDocument()
+    expect(section.queryByRole('alert')).not.toBeInTheDocument()
+    expect(api.calls('GET /v1/system')).toBeGreaterThan(0)
+  })
+
+  it.each(['recognition', 'router'] as const)(
+    'says why the %s engine failed, as an alert',
+    async (engine) => {
+      asAllInOne(READY)
+      const { section } = await backendSection(withFailed(engine))
+
+      expect(await section.findByText(line(`${ENGINE_NAMES[engine]}: failed`))).toBeInTheDocument()
+      const alerts = section.getAllByRole('alert')
+      expect(alerts).toHaveLength(1)
+      expect(alerts[0]).toHaveTextContent(ENGINE_FAILURES[engine])
+      const other = engine === 'recognition' ? 'router' : 'recognition'
+      expect(section.getByText(line(`${ENGINE_NAMES[other]}: running`))).toBeInTheDocument()
+    },
+  )
+
+  it('shows no engines while another server is in use, and does not ask for them', async () => {
+    asAllInOne(ANOTHER_SERVER)
+    const api = fakeApi()
+    const { section } = await backendSection(api)
+
+    await expectNoEngines(section, api)
+  })
+
+  it('asks again while an engine starts, never every second, and stops once none starts', async () => {
+    // Review Focus 2: a binary that cannot start is given up after the backoff (1, 2, 4 and
+    // 8 s), so a learner who opens Settings soon after the app sees "starting". Read once, it
+    // would say so until Settings opens again. Each read lists the GPUs (llama-server
+    // --list-devices): it must stay rare, and end with the start.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      asAllInOne(READY)
+      const api = fakeApi()
+      api.system = {
+        ...api.system,
+        engines: [
+          { engine: 'recognition', state: 'starting', message: null },
+          { engine: 'router', state: 'running', message: null },
+        ],
+      }
+      const { section } = await backendSection(api)
+      expect(await section.findByText(line('Speech recognition: starting'))).toBeInTheDocument()
+      const reads = () => api.calls('GET /v1/system')
+      const first = reads()
+
+      await act(() => vi.advanceTimersByTimeAsync(1500))
+      expect(reads()).toBe(first)
+
+      api.system = withFailed('recognition').system
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(await section.findByText(line('Speech recognition: failed'))).toBeInTheDocument()
+      expect(section.getByRole('alert')).toHaveTextContent(ENGINE_FAILURES.recognition)
+
+      const settled = reads()
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(reads()).toBe(settled)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads the engines once when they are all running', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      asAllInOne(READY)
+      const api = fakeApi()
+      const { section } = await backendSection(api)
+      await section.findByText(line('Speech recognition: running'))
+      const first = api.calls('GET /v1/system')
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+      expect(api.calls('GET /v1/system')).toBe(first)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('Backend settings in the client app', () => {
+  it('shows no engines, and does not ask for them', async () => {
+    asApp()
+    fakeTauri(null)
+    const api = fakeApi()
+    const { section } = await backendSection(api)
+
+    await expectNoEngines(section, api)
+  })
+
   it("keeps today's form, without a choice of backend", async () => {
     asApp()
     // The client app has no local backend: Tauri knows none of its commands.

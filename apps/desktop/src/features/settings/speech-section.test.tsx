@@ -1,7 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { fakeApi, pending, type FakeApi } from '@/test/fake-api'
+import {
+  KOKORO_VOICES,
+  LOCAL_SPEECH_MODELS,
+  LOCAL_SPEECH_SETTINGS,
+  fakeApi,
+  pending,
+  type FakeApi,
+} from '@/test/fake-api'
 import { holding } from '@/test/panel'
 import { renderApp } from '@/test/render-app'
 
@@ -174,6 +181,212 @@ describe('Voice settings', () => {
     await screen.findByRole('heading', { name: 'Voice' })
 
     expect(section().getByLabelText('Loading')).toBeInTheDocument()
+  })
+})
+
+/**
+ * An api in local mode (the all-in-one app's own, or another all-in-one computer's): whisper.cpp
+ * is the only recognition engine, and the voice is Kokoro on the local router.
+ */
+function localApi() {
+  const api = fakeApi()
+  api.speechModels = structuredClone(LOCAL_SPEECH_MODELS)
+  api.speechSettings = structuredClone(LOCAL_SPEECH_SETTINGS)
+  api.voices = structuredClone(KOKORO_VOICES)
+  return api
+}
+
+/** The Voice section, once the page shows it. */
+async function voiceSection() {
+  await screen.findByRole('heading', { name: 'Voice' })
+  return section()
+}
+
+/** The voice model each `GET /v1/speech/voices` asked for. */
+function voicesAskedFor(api: FakeApi) {
+  return api.fetch.mock.calls
+    .map(([request]) => new URL(request.url))
+    .filter((url) => url.pathname === '/v1/speech/voices')
+    .map((url) => url.searchParams.get('model'))
+}
+
+describe('Voice settings in local mode', () => {
+  it('offers no choice of engine: whisper.cpp is the only one', async () => {
+    renderApp('/settings', localApi())
+
+    const voice = await voiceSection()
+    await voice.findByRole('radiogroup', { name: 'Speech recognition model' })
+
+    expect(
+      section().queryByRole('radiogroup', { name: 'Speech recognition engine' }),
+    ).not.toBeInTheDocument()
+    expect(section().queryByRole('radio', { name: /Speaches/ })).not.toBeInTheDocument()
+    expect(section().queryByRole('radio', { name: 'whisper.cpp · GPU' })).not.toBeInTheDocument()
+  })
+
+  it("titles the recognition list after this computer, and lists whisper.cpp's models", async () => {
+    renderApp('/settings', localApi())
+
+    const voice = await voiceSection()
+    const list = await voice.findByRole('radiogroup', { name: 'Speech recognition model' })
+
+    expect(
+      section().getByRole('heading', { name: 'Speech recognition (on this computer)' }),
+    ).toBeInTheDocument()
+    expect(
+      within(list).getByRole('radio', { name: 'Whisper small (English, 8-bit)' }),
+    ).toBeChecked()
+    expect(
+      within(list).getByRole('radio', { name: 'Whisper base (English, q8)' }),
+    ).not.toBeChecked()
+    expect(within(list).getAllByRole('radio')).toHaveLength(7)
+  })
+
+  it("offers Kokoro's voices, as the api lists them for Kokoro on this computer", async () => {
+    const api = localApi()
+    renderApp('/settings', api)
+
+    const voice = await voiceSection()
+    const voices = await voice.findByRole('radiogroup', { name: 'Voice' })
+
+    expect(within(voices).getByRole('radio', { name: 'af_heart' })).toBeChecked()
+    expect(
+      within(voices)
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent),
+    ).toEqual(expect.arrayContaining(KOKORO_VOICES.map((voice) => voice.name)))
+    expect(voicesAskedFor(api)).toContain('ggml-org/Kokoro-82M-GGUF')
+  })
+})
+
+/** The engines' addresses in local mode: loopback, on ports the api picked. */
+const WHISPER_URL = 'http://127.0.0.1:41871/v1'
+const ROUTER_URL = 'http://127.0.0.1:41872/v1'
+
+/** `EngineSupervisor`'s message for a recognition binary it gave up (Review Focus 2). */
+const GIVEN_UP =
+  'recognition could not start (/usr/lib/voice-tutor/engines/whisper/whisper-server): ' +
+  '[Errno 8] Exec format error. See /home/learner/.local/share/io.github.generalerdon.voicetutor/' +
+  'logs/recognition.log.'
+
+/**
+ * `GET /v1/speech/status` in local mode (`SpeechService.status`): whisper.cpp and Kokoro on the
+ * local router, each ready unless `change` says otherwise.
+ */
+function localStatus(
+  api: FakeApi,
+  change: {
+    recognition?: Partial<FakeApi['speech']['recognition']>
+    synthesis?: Partial<FakeApi['speech']['synthesis']>
+  } = {},
+) {
+  api.speech = {
+    recognition_engine: 'whispercpp',
+    recognition: {
+      base_url: WHISPER_URL,
+      model: 'ggerganov/whisper.cpp/ggml-small.en-q8_0.bin',
+      reachable: true,
+      model_ready: true,
+      detail: null,
+      ...change.recognition,
+    },
+    synthesis: {
+      base_url: ROUTER_URL,
+      model: 'ggml-org/Kokoro-82M-GGUF',
+      reachable: true,
+      model_ready: true,
+      detail: null,
+      ...change.synthesis,
+    },
+  }
+}
+
+/** The Docker and Speaches commands of the "One-time setup": nothing the all-in-one app has. */
+function expectNoServiceCommands() {
+  const commands = section()
+    .queryAllByText(/just voice|docker compose|speaches-cli|Start Speaches/)
+    .map((element) => element.textContent)
+  expect(commands).toEqual([])
+}
+
+describe('Voice readiness in local mode', () => {
+  it('says why recognition does not run when its engine was given up, with no commands', async () => {
+    // `EnsuredGpuSpeechToText.status`: the supervisor's message, the binary and its log.
+    const api = localApi()
+    localStatus(api, { recognition: { reachable: false, model_ready: false, detail: GIVEN_UP } })
+    renderApp('/settings', api)
+
+    expect(await (await voiceSection()).findByText(GIVEN_UP)).toBeInTheDocument()
+    await section().findByRole('radiogroup', { name: 'Speech recognition model' })
+    expectNoServiceCommands()
+  })
+
+  it('says whisper.cpp is loading a model, with no Docker restart to run', async () => {
+    // `WhisperCppSpeechToText.status` on a 503.
+    const api = localApi()
+    localStatus(api, {
+      recognition: {
+        reachable: true,
+        model_ready: false,
+        detail: 'whisper.cpp is loading a model.',
+      },
+    })
+    renderApp('/settings', api)
+
+    expect(
+      await (await voiceSection()).findByText('whisper.cpp is loading a model.'),
+    ).toBeInTheDocument()
+    await section().findByRole('radiogroup', { name: 'Speech recognition model' })
+    expectNoServiceCommands()
+  })
+
+  it("says the tutor's voice is starting, with no Speaches download to run", async () => {
+    // `EngineSupervisor.why_not_running` while the router starts.
+    const api = localApi()
+    localStatus(api, {
+      synthesis: {
+        reachable: false,
+        model_ready: false,
+        detail: "The tutor's voice is starting on this computer.",
+      },
+    })
+    renderApp('/settings', api)
+
+    expect(
+      await (await voiceSection()).findByText("The tutor's voice is starting on this computer."),
+    ).toBeInTheDocument()
+    await section().findByRole('radiogroup', { name: 'Speech recognition model' })
+    expectNoServiceCommands()
+  })
+
+  it('promises no GPU: whisper.cpp may run on the processor in the all-in-one app', async () => {
+    // The api's local hints drop "on a GPU" for the same reason (`_LOCAL_HINTS`).
+    const api = localApi()
+    localStatus(api)
+    renderApp('/settings', api)
+
+    const voice = await voiceSection()
+    await voice.findByRole('radiogroup', { name: 'Speech recognition model' })
+    expect(await voice.findAllByLabelText('Ready')).toHaveLength(2)
+
+    expect(voice.queryByText(/GPU/)).not.toBeInTheDocument()
+    expectNoServiceCommands()
+  })
+})
+
+describe('Voice settings with Speaches (services mode)', () => {
+  it('keeps the choice of engine and the plain title', async () => {
+    renderApp('/settings')
+
+    const voice = await voiceSection()
+    const engines = await voice.findByRole('radiogroup', { name: 'Speech recognition engine' })
+
+    expect(within(engines).getByRole('radio', { name: 'Speaches · CPU' })).toBeChecked()
+    expect(within(engines).getByRole('radio', { name: 'whisper.cpp · GPU' })).toBeInTheDocument()
+    expect(section().getByRole('heading', { name: 'Speech recognition' })).toBeInTheDocument()
+    expect(
+      section().queryByRole('heading', { name: 'Speech recognition (on this computer)' }),
+    ).not.toBeInTheDocument()
   })
 })
 

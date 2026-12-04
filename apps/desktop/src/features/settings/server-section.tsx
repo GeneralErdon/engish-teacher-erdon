@@ -1,8 +1,11 @@
-import { RotateCcw } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { RotateCcw, XCircle } from 'lucide-react'
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 import { useState } from 'react'
 
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { systemQuery } from '@/features/setup/use-setup'
 import { BackendStatus } from '@/features/status/backend-status'
 import {
   switchToAnotherServer,
@@ -99,6 +102,7 @@ function BackendChoice({ local }: { local: LocalBackend }) {
           {error}
         </p>
       )}
+      {local.choice === 'this_computer' && <Engines />}
       {choice === 'another_server' && (
         <ServerForm
           initial={local.server ?? ''}
@@ -106,6 +110,47 @@ function BackendChoice({ local }: { local: LocalBackend }) {
           onBusy={setChecking}
         />
       )}
+    </div>
+  )
+}
+
+const ENGINE_NAMES = { recognition: 'Speech recognition', router: 'Voice and local chat' } as const
+
+/** While an engine starts (a broken one fails after its backoff), its state is read again. */
+const STARTING_POLL_MS = 5_000
+
+/**
+ * The engines the api runs on this computer (`GET /v1/system`). Read when Settings opens, and
+ * every 5 s only while one starts: each read runs llama-server once to list the GPUs. An engine
+ * the api gave up on says why: its binary and its log.
+ */
+function Engines() {
+  const system = useQuery({
+    ...systemQuery,
+    refetchInterval: ({ state }) =>
+      state.data?.engines.some((engine) => engine.state === 'starting') ? STARTING_POLL_MS : false,
+  })
+  if (!system.data) return null
+  const failed = system.data.engines.filter((engine) => engine.state === 'failed')
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="text-muted-foreground flex flex-col gap-1 text-sm">
+        {system.data.engines.map((engine) => (
+          <li key={engine.engine}>
+            {ENGINE_NAMES[engine.engine]}:{' '}
+            <span className={cn(engine.state === 'failed' && 'text-destructive font-medium')}>
+              {engine.state}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {failed.map((engine) => (
+        <Alert key={engine.engine} variant="destructive">
+          <XCircle />
+          <AlertTitle>{ENGINE_NAMES[engine.engine]} stopped</AlertTitle>
+          <AlertDescription>{engine.message ?? 'It could not start.'}</AlertDescription>
+        </Alert>
+      ))}
     </div>
   )
 }

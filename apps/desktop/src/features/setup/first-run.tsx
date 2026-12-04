@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { localModelsQuery } from '@/features/settings/use-local-models'
 import { errorMessage } from '@/lib/api/errors'
 
 import { ChatChoice, type Chat } from './chat-choice'
@@ -11,7 +12,6 @@ import { DownloadProgress } from './download-progress'
 import { HardwareSummary } from './hardware-summary'
 import {
   gigabytes,
-  localModelsQuery,
   setupQuery,
   systemQuery,
   useCancelSetup,
