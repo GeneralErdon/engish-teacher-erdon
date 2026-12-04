@@ -357,7 +357,7 @@ fn linux_folders_from_api_paths_reach_the_api() {
     );
 }
 
-/// Folder redirection can put AppData on a server: `\\server\share\…` must reach the api as
+/// Folder redirection can put `AppData` on a server: `\\server\share\…` must reach the api as
 /// `//server/share/…` after the three slashes, which `make_url` reads back as that UNC path
 /// (checked: `sqlite://///fileserver/profiles$/…` → `//fileserver/profiles$/…`).
 #[cfg(windows)]

@@ -27,7 +27,7 @@ COVERAGE_MIN := "97"
 
 # Rust files that need a real window, webview or process tree: excluded from coverage (see
 # src-tauri/src/shell.rs and src/local/mod.rs).
-rust_cov_ignore := "((main|shell)|local/(mod|process))\\.rs$"
+rust_cov_ignore := "((main|shell)|local[/\\\\](mod|process))\\.rs$"
 
 [private]
 default:
@@ -216,6 +216,19 @@ desktop-local: engines
 [group('release')]
 bundle:
     pnpm --filter {{ desktop }} tauri build
+
+# The all-in-one installers for this OS: the api with its own Python, and the pinned engines
+# (spec: "Build, CI and development"). Models are not inside: the app downloads them.
+[group('release')]
+bundle-local: engines
+    uv run --no-project scripts/bundle_backend.py --dest apps/desktop/src-tauri/backend
+    uv run --no-project python -c "import pathlib, shutil; to = pathlib.Path('apps/desktop/src-tauri/engines'); shutil.rmtree(to, ignore_errors=True); [shutil.copytree(pathlib.Path('.engines') / e, to / e, symlinks=True) for e in ('llama', 'whisper')]"
+    pnpm --filter {{ desktop }} tauri build --features local-backend --config src-tauri/tauri.local.conf.json
+
+# The client installers for this OS ("voice-tutor Client"): the UI only, for a backend elsewhere
+[group('release')]
+bundle-client:
+    pnpm --filter {{ desktop }} tauri build --config src-tauri/tauri.client.conf.json
 
 # Set the release version in every package and lockfile: `just bump 0.2.0`, in the release PR
 [group('release')]
