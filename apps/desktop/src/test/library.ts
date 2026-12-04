@@ -11,7 +11,8 @@ export type Scope = Pick<typeof screen, 'getByRole' | 'queryByRole' | 'getAllByR
 /** The app's router, as `renderApp` hands it to a test. */
 export type Router = ReturnType<typeof renderApp>['router']
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** `text` as a regular expression that matches it literally: every special character escaped. */
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
  * An entry's accessible name: its own name and nothing else (not its children's). A note may

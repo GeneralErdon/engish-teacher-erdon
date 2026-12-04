@@ -393,7 +393,9 @@ class _Handler(BaseHTTPRequestHandler):
         payload = json.dumps({"error": message}).encode()
         self.send_response(status)
         self.send_header("X-Error-Code", code)
-        self.send_header("X-Error-Message", message)
+        # The message may echo the request's path (a repository id): on one line, so that a CR or
+        # LF in the path cannot end this header and write others (response splitting).
+        self.send_header("X-Error-Message", message.replace("\r", " ").replace("\n", " "))
         if commit is not None:
             self.send_header("X-Repo-Commit", commit)
         self.send_header("Content-Type", "application/json")
