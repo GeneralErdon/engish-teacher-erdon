@@ -1,5 +1,8 @@
 # Quality gates for every pull request and every push to master/develop.
 # What each job enforces, and how it maps to the git hooks: .github/README.md.
+# Pull requests into develop get the fast gates only; release pull requests (into master) and
+# pushes also run Desktop on Windows and the image builds. That condition is spelled out where
+# it applies: `github.event_name != 'pull_request' || github.base_ref == 'master'`.
 # Actions are pinned to commit SHAs (the comment shows the release); Dependabot bumps them.
 name: CI
 
@@ -18,9 +21,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Not on the pull request that merges master back into develop: its commits are released
+  # already, and the merge commit's message is written in GitHub's merge dialog, after every check.
   commits:
     name: Commit messages · commitlint
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.head_ref != 'master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +115,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'master') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -141,7 +146,7 @@ jobs:
           fail_ci_if_error: false
 
   docker:
-    name: Docker · compose config, build api and pron
+    name: ${{ (github.event_name != 'pull_request' || github.base_ref == 'master') && 'Docker · compose config, build api and pron' || 'Docker · compose config' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,15 +154,18 @@ jobs:
           persist-credentials: false
       - name: compose.yaml is valid for every profile
         run: docker compose --profile "*" config --quiet
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - if: github.event_name != 'pull_request' || github.base_ref == 'master'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: github.event_name != 'pull_request' || github.base_ref == 'master'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: services/api/Dockerfile
           push: false
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - if: github.event_name != 'pull_request' || github.base_ref == 'master'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: services/pron/Dockerfile
@@ -166,13 +174,172 @@ jobs:
           cache-to: type=gha,mode=max,scope=pron
       # TODO(Phase 2): fail if the README results block is out of date with eval/results/latest.json.
 
+  # Integration tests against containers (testcontainers): a recording WireMock stands in for the
+  # chat providers, so each task is proven to reach its own provider and model, and each key only
+  # its own URL. Docker is on every Ubuntu runner.
+  containers:
+    name: Containers · per-task routing (testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - run: just test-containers
+
+  # The key flows in a real browser: the built UI served by the real api, providers mocked in a
+  # container. Browsers are installed each run (no cache a release build could inherit).
+  e2e:
+    name: E2E · Playwright
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-node
+      - uses: $/.github/actions/setup-python
+      - name: Chromium and the system libraries it needs
+        run: pnpm --filter @voice-tutor/desktop exec playwright install --with-deps chromium
+      - run: just e2e
+      - name: Report, traces and the api log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/test-results
+          retention-days: 7
+
+  # The all-in-one app's flows: the built UI against the api in local mode, with the pinned engines
+  # and tiny models served by a local Hugging Face mirror (e2e/local); Tauri is a bridge in the page.
+  e2e-local:
+    name: E2E · local mode (real engines)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-node
+      - uses: $/.github/actions/setup-python
+      # Its own key (it holds fewer files than the engines job's), starting from that cache.
+      - name: The pinned engines and the test models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .engines
+            ~/.cache/voice-tutor-test-models
+          key: e2e-local-${{ runner.os }}-${{ hashFiles('engines.toml', 'apps/desktop/e2e/local/hf-mirror.ts') }}
+          restore-keys: engines-${{ runner.os }}-
+      - name: Chromium and the system libraries it needs
+        run: pnpm --filter @voice-tutor/desktop exec playwright install --with-deps chromium
+      - run: just e2e-local
+      - name: Report, traces and the api and engine logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-local
+          path: |
+            apps/desktop/playwright-report/local
+            apps/desktop/test-results/local
+          retention-days: 7
+
+  # A real Ollama with the smallest chat model: one round trip over the Ollama protocol. It
+  # downloads a large image and a model, so it runs where the slow jobs run.
+  ollama:
+    name: Containers · real Ollama
+    if: github.event_name != 'pull_request' || github.base_ref == 'master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - run: just test-ollama
+
+  # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models:
+  # the router serves Kokoro and a chat model behind its key, whisper.cpp transcribes, a killed
+  # engine comes back, and no engine outlives the api. Engines and models are cached by their pins.
+  engines:
+    name: Engines · real llama.cpp and whisper.cpp
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - name: The pinned engines and the test models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .engines
+            ~/.cache/voice-tutor-test-models
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+      - run: just test-engines
+
+  # Windows ends engines through a job object, not a death signal: the process-lifetime tests run
+  # there too (the api killed, its stdin closed), with the launcher's own tests.
+  engines-windows:
+    name: Engines · Windows process lifetime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python
+      - name: The pinned engines and the test models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .engines
+            ~/.cache/voice-tutor-test-models
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+      - run: uv run python scripts/engines.py fetch --dest .engines
+      - run: uv run pytest -m engines -k lifetime services/api/tests/engines
+      - run: uv run pytest services/api/tests/unit/test_local_processes.py
+
+  # The security check that is about the pull request itself; the repository-wide scans
+  # (security.yml, codeql.yml) run on release pull requests, pushes to master and weekly.
+  dependencies:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # summary comment when the review fails
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
   # The one check branch protection requires. GitHub counts a skipped required check as passing,
   # so requiring each job separately is fragile; this job fails if any job above failed or was
-  # cancelled (skipped is fine: `commits` only runs on pull requests).
+  # cancelled (skipped is fine: `commits` and `dependencies` only run on pull requests, `commits`
+  # not on back-merges, `ollama` only on release pull requests and pushes).
   ci-ok:
     name: CI ok
     if: ${{ always() }}
-    needs: [commits, hygiene, python, ui, desktop, docker]
+    needs:
+      [
+        commits,
+        hygiene,
+        python,
+        ui,
+        desktop,
+        docker,
+        containers,
+        e2e,
+        e2e-local,
+        engines,
+        engines-windows,
+        ollama,
+        dependencies,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

@@ -15,14 +15,19 @@ LLM_DEV_URL := if PROFILE == "external" { replace(env("VT_LLM_BASE_URL", "http:/
 # Speaches service for the profile: speech recognition and the tutor's voice.
 SPEECH := if PROFILE == "nvidia" { "stt-nvidia" } else { "stt-cpu" }
 
+# Shared with Speaches (compose.yaml) so Settings → Voice can manage models. Linux only: the container
+# writes there as uid 1000. Empty means unset.
+MODELS_DEV_DIR := if os() == "linux" { "data/models" } else { "" }
+
 desktop := "@voice-tutor/desktop"
 tauri_manifest := "apps/desktop/src-tauri/Cargo.toml"
 
 # Coverage floor for every language. Never lower it to make a build pass (docs/development.md#testing).
 COVERAGE_MIN := "97"
 
-# Rust files that need a real window/webview: excluded from coverage (see src-tauri/src/shell.rs).
-rust_cov_ignore := "(main|shell)\\.rs$"
+# Rust files that need a real window, webview or process tree: excluded from coverage (see
+# src-tauri/src/shell.rs and src/local/mod.rs).
+rust_cov_ignore := "((main|shell)|local[/\\\\](mod|process))\\.rs$"
 
 [private]
 default:
@@ -56,6 +61,7 @@ check-py:
     uv run mypy packages/contracts/src packages/contracts/tests
     uv run mypy services/api/src services/api/tests
     uv run mypy services/pron/src services/pron/tests
+    uv run mypy scripts
     uv run lint-imports
 
 # ESLint (type-aware), tsc --noEmit, Prettier
@@ -70,6 +76,7 @@ check-ui:
 check-rust:
     cargo fmt --manifest-path {{ tauri_manifest }} --check
     cargo clippy --manifest-path {{ tauri_manifest }} --all-targets --locked -- -D warnings
+    cargo clippy --manifest-path {{ tauri_manifest }} --all-targets --all-features --locked -- -D warnings
 
 # Run every test suite, each with its 97% coverage floor (what CI runs)
 [group('quality')]
@@ -88,16 +95,49 @@ test-ui:
 # cargo test under cargo-llvm-cov; fails under 97% coverage. Writes src-tauri/target/lcov.info
 [group('quality')]
 test-rust:
-    cargo llvm-cov --manifest-path {{ tauri_manifest }} --locked --no-report
+    cargo llvm-cov --manifest-path {{ tauri_manifest }} --all-features --locked --no-report
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --summary-only --fail-under-lines {{ COVERAGE_MIN }} --fail-under-functions {{ COVERAGE_MIN }} --fail-under-regions {{ COVERAGE_MIN }}
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --lcov --output-path apps/desktop/src-tauri/target/lcov.info
+
+# Integration tests against containers (testcontainers; needs Docker): a recording mock stands in
+# for the chat providers. Not part of `just test`.
+[group('quality')]
+test-containers:
+    uv run pytest -m "containers and not ollama"
+
+# The api against the pinned llama.cpp and whisper.cpp engines (fetched first; downloads small
+# test models the first time). Not part of `just test`.
+[group('quality')]
+test-engines: engines
+    uv run pytest -m engines services/api/tests/engines
+
+# The real Ollama round trip (needs Docker; downloads the smallest chat model the first time)
+[group('quality')]
+test-ollama:
+    uv run pytest -m ollama
+
+# Playwright end-to-end tests: the built UI served by the real api, providers mocked in a
+# container (needs Docker). Installs Chromium for Playwright the first time.
+[group('quality')]
+e2e:
+    pnpm --filter {{ desktop }} build
+    pnpm --filter {{ desktop }} exec playwright install chromium
+    pnpm --filter {{ desktop }} e2e
+
+# End-to-end flows of the all-in-one app: the built UI against the api in local mode with the real
+# engines (just engines), models from a local Hugging Face mirror, Tauri stood in by a bridge
+[group('quality')]
+e2e-local: engines
+    pnpm --filter {{ desktop }} build
+    pnpm --filter {{ desktop }} exec playwright install chromium
+    pnpm --filter {{ desktop }} e2e:local
 
 # Fast test run without coverage (used by the pre-push hook)
 [group('quality')]
 test-fast:
     uv run pytest -q
     pnpm --filter {{ desktop }} test
-    cargo test --manifest-path {{ tauri_manifest }} --locked
+    cargo test --manifest-path {{ tauri_manifest }} --all-features --locked
 
 # Known vulnerabilities in every lockfile, secrets and Dockerfile issues (needs Trivy installed)
 [group('quality')]
@@ -131,17 +171,19 @@ models:
 [env("VT_NOTES_DIR", "data/notes")]
 [env("VT_PRON_BASE_URL", "http://localhost:8001")]
 [env("VT_SECRET_KEY_FILE", "data/secret.key")]
+[env("VT_SPEECH_MODELS_DIR", MODELS_DEV_DIR)]
 [env("VT_STT_BASE_URL", "http://localhost:8000/v1")]
+[env("VT_STT_GPU_BASE_URL", "http://localhost:8002/v1")]
 [env("VT_TTS_BASE_URL", "http://localhost:8000/v1")]
 [group('dev')]
 dev-api host="127.0.0.1":
     uv run uvicorn --factory vt_api.main:create_app --reload --reload-dir services/api/src --reload-dir packages/contracts/src --host {{ host }} --port 8080
 
-# Speech on this machine: Speaches on :8000, waits until its models are downloaded (~700 MB the first time)
+# Speech on this machine: Speaches on :8000, waits until its models are downloaded (~700 MB the first time). `just voice gpu` also starts whisper.cpp on the GPU (:8002), Linux only, for AMD or Intel GPUs
 [group('dev')]
-voice:
-    @echo "Starting Speaches. The first start downloads the speech models: docker compose logs -f {{ SPEECH }}"
-    docker compose --profile {{ PROFILE }} up -d --wait {{ SPEECH }}
+voice engine="":
+    @echo "{{ if engine == "gpu" { "Starting Speaches and whisper.cpp on the GPU. The first start downloads the models: docker compose logs -f " + SPEECH + " stt-gpu-model stt-gpu" } else if engine == "" { "Starting Speaches. The first start downloads the speech models: docker compose logs -f " + SPEECH } else { error("usage: just voice [gpu]") } }}"
+    docker compose --profile {{ PROFILE }} {{ if engine == "gpu" { "--profile gpu" } else { "" } }} up -d --wait {{ SPEECH }} {{ if engine == "gpu" { "stt-gpu" } else { "" } }}
 
 # Try it on your phone with a cloud chat model: `voice`, then the api and the HTTPS UI (`dev-lan`) together
 [group('dev')]
@@ -167,10 +209,35 @@ dev-lan:
 desktop:
     pnpm --filter {{ desktop }} tauri dev
 
+# The pinned llama.cpp and whisper.cpp engines (engines.toml) in .engines/, for local mode and its tests
+[group('dev')]
+engines:
+    uv run --no-project scripts/engines.py fetch --dest .engines
+
+# The all-in-one app in a Tauri dev window: it starts the api (`uv run vt-api`) and the pinned
+# engines itself, as the installed app does. Models download on its first run.
+[group('dev')]
+desktop-local: engines
+    pnpm --filter {{ desktop }} tauri dev --features local-backend
+
 # Installers for the current OS (CI builds Windows, Linux and Android)
 [group('release')]
 bundle:
     pnpm --filter {{ desktop }} tauri build
+
+# The all-in-one installers for this OS: the api with its own Python, and the pinned engines
+# (spec: "Build, CI and development"). Models are not inside: the app downloads them.
+[group('release')]
+bundle-local: engines
+    @echo "Note: just engines lays out whisper.cpp's CPU build; only CI builds it with Vulkan (apps.yml)."
+    uv run --no-project scripts/bundle_backend.py --dest apps/desktop/src-tauri/backend
+    uv run --no-project python -c "import pathlib, shutil; to = pathlib.Path('apps/desktop/src-tauri/engines'); shutil.rmtree(to, ignore_errors=True); [shutil.copytree(pathlib.Path('.engines') / e, to / e, symlinks=True) for e in ('llama', 'whisper')]"
+    pnpm --filter {{ desktop }} tauri build --features local-backend --config src-tauri/tauri.local.conf.json
+
+# The client installers for this OS ("voice-tutor Client"): the UI only, for a backend elsewhere
+[group('release')]
+bundle-client:
+    pnpm --filter {{ desktop }} tauri build --config src-tauri/tauri.client.conf.json
 
 # Set the release version in every package and lockfile: `just bump 0.2.0`, in the release PR
 [group('release')]

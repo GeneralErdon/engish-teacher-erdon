@@ -11,6 +11,11 @@ from pydantic import BaseModel
 from vt_api.adapters.provider_errors import connection_failed, from_status, timed_out
 from vt_api.domain.llm import ChatMessage, ProviderError
 
+MEMORY_HINT = "Try a smaller local model in Settings → Language model."
+_OUT_OF_MEMORY = ("memory", "alloc", "failed to load")
+"""What the local router says when a model is too big: llama.cpp's own errors, and b12556's
+"model name=… failed to load" when the model's instance died while it loaded."""
+
 _GEMINI_MODEL_PREFIX = "models/"
 """Gemini's model list says `models/gemini-...`; chat requests take the bare id."""
 
@@ -25,20 +30,36 @@ def _to_openai(message: ChatMessage) -> ChatCompletionMessageParam:
             return {"role": "assistant", "content": message.content}
 
 
-def provider_error(error: openai.APIError, base_url: str) -> ProviderError:
+def provider_error(
+    error: openai.APIError, base_url: str, api_key: str | None = None
+) -> ProviderError:
+    """`api_key`: the key the request carried, kept out of the message."""
     match error:
         case openai.APIStatusError():
-            return from_status(error.status_code, error.message)
+            return from_status(error.status_code, error.message, api_key)
         case openai.APITimeoutError():
             return timed_out(base_url)
         case _:
             return connection_failed(base_url)
 
 
+def _out_of_memory(error: openai.APIError) -> bool:
+    """The whole body, not the message's first characters, is searched."""
+    if not isinstance(error, openai.APIStatusError) or error.status_code < 500:
+        return False
+    text = f"{error.message} {error.body}".lower()
+    return any(sign in text for sign in _OUT_OF_MEMORY)
+
+
 class OpenAIChatModel:
-    def __init__(self, client: openai.AsyncOpenAI, model: str) -> None:
+    def __init__(
+        self, client: openai.AsyncOpenAI, model: str, *, memory_hint: bool = False
+    ) -> None:
+        """`memory_hint`: this is the local router, where a failed model is the learner's to
+        change."""
         self._client = client
         self._model = model
+        self._memory_hint = memory_hint
 
     @property
     def _base_url(self) -> str:
@@ -59,13 +80,16 @@ class OpenAIChatModel:
                     if choice.delta.content:
                         yield choice.delta.content
         except openai.APIError as error:
-            raise provider_error(error, self._base_url) from error
+            problem = provider_error(error, self._base_url, self._client.api_key)
+            if self._memory_hint and _out_of_memory(error):
+                problem = ProviderError(problem.reason, f"{problem.message} {MEMORY_HINT}")
+            raise problem from error
 
     async def list_models(self) -> list[str]:
         try:
             ids = [model.id async for model in self._client.models.list()]
         except openai.APIError as error:
-            raise provider_error(error, self._base_url) from error
+            raise provider_error(error, self._base_url, self._client.api_key) from error
         return sorted({model_id.removeprefix(_GEMINI_MODEL_PREFIX) for model_id in ids})
 
 
@@ -97,6 +121,6 @@ class OllamaChatModel(OpenAIChatModel):
         except httpx2.TransportError as error:
             raise connection_failed(self._root) from error
         if response.is_error:
-            raise from_status(response.status_code, response.text)
+            raise from_status(response.status_code, response.text, self._client.api_key)
         tags = _OllamaTags.model_validate_json(response.content)
         return sorted({model.name for model in tags.models})

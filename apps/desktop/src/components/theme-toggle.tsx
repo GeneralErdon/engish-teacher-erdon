@@ -12,6 +12,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
+      className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-foil/70 dark:hover:bg-sidebar-accent"
       aria-label={`Switch to ${next} theme`}
       onClick={() => {
         setPreference(next)

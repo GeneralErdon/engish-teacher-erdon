@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "You write fill-in-the-blank exercises" }]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "title": "Phrasal verbs",
+      "items": [
+        { "prompt": "Please ____ the lights when you leave. (switch off)", "answers": ["switch off", "turn off"] },
+        { "prompt": "I need to ____ early tomorrow. (get up)", "answers": ["get up"] },
+        { "prompt": "Can you ____ my cat while I am away? (look after)", "answers": ["look after"] },
+        { "prompt": "She ____ smoking last year. (give up)", "answers": ["gave up"] },
+        { "prompt": "We ____ of milk, so I went to the shop. (run out)", "answers": ["ran out"] }
+      ]
+    }
+  }
+}

@@ -2,5 +2,12 @@ dist
 coverage
 src-tauri/target
 src-tauri/gen
+# What `just bundle-local` lays out: CPython, packages and engines, not ours to format
+src-tauri/backend
+src-tauri/engines
 src/generated
 openapi.json
+# Impeccable design-tool state: written by the tool, not hand-formatted
+.impeccable
+playwright-report
+test-results

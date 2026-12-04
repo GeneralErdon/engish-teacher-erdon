@@ -17,13 +17,13 @@
 
 | Component | Owner | Responsibility | Interface |
 |---|---|---|---|
-| `desktop` | this repo | **Tauri 2** shell (Rust) around the React UI: native window, installers, mic permission handling, optional native audio capture | Hosts `ui` |
+| `desktop` | this repo | **Tauri 2** shell (Rust) around the React UI: native window, installers, mic permission handling, optional native audio capture. In the all-in-one app it also starts, watches and stops the api ([ADR 16](#architecture-decisions-summary)) | Hosts `ui` |
 | `ui` | this repo | React + TypeScript: mic capture (AudioWorklet), voice activity detection for call mode (Silero VAD on ONNX Runtime Web), playback, conversation, Markdown notes viewer, progress. Runs inside `desktop` **and** in a plain browser (served by `api`) | WebSocket + REST to `api` |
 | `api` | this repo | Realtime session (turns, streamed replies and voice, cancellation), teacher logic, notes, progress, persistence | FastAPI: REST + `/ws/session` |
 | `pron` | this repo | Pronunciation scoring: G2P → phoneme recognition → alignment → per-phoneme verdicts | REST `POST /v1/score` |
-| `stt` | third party | Speech-to-text (Speaches/faster-whisper or whisper.cpp) | OpenAI `/v1/audio/transcriptions` (or whisper.cpp `/inference` via adapter) |
-| `llm` | third party | Chat model: Ollama (local or cloud), llama.cpp server, LM Studio, OpenAI, Anthropic, Gemini, or any compatible server. Chosen in the UI (`/v1/llm/*`) or with `VT_LLM_*` | OpenAI `/v1/chat/completions` or Anthropic `/v1/messages` (streaming) |
-| `tts` | third party | Text-to-speech: Kokoro on ONNX Runtime, served by the same Speaches as `stt` (Kokoro-FastAPI also works) | OpenAI `/v1/audio/speech` (streaming PCM, 24 kHz) |
+| `stt` | third party | Speech-to-text, two engines picked in Settings → Voice: Speaches/faster-whisper (CPU) and whisper.cpp with Vulkan (GPU, `stt-gpu`). The all-in-one app runs whisper.cpp only, started by the api | OpenAI `/v1/audio/transcriptions` (whisper.cpp's server answers the same route; GGML models are loaded with its `/load`) |
+| `llm` | third party | Chat model: Ollama (local or cloud), llama.cpp server, LM Studio, OpenAI, Anthropic, Gemini, or any compatible server. Chosen in the UI (`/v1/llm/*`) or with `VT_LLM_*`. The all-in-one app adds "This computer": the local chat models in a llama.cpp router the api starts | OpenAI `/v1/chat/completions` or Anthropic `/v1/messages` (streaming) |
+| `tts` | third party | Text-to-speech: Kokoro on ONNX Runtime, served by the same Speaches as `stt` (Kokoro-FastAPI also works). The all-in-one app runs Kokoro as a GGUF model in the same llama.cpp router as the local chat models | OpenAI `/v1/audio/speech` (streaming PCM, 24 kHz) |
 
 Only `api`, `pron`, `ui` and `desktop` contain our code. Everything else is replaceable infrastructure.
 
@@ -41,6 +41,7 @@ Only `api`, `pron`, `ui` and `desktop` contain our code. Everything else is repl
 voice-tutor/
 ├── README.md
 ├── compose.yaml                 # all services; hardware selected with --profile
+├── engines.toml                 # the all-in-one app's llama.cpp, whisper.cpp and CPython, pinned by SHA-256
 ├── .env.example
 ├── justfile                     # single entry point for dev tasks (Linux, macOS, Windows)
 ├── pyproject.toml               # uv workspace root + shared ruff/mypy/pytest/import-linter config
@@ -61,7 +62,7 @@ voice-tutor/
 │       └── release.yml          # every merge into master: GitHub release + images to GHCR
 ├── docker/
 │   ├── caddy/Caddyfile          # optional HTTPS for LAN access
-│   └── whisper-vulkan/Dockerfile# whisper.cpp built with Vulkan (AMD/Intel)
+│   └── stt-gpu/start.sh         # starts whisper.cpp (Vulkan: AMD/Intel) on the chosen GGML model
 ├── packages/
 │   └── contracts/               # shared Pydantic models (WS protocol, pron API)
 │       └── src/vt_contracts/
@@ -86,7 +87,7 @@ voice-tutor/
 │   │   │   ├── adapters/
 │   │   │   │   ├── openai_models.py # is a speech server up, with our model downloaded?
 │   │   │   │   ├── openai_stt.py
-│   │   │   │   ├── whispercpp_stt.py
+│   │   │   │   ├── whispercpp.py    # whisper.cpp on the GPU: transcribe, /load, /health
 │   │   │   │   ├── openai_chat.py   # Chat Completions: OpenAI, Gemini, Ollama, llama.cpp, LM Studio...
 │   │   │   │   ├── anthropic_chat.py# Messages API: Anthropic and compatible servers
 │   │   │   │   ├── chat_factory.py  # provider settings → the right chat adapter
@@ -95,8 +96,7 @@ voice-tutor/
 │   │   │   │   ├── sql/             # SQLCipher database (SQLAlchemy), repositories, Alembic migrations
 │   │   │   │   ├── openai_tts.py
 │   │   │   │   ├── pron_http.py
-│   │   │   │   ├── sqlite_progress.py
-│   │   │   │   └── markdown_notes.py
+│   │   │   │   └── local_folder.py  # the learning folder on disk: atomic writes, never outside it
 │   │   │   ├── realtime/
 │   │   │   │   ├── protocol.py  # (de)serialisation of WS frames using vt_contracts
 │   │   │   │   ├── session.py   # per-connection conversation: turns, streamed replies, voice, corrections, barge-in
@@ -136,7 +136,7 @@ voice-tutor/
 │       ├── src/
 │       │   ├── styles.css       # Tailwind 4 + design tokens (OKLCH, light/dark)
 │       │   ├── app/             # providers, router (hash history), query client, motion features
-│       │   ├── routes/          # file-based routes: __root (app shell), index (Home), settings
+│       │   ├── routes/          # file-based routes: __root (app shell), index (Home), library (panel, notes), settings
 │       │   ├── components/
 │       │   │   ├── ui/          # shadcn/ui components (Radix), owned and edited here
 │       │   │   └── layout/      # sidebar (desktop) and tab bar (phone), animated highlight
@@ -145,9 +145,11 @@ voice-tutor/
 │       │   │   ├── status/      # api health polling
 │       │   │   ├── conversation/# talk screen, live transcript, corrections
 │       │   │   ├── drills/      # pronunciation practice with phoneme highlighting
-│       │   │   ├── notes/       # Markdown notes list + viewer
-│       │   │   ├── progress/    # charts, weak phonemes, streak
-│       │   │   └── settings/    # language model (providers, keys, test), appearance, backend
+│       │   │   ├── library/     # the learning folder: progress panel, file tree, search, Generate material,
+│       │   │   │                #   reading mode (markdown/: sanitised Markdown, callouts, [[links]], tasks, exercises)
+│       │   │   │                #   and editing mode (editor/: CodeMirror live preview, autosave, conflicts; lazy chunk)
+│       │   │   ├── progress/    # charts, weak phonemes (planned)
+│       │   │   └── settings/    # language model (providers, keys, test), appearance, backend, learning folder (browser)
 │       │   ├── lib/
 │       │   │   ├── api/         # openapi-fetch client + typed TanStack Query hooks, ApiError
 │       │   │   ├── theme.ts     # system / light / dark, stored per device
@@ -163,12 +165,15 @@ voice-tutor/
 │       ├── src-tauri/           # Rust: Tauri 2 app
 │       │   ├── Cargo.toml
 │       │   ├── tauri.conf.json
-│       │   ├── capabilities/    # Tauri permission manifests (least privilege: main.json grants nothing yet)
+│       │   ├── tauri.local.conf.json  # the all-in-one overlay: the api and engines as resources, Linux package dependencies
+│       │   ├── tauri.client.conf.json # the client overlay: "voice-tutor Client", its own identifier
+│       │   ├── capabilities/    # Tauri permission manifests (least privilege: main.json grants only opener's open_url, http(s)/mailto)
 │       │   └── src/
 │       │       ├── main.rs
 │       │       ├── lib.rs
 │       │       ├── permissions.rs   # mic permission policy (on_permission_request) + WebKitGTK media stream
-│       │       └── audio.rs         # optional native capture (cpal) → PCM16 events
+│       │       ├── audio.rs         # optional native capture (cpal) → PCM16 events
+│       │       └── local/           # the all-in-one app's local backend (cargo feature `local-backend`): start, watch, restart and stop the api
 │       └── tests/
 ├── eval/
 │   ├── README.md
@@ -177,7 +182,10 @@ voice-tutor/
 │   └── results/latest.json
 ├── scripts/
 │   ├── gen_ts_types.py          # WS event types (OpenAPI does not describe WebSocket messages)
-│   └── render_results.py        # results JSON → README table
+│   ├── render_results.py        # results JSON → README table
+│   ├── engines.py               # `just engines`: fetch and verify what engines.toml pins
+│   ├── bundle_backend.py        # `just bundle-local`: the api with its own CPython, and the third-party notices
+│   └── voice_check.py           # the pinned build's voice: the listening test's sentences and a compare page
 └── data/                        # runtime bind mount (gitignored): voice-tutor.db (encrypted), notes/. Model caches use Docker named volumes
 ```
 
@@ -193,7 +201,7 @@ Implemented so far: `session.start` (with `speak`), `session.update`, `input.tex
 
 **The tutor's voice.** With `speak`, the session cuts the streamed reply into sentences (`realtime/sentences.py`: terminal punctuation followed by whitespace, a few abbreviations kept whole, Markdown and emoji removed) and synthesises them one at a time, in order, while the model keeps writing. Audio frames go out as Speaches produces them, bracketed by `assistant.audio.started` and `assistant.audio.done`; the UI schedules them back to back in one `AudioContext` (`lib/audio/player.ts`). An interruption cancels the reply task, which cancels the voice task with it, and the UI drops any frames of that turn still in flight. If the voice fails, the reply goes on as text with a `tts_failed` error.
 
-**Microphone capture.** The AudioContext runs at the device rate and the worklet averages the samples that fall in each 16 kHz output sample: Firefox and WebKit refuse to connect a microphone to a context at another rate, so asking the browser to resample is not portable. The api buffers up to 60 s per turn, rejects clips under 0.3 s, and transcribes on `input.commit`.
+**Microphone capture.** The AudioContext runs at the device rate and the worklet averages the samples that fall in each 16 kHz output sample: Firefox and WebKit refuse to connect a microphone to a context at another rate, so asking the browser to resample is not portable. The api buffers up to the longest turn set in **Settings → Voice** (`VT_MAX_TURN_S` until one is saved, 120 s by default) and keeps a longer turn's first part, marking its transcript as cut; it rejects clips under 0.3 s, and transcribes on `input.commit`.
 
 **Audio formats**
 - Client → server: PCM16 little-endian, mono, **16 kHz**, 20 ms frames (640 bytes).
@@ -209,7 +217,7 @@ Implemented so far: `session.start` (with `speak`), `session.update`, `input.tex
 | `input.commit` | — | Push-to-talk released: transcribe the binary frames received since the last turn |
 | `input.interrupt` | — | User started speaking while the teacher talks |
 | `drill.next` | `phonemes?` | Ask for the next drill sentence |
-| `session.end` | — | Finish; triggers note generation |
+| `session.end` | — | Finish. Ending the conversation (this event or the socket closing) saves its note to the learning folder; the note-taker completes it afterwards |
 
 **Server → client events**
 
@@ -225,7 +233,6 @@ Implemented so far: `session.start` (with `speak`), `session.update`, `input.tex
 | `correction` | `turn_id`, `corrected`, `items: [{original, suggestion, kind, explanation}]`, `latency_ms` | Feedback on the learner's message, computed **in parallel with the reply** (a second LLM call, JSON validated); the UI diffs `corrected` against the message, Tandem-style. A new message interrupts the reply but not the previous correction |
 | `drill.sentence` | `text`, `ipa`, `target_phonemes` | Sentence to read |
 | `pron.result` | per-phoneme verdicts + overall score | Pronunciation feedback |
-| `note.ready` | `note_id` | Session note written |
 | `error` | `code`, `message`, `retryable` | Recoverable or fatal error |
 
 ### Turn lifecycle
@@ -253,7 +260,12 @@ Tensor shapes are typed with `jaxtyping` and checked at runtime in tests (`beart
 
 - **SQLite, encrypted** (`data/voice-tutor.db`): today the settings saved from the UI (chat model providers with their API keys, learner profile); later sessions, turns, corrections and phoneme stats. It is a single-user app, so SQLite is the right tool: zero ops and trivially backed up. SQLCipher encrypts the file and API keys are sealed again per column, with a master key kept out of the database, in the OS keyring when there is one ([configuration.md#encryption](configuration.md#encryption)).
 - **SQLAlchemy 2 + Alembic.** Tables in portable SQL and migrations applied at startup, so Postgres can be added as a second engine without touching the repositories. Queries are synchronous and run in worker threads: a few per minute do not need an async driver, and one code path serves both engines.
-- **Markdown notes** (`data/notes/*.md`) with YAML front matter, one per session, plus a generated `progress.md`. They are human-readable, Obsidian-compatible, and rendered in the UI with `react-markdown` + `remark-gfm` + `rehype-sanitize` (sanitised: notes include model output).
+- **The learning folder** (`VT_NOTES_DIR`, `data/notes`, or a folder saved in Settings → Learning): plain Markdown with YAML front matter, Obsidian-compatible ([design](superpowers/specs/2026-12-01-learning-folder-design.md)).
+  - `sessions/YYYY-MM-DD-HHMM.md`: one note per conversation, written by the code when it ends (transcript and corrections), then completed by the **Notes** task (title, summary, mistakes under stable keys, vocabulary, requests).
+  - `progress.md`: goals, focus and advice, changed only through validated operations; the learner's edits win (the agent adds and closes goals, never reopens or retitles one; a focus or advice the learner wrote is theirs).
+  - `exercises/<key>.md` (fill-in-the-blank sets the next pass checks) and `guides/<category>/<slug>.md`, made by the **Material** task on request, or by itself with Automatic material on.
+  - `.tutor/state.json`: the agent's bookkeeping (what it created, what the learner deleted, items to check, queued requests).
+  - The folder is the single source of truth for learning content and is **not encrypted** (Settings says so). Counts are computed from the notes, never stored. The note-taker runs in the api after conversations, one job at a time, never on a provider an open conversation uses; at the start of a conversation the tutor's prompt carries a short memory read from the folder. The UI's **Library** reads and edits the folder only through the api (`/v1/library`: tree, notes, folders, renames, trash, search, the progress panel's figures, Check answers), with the same path rules and locks the note-taker uses; it renders notes sanitised (`rehype-sanitize`, no raw HTML): they include model output ([design](superpowers/specs/2026-12-02-library-design.md)).
 
 ## Distribution
 
@@ -262,10 +274,12 @@ The same code ships in two forms. Only *who starts the processes* changes: the a
 | Form | For | What runs where | Status |
 |---|---|---|---|
 | **Server** (Docker Compose) | Self-hosters, home labs, a GPU machine serving other devices | `api`, `pron` and the model servers in containers, hardware picked with `--profile`. The UI is served by the api (browser, phone over HTTPS) or used through the desktop app as a client | Phase 1 |
-| **Desktop client** | Anyone with a server already running | The installer contains only the Tauri window and the UI; it connects to a server | Today (installers from Phase 3) |
-| **Desktop all-in-one** | Learners who should never see Docker or a terminal | The app starts the model servers and the api as **Tauri sidecars**, downloads the models on first run with a progress bar, and stops everything on exit | Phase 4 |
+| **Desktop client** ("voice-tutor Client") | Anyone with a server already running, or a computer too light for the models | The installer contains only the Tauri window and the UI; it connects to the server set in Settings → Backend. The Android app is the same client | Built for Linux and Windows (installers from Phase 3, renamed in Phase 4) and Android |
+| **Desktop all-in-one** ("voice-tutor") | Learners who should never see Docker or a terminal | The app starts the api, with its own Python; the api starts llama.cpp (the local chat models and the tutor's voice) and whisper.cpp. A first-run screen recommends a local chat model or an API from the hardware and downloads the models with progress; closing the app stops everything ([ADR 16](#architecture-decisions-summary)) | Built for Linux and Windows (Phase 4); macOS later |
 
-**Why both.** Docker solves the hardware matrix (CPU, CUDA, ROCm, Vulkan) and the home-lab case, but asks a learner to install Docker. On Windows that also means WSL2. Desktop AI apps that "just work" bundle their engines instead: Jan (Tauri) and LM Studio ship llama.cpp and download models in-app; AnythingLLM publishes Desktop and Docker editions of one codebase. The all-in-one form also fixes the two cases Docker handles worst: **macOS** (no GPU in Docker, so Metal only works natively) and **Windows with an AMD GPU**.
+Both desktop flavours install side by side: each has its own name and identifier, and the release names their files `voice-tutor-<os>…` (the all-in-one, the main download) and `voice-tutor-client-<os>…`. The all-in-one app keeps Settings → Backend: choosing another server stops its local backend, and choosing "This computer" starts it again.
+
+**Why both.** Docker solves the hardware matrix (CPU, CUDA, ROCm, Vulkan) and the home-lab case, but asks a learner to install Docker. On Windows that also means WSL2. Desktop AI apps that "just work" bundle their engines instead: Jan (Tauri) and LM Studio ship llama.cpp and download models in-app; AnythingLLM publishes Desktop and Docker editions of one codebase. The all-in-one form also fixes the two cases Docker handles worst: **macOS** (no GPU in Docker, so Metal only works natively; not built yet) and **Windows with an AMD GPU**.
 
 **Rules this sets for earlier phases**, so Phase 4 stays packaging work and not a rewrite:
 - Prefer components that ship as native binaries or run on ONNX Runtime: llama.cpp and whisper.cpp (one Vulkan build covers AMD, NVIDIA and Intel), Kokoro ONNX, and the wav2vec2 phoneme model exported to ONNX. Torch may be used to export or evaluate models, not at runtime.
@@ -289,3 +303,9 @@ The same code ships in two forms. Only *who starts the processes* changes: the a
 | 8 | Two distributions of one codebase: Docker Compose (server) and, from Phase 4, a desktop installer that runs the backend as Tauri sidecars ([Distribution](#distribution)) | One-click install for learners; Docker keeps hardware profiles and the home-lab case; Vulkan builds cover every GPU vendor without per-vendor images; native Metal on macOS | Desktop-only bundle (loses the home-lab case), Docker-only (too hard for learners), the app driving `docker compose` (still needs Docker) |
 | 9 | UI: TanStack Router (file routes, code split per page) + TanStack Query over a client generated from the api's OpenAPI schema (`openapi-fetch` + `openapi-react-query`); react-hook-form + zod; shadcn/ui (Radix) + Tailwind 4; `motion` loaded lazily (`LazyMotion`) | One source of truth for API types, from the Pydantic models to the hooks; accessible primitives without a component library to fight; animations that cost nothing until first paint and respect reduced motion | Hand-written fetch types, Redux, MUI/Chakra, CSS-in-JS |
 | 10 | Voice activity detection in the UI (Silero VAD on ONNX Runtime Web), not in the api | Barge-in where the audio plays, with no network round trip; the UI knows when the tutor is audible and makes detection stricter then; the protocol stays push-to-talk's (frames + `input.commit`), so the api needs no model and only receives speech | Silero in the api (continuous upstream audio, barge-in one round trip later, a model to download on the server) |
+| 11 | The api owns speech model files; Speaches only serves them | Settings → Voice needs progress, cancel and uninstall from the UI, so the api downloads into a Hugging Face cache folder that Speaches mounts (`data/models`); Phase 4's first-run model download reuses the same manager | Speaches' own download endpoint (no progress, no cancel) |
+| 12 | Speech recognition engines: Speaches and whisper.cpp (Vulkan) behind one port; the api switches between running servers and never manages containers | AMD and Intel GPUs transcribe through Vulkan without ROCm; the api only needs each server's URL and the shared model folder, so Compose, a native process (Phase 4, the same engine) and a remote server all work | The api starting and stopping containers through Docker's socket (root on the host) |
+| 13 | A registry of providers and a provider and model per AI task, stored in the encrypted database; the `VT_LLM_*` provider is a built-in, read-only entry | Each task can run where it fits (a cloud model for corrections frees the GPU for the conversation) and is tried on its own; a key is entered once and reused by every task, bound to its provider and URL; environment secrets never reach the database | One active provider for everything; one provider per kind (no two servers of one kind, the same key entered twice for two models) |
+| 14 | The learning folder is the single source of truth for learning content; the note-taker writes through validated JSON (notes, mistakes, progress operations, exercises, verdicts) and Markdown only for guide bodies, with every path, file name and front matter made by the code | The learner edits, creates and deletes files too, so one store avoids two copies drifting apart; validated JSON works with small local models and keeps the learner's edits and the counts under the code's control; no tool calling is needed from any provider | Progress in the database (drifts from the folder the learner edits); an agent with tools (needs tool calling in every adapter, hard to bound what it touches); everything as JSON (rigid guides) |
+| 15 | The library goes through the api: `/v1/library` lists, reads, writes (each write against the version it was based on: a 409 shows the note as it is now, never merged), renames, trashes (to `.trash/`, never erased) and searches the folder, and computes the panel's figures, reading notes through a cache keyed by each file's stamp (path, mtime, size), so the panel and search re-read only what changed; the UI reads notes with `react-markdown` + `rehype-sanitize` (Obsidian's callouts, `[[links]]`, tasks and exercise blanks as remark plugins, no raw HTML) and edits them with CodeMirror 6 and a live-preview plugin, loaded lazily; the folder browser lists the api's own folders | The folder is on the machine that runs the api, which may not be the one showing the UI (browser, phone, Docker); one writer path shares the note-taker's locks and protections; the note-taker, Obsidian and the editor can all write the same file, so a save must know what it overwrites; notes hold model output, so nothing in them may run; plain Markdown stays plain (a WYSIWYG model would rewrite it) | Tauri's filesystem plugin and a native folder picker (desktop only, and the wrong machine when the api is elsewhere); last write wins (loses the note-taker's or Obsidian's changes); a WYSIWYG editor (ProseMirror/TipTap: rewrites the Markdown); rendering raw HTML |
+| 16 | The all-in-one desktop app owns one process tree: **Tauri starts only the api, and the api starts the engines** ([design](superpowers/specs/2026-12-03-desktop-all-in-one-design.md)). The api runs on a bundled CPython (python-build-standalone 3.14, the locked packages installed straight into it, no virtual environment), isolated (`python -I`), with its working folder in the app's data folder and no inherited `VT_*` variable. In local mode (`VT_LOCAL_ENGINES_DIR`) it starts one `llama-server` in router mode for the tutor's voice (Kokoro as GGUF) and any local chat model, and one `whisper-server` for speech recognition: Vulkan builds that fall back to the CPU, pinned with SHA-256 in `engines.toml`. **Local-mode security:** the api and the engines listen on `127.0.0.1` only, on free ports picked at launch; the api answers only the `Host` names `127.0.0.1` and `localhost`; the router's key is new for every api start and travels in its environment (`LLAMA_API_KEY`), never on its command line; the api stops when its stdin closes, a pipe the app holds; and no process outlives the app: a kill-on-close job on Windows (the api's own job for the engines nested in the app's), on Linux a process group for the api and a death signal on each engine. On exit the app waits up to 15 s for the api to write the open conversation's note, then ends the tree | The api already decides which model each task uses and downloads the models, so it knows when an engine must start, switch models or not run at all (no chat model when the learner uses an API): one source of truth, not repeated in Rust. One engine for chat and voice: Kokoro on llama.cpp reads English from the model's own dictionary, so espeak-ng (GPL-3.0) is not needed and the installer carries no GPL code; in the maintainer's listening test it sounded as good as Speaches' Kokoro and ran twice as fast. The bundled CPython runs the api exactly as development and CI do, with no freezing hooks. The `Host` check stops DNS rebinding (a page on another name that resolves to `127.0.0.1`). With `--api-key`, the pinned router started its model instances without the key and with CORS open to every origin; the key in the environment reaches them too, and stays out of the process list. A crash of the app closes the stdin pipe, so the api exits gracefully and its engines die with it | Tauri sidecars for every process (ADR 8's first plan: a model change in Settings would restart processes Rust owns, repeating the api's knowledge in Rust); everything in one Python process through llama.cpp and whisper.cpp bindings (Vulkan builds by hand, behind upstream; a crashing model takes the api down); Kokoro on ONNX Runtime (`kokoro-onnx` does not install on Python 3.14, and needs espeak-ng); Speaches in the installer (a 3.35 GB image); PyInstaller (hand-written hooks for `sqlcipher3`), Nuitka (long C builds), PyApp (a second copy in the user's folder); the router's `--api-key` |

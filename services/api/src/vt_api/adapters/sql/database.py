@@ -7,14 +7,27 @@ path for SQLite today and Postgres later.
 """
 
 import os
-from dataclasses import dataclass
+import threading
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import URL, Engine, create_engine, event, make_url
+from sqlalchemy import (
+    URL,
+    Connection,
+    Engine,
+    create_engine,
+    event,
+    insert,
+    make_url,
+    update,
+)
 from sqlalchemy.exc import DatabaseError as SqlDatabaseError
+from sqlalchemy.orm import Session
 
 from vt_api.adapters.secret_box import SecretBox, derive_key
 from vt_api.adapters.secret_key import MasterKey
@@ -31,9 +44,25 @@ class Database:
     engine: Engine
     secrets: SecretBox
     """Seals secret columns (API keys) on top of the file encryption."""
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    """One database operation at a time. The sqlcipher3 driver must not share a connection
+    between threads (DB-API threadsafety 1); with several worker threads checking connections
+    out of the pool at once it crashed (SIGSEGV: one thread closing a connection another was
+    running a statement on). A settings store sees a few queries a minute: serialising costs
+    nothing."""
+
+    @contextmanager
+    def session(self) -> Iterator[Session]:
+        """A `Session` for one operation, holding `lock` until it ends."""
+        with self.lock, Session(self.engine) as session:
+            yield session
 
     def close(self) -> None:
-        self.engine.dispose()
+        """Dispose of the engine once the operation in progress, if any, ends. The sqlcipher
+        dialect pools with `SingletonThreadPool`, whose `dispose()` closes every thread's
+        connection, a statement's included: a read still running at shutdown crashed (SIGSEGV)."""
+        with self.lock:
+            self.engine.dispose()
 
 
 def sqlite_path(url: str) -> Path:
@@ -58,8 +87,10 @@ def open_database(url: str, master: MasterKey) -> Database:
         URL.create("sqlite+pysqlcipher", password=f"x'{raw_key}'", database=str(path))
     )
     event.listen(engine, "connect", _configure_connection)
+    event.listen(engine, "begin", _begin)
+    secrets = SecretBox(derive_key(master.value, "columns"))
     try:
-        migrate(engine)
+        migrate(engine, secrets)
     except SqlDatabaseError as error:
         engine.dispose()
         msg = (
@@ -68,14 +99,17 @@ def open_database(url: str, master: MasterKey) -> Database:
             "or VT_SECRET_KEY_FILE), or move the file away to start with empty settings."
         )
         raise DatabaseKeyError(msg) from error
-    return Database(engine, SecretBox(derive_key(master.value, "columns")))
+    return Database(engine, secrets)
 
 
-def migrate(engine: Engine) -> None:
+def migrate(engine: Engine, secrets: SecretBox) -> None:
+    """Bring the schema up to date. `secrets` lets a migration seal API keys again when what
+    they are bound to changes (0004)."""
     config = Config()
     config.set_main_option("script_location", MIGRATIONS)
     with engine.begin() as connection:
         config.attributes["connection"] = connection
+        config.attributes["secrets"] = secrets
         command.upgrade(config, "head")
 
 
@@ -87,6 +121,15 @@ def _create_private_file(path: Path) -> None:
 
 
 def _configure_connection(connection: Any, _record: object) -> None:  # DB-API connection
+    # The driver's own transaction handling sends no BEGIN before DDL, so a migration's
+    # DROP/CREATE would commit one by one and a failure halfway would lose data. SQLAlchemy's
+    # recipe for (py)sqlite: the driver never begins on its own; `_begin` does, for every
+    # transaction, so each one (DDL included) commits or rolls back as a whole. A deferred BEGIN
+    # turns a transaction that reads and then writes into "database is locked" when another writer
+    # commits in between (WAL), so saves write first (`write_single_row`). BEGIN IMMEDIATE would
+    # avoid that too, but under concurrent requests it crashed the sqlcipher3 driver (SIGSEGV in
+    # sqlite3_last_insert_rowid).
+    connection.isolation_level = None
     cursor = connection.cursor()
     # A wrong key is reported once, by `open_database`, not also on stderr.
     cursor.execute("PRAGMA cipher_log_level = NONE")
@@ -95,3 +138,20 @@ def _configure_connection(connection: Any, _record: object) -> None:  # DB-API c
     cursor.execute("PRAGMA secure_delete = ON")
     cursor.execute("PRAGMA journal_mode = WAL")
     cursor.close()
+
+
+def _begin(connection: Connection) -> None:
+    """Start every SQLAlchemy transaction explicitly (see `_configure_connection`)."""
+    connection.exec_driver_sql("BEGIN")
+
+
+def write_single_row(session: Session, row: type[Any], values: Mapping[str, object]) -> None:
+    """Save the single row (`id = 1`) of a settings table, writing first: UPDATE, then INSERT if
+    there was no row. A read before the write would fail at once with "database is locked" when
+    another writer commits in between (see `_configure_connection`); a first write waits for it.
+    """
+    updated = session.connection().execute(
+        update(row).where(row.__table__.c.id == 1).values(values)
+    )
+    if updated.rowcount == 0:
+        session.connection().execute(insert(row).values({"id": 1, **values}))

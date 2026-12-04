@@ -1,20 +1,23 @@
 [project]
 name = "vt-api"
-version = "0.1.0"
+version = "0.2.0"
 description = "voice-tutor API: realtime voice session, teacher logic, notes and progress."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "alembic>=1.20.0",
-    "anthropic>=1.14.0",
+    "anthropic>=1.15.0",
     "anyio>=4.15.1",
     "cryptography>=50.0.2",
     "fastapi>=0.153.0",
     "httpx2>=2.15.1",
+    "huggingface-hub>=2.2.0",
     "keyring>=25.7.0",
     "openai>=3.31.0",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.1",
+    "pyyaml>=6.0.3",
     "sqlalchemy>=2.1.4",
     "sqlcipher3>=0.6.4",
     "uvicorn[standard]>=0.54.0",

@@ -1,7 +1,24 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Least privilege: the UI talks to the api over HTTP/WebSocket and calls no Tauri commands yet. Add the specific permission each feature needs; never whole plugin bundles you do not use.",
+  "description": "Least privilege: the UI talks to the api over HTTP/WebSocket. From Tauri it uses the opener's open_url (http(s) and mailto links in notes) and, in the all-in-one app, the local backend's own commands and its `local-backend` event (listen/unlisten). Add the specific permission each feature needs; never whole plugin bundles you do not use.",
   "windows": ["main"],
-  "permissions": []
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        },
+        {
+          "url": "mailto:*"
+        }
+      ]
+    }
+  ]
 }

@@ -2,10 +2,12 @@ import { Captions, CaptionsOff, Mic, MicOff, PhoneOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Badge } from '@/components/ui/badge'
+import { Guilloche } from '@/components/guilloche'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
+import { correctionCount } from './corrections'
+import { LevelStamp } from './level-stamp'
 import { Orb } from './orb'
 import { useCall, type CallPhase } from './use-call'
 import type { Conversation } from './use-conversation'
@@ -61,8 +63,9 @@ export function CallView({
       role="dialog"
       aria-modal="true"
       aria-label="Call with your tutor"
-      className="bg-background fixed inset-0 z-50 flex flex-col items-center gap-6 bg-[radial-gradient(38rem_30rem_at_50%_35%,var(--glow-1),transparent_70%)] px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
+      className="bg-background fixed inset-0 z-50 isolate flex flex-col items-center gap-6 overflow-hidden px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
     >
+      <Guilloche className="absolute top-[38%] left-1/2 -z-10 size-[min(130vw,46rem)] -translate-1/2 [mask-image:radial-gradient(closest-side,#000_45%,transparent_80%)]" />
       <header className="text-muted-foreground flex w-full max-w-md items-center justify-between font-mono text-sm">
         <span className="flex items-center gap-2">
           <span
@@ -74,7 +77,7 @@ export function CallView({
           </span>
         </span>
         {conversation.session && (
-          <Badge variant="secondary">Level {conversation.session.level}</Badge>
+          <LevelStamp level={conversation.session.level} className="size-12" />
         )}
       </header>
 
@@ -91,10 +94,13 @@ export function CallView({
           {(call.error ?? conversation.error) && (
             <p className="text-destructive text-sm">{call.error ?? conversation.error}</p>
           )}
+          {conversation.notice && (
+            <p className="text-muted-foreground text-sm">{conversation.notice}</p>
+          )}
         </div>
       </div>
 
-      <div className="flex max-h-[30dvh] min-h-20 w-full max-w-md flex-col justify-end gap-2 overflow-y-auto text-center">
+      <div className="flex max-h-[30dvh] min-h-20 w-full max-w-md flex-col justify-end gap-2 overflow-y-auto text-center [mask-image:linear-gradient(to_bottom,transparent,#000_1.75rem)]">
         {captions && last && (
           <div aria-label="Live captions" className="flex flex-col gap-2">
             <p className="text-muted-foreground text-sm">
@@ -106,8 +112,7 @@ export function CallView({
         )}
         {corrections > 0 && (
           <p className="text-muted-foreground text-xs">
-            {corrections} {corrections === 1 ? 'correction' : 'corrections'} to review after the
-            call
+            {correctionCount(corrections)} to review after the call
           </p>
         )}
       </div>
@@ -124,12 +129,11 @@ export function CallView({
         >
           {call.muted ? <MicOff /> : <Mic />}
         </Button>
-        {/* Solid red in both themes: the white icon stays above 4.5:1 (the dark token is lighter). */}
         <Button
           ref={endButton}
           size="icon-lg"
           variant="destructive"
-          className="dark:bg-[oklch(0.58_0.2_22)] size-16 rounded-full shadow-lg shadow-destructive/30 [&_svg]:size-7!"
+          className="shadow-destructive-solid/30 size-16 rounded-full shadow-lg [&_svg]:size-7!"
           aria-label="End call"
           onClick={onEnd}
         >

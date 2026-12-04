@@ -18,3 +18,5 @@ eval
 **/dist
 **/coverage
 apps/desktop/src-tauri
+# The UI's type check reads the Tauri permissions (src/lib/capabilities.test.ts).
+!apps/desktop/src-tauri/capabilities

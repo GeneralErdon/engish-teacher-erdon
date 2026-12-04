@@ -4,9 +4,8 @@ import logging
 
 import anyio
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
-from vt_api.adapters.sql.database import Database
+from vt_api.adapters.sql.database import Database, write_single_row
 from vt_api.adapters.sql.tables import LearnerProfileRow
 from vt_contracts.learner import LearnerProfile
 
@@ -25,7 +24,7 @@ class SqlLearnerProfileRepository:
 
     def _load(self) -> LearnerProfile | None:
         """`None` when nothing usable is saved: the environment's defaults apply."""
-        with Session(self._db.engine) as session:
+        with self._db.session() as session:
             row = session.get(LearnerProfileRow, 1)
         if row is None:
             return None
@@ -38,7 +37,9 @@ class SqlLearnerProfileRepository:
             return None
 
     def _save(self, profile: LearnerProfile) -> None:
-        with Session(self._db.engine) as session, session.begin():
-            session.merge(
-                LearnerProfileRow(id=1, level=profile.level, explanations=profile.explanations)
+        with self._db.session() as session, session.begin():
+            write_single_row(
+                session,
+                LearnerProfileRow,
+                {"level": profile.level, "explanations": profile.explanations},
             )

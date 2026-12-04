@@ -160,6 +160,42 @@
         ],
         "type": "string"
       },
+      "ChatRecommendation": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "local",
+              "api"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LocalTier"
+          }
+        },
+        "required": [
+          "choice",
+          "tier"
+        ],
+        "title": "ChatRecommendation",
+        "type": "object"
+      },
+      "CheckRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/library/check`.",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "CheckRequest",
+        "type": "object"
+      },
       "ClientEvent": {
         "discriminator": {
           "mapping": {
@@ -192,48 +228,6 @@
             "$ref": "#/components/schemas/SessionEnd"
           }
         ]
-      },
-      "ConnectionTestRequest": {
-        "additionalProperties": false,
-        "description": "Body of `POST /v1/llm/test`.",
-        "properties": {
-          "api_key": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "base_url": {
-            "format": "uri",
-            "maxLength": 2083,
-            "minLength": 1,
-            "title": "Base Url",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ProviderKind"
-          },
-          "model": {
-            "maxLength": 200,
-            "minLength": 1,
-            "pattern": "^\\S+$",
-            "title": "Model",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "base_url",
-          "model"
-        ],
-        "title": "ConnectionTestRequest",
-        "type": "object"
       },
       "ConnectionTestResult": {
         "additionalProperties": false,
@@ -367,6 +361,161 @@
         ],
         "type": "string"
       },
+      "Dashboard": {
+        "description": "Body of `GET /v1/library/dashboard`: the progress panel's figures, computed from the\nfolder in the api's local time.",
+        "properties": {
+          "exercises": {
+            "$ref": "#/components/schemas/ExerciseStats"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalView"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "goals_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Error"
+          },
+          "mistakes": {
+            "items": {
+              "$ref": "#/components/schemas/MistakeView"
+            },
+            "title": "Mistakes",
+            "type": "array"
+          },
+          "practised_today": {
+            "title": "Practised Today",
+            "type": "boolean"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/RecentNote"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "streak_days": {
+            "title": "Streak Days",
+            "type": "integer"
+          },
+          "week_minutes": {
+            "title": "Week Minutes",
+            "type": "integer"
+          },
+          "week_sessions": {
+            "title": "Week Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "streak_days",
+          "practised_today",
+          "week_sessions",
+          "week_minutes",
+          "exercises",
+          "goals",
+          "goals_error",
+          "mistakes",
+          "recent"
+        ],
+        "title": "Dashboard",
+        "type": "object"
+      },
+      "DownloadProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "done_bytes": {
+            "title": "Done Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "done_bytes",
+          "total_bytes"
+        ],
+        "title": "DownloadProgress",
+        "type": "object"
+      },
+      "DownloadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "activate": {
+            "default": false,
+            "title": "Activate",
+            "type": "boolean"
+          }
+        },
+        "title": "DownloadRequest",
+        "type": "object"
+      },
+      "EngineStatus": {
+        "additionalProperties": false,
+        "description": "One engine the api runs: `llama-server` (the router: the voice and the local chat\nmodels) or `whisper-server` (speech recognition).",
+        "properties": {
+          "engine": {
+            "enum": [
+              "recognition",
+              "router"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "state": {
+            "enum": [
+              "stopped",
+              "starting",
+              "running",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "state"
+        ],
+        "title": "EngineStatus",
+        "type": "object"
+      },
+      "EntryKind": {
+        "enum": [
+          "file",
+          "folder"
+        ],
+        "type": "string"
+      },
       "ErrorCode": {
         "enum": [
           "bad_event",
@@ -376,7 +525,9 @@
           "tts_failed",
           "no_speech",
           "audio_too_short",
-          "audio_too_long"
+          "speech_model_missing",
+          "speech_engine_unavailable",
+          "corrections_failed"
         ],
         "type": "string"
       },
@@ -417,12 +568,220 @@
         "title": "ErrorEvent",
         "type": "object"
       },
+      "ExerciseItemView": {
+        "description": "An exercise item the note-taker wrote and keeps records of, so it can be checked.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "set": {
+            "title": "Set",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "right",
+                  "wrong"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "set",
+          "number",
+          "verdict"
+        ],
+        "title": "ExerciseItemView",
+        "type": "object"
+      },
+      "ExerciseStats": {
+        "properties": {
+          "judged": {
+            "title": "Judged",
+            "type": "integer"
+          },
+          "right": {
+            "title": "Right",
+            "type": "integer"
+          },
+          "to_do": {
+            "title": "To Do",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "judged",
+          "right",
+          "to_do"
+        ],
+        "title": "ExerciseStats",
+        "type": "object"
+      },
       "ExplanationLanguage": {
         "enum": [
           "english",
           "native"
         ],
         "type": "string"
+      },
+      "FailedRequestView": {
+        "description": "A material request that failed too often to be retried; the learner may dismiss it.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "error"
+        ],
+        "title": "FailedRequestView",
+        "type": "object"
+      },
+      "FileWrite": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/library/file`.",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          },
+          "text": {
+            "maxLength": 1000000,
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "version"
+        ],
+        "title": "FileWrite",
+        "type": "object"
+      },
+      "FolderListing": {
+        "description": "Body of `GET /v1/notebook/folders`: the folders inside `path`, on the machine that runs\nthe api.",
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "parent",
+          "folders"
+        ],
+        "title": "FolderListing",
+        "type": "object"
+      },
+      "GoalView": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "GoalView",
+        "type": "object"
+      },
+      "GpuInfo": {
+        "additionalProperties": false,
+        "description": "A GPU the engines can use, as `llama-server --list-devices` reports it.",
+        "properties": {
+          "free_mb": {
+            "title": "Free Mb",
+            "type": "integer"
+          },
+          "integrated": {
+            "title": "Integrated",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total_mb": {
+            "title": "Total Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "total_mb",
+          "free_mb",
+          "integrated"
+        ],
+        "title": "GpuInfo",
+        "type": "object"
       },
       "HTTPValidationError": {
         "properties": {
@@ -546,6 +905,7 @@
         "title": "InputText",
         "type": "object"
       },
+      "JsonValue": {},
       "LearnerProfile": {
         "additionalProperties": false,
         "description": "What the learner can change from the UI. Body of `PUT /v1/learner`.",
@@ -596,16 +956,149 @@
         "title": "LearnerProfileView",
         "type": "object"
       },
+      "LibraryConflict": {
+        "description": "Body of the `409` of `PUT /v1/library/file`: the file changed since `version` (or is\ngone: `current` is `None`). Nothing was written.",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "current"
+        ],
+        "title": "LibraryConflict",
+        "type": "object"
+      },
+      "LibraryFile": {
+        "description": "A note as it is on disk now. Body of `GET`/`PUT /v1/library/file` and of the check's\n`202`.",
+        "properties": {
+          "check_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Error"
+          },
+          "checkable": {
+            "title": "Checkable",
+            "type": "integer"
+          },
+          "checking": {
+            "title": "Checking",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "notes_pending": {
+            "title": "Notes Pending",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "properties": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Properties"
+          },
+          "properties_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Properties Error"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/Protection"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "version",
+          "title",
+          "kind",
+          "properties",
+          "properties_error",
+          "items",
+          "checkable",
+          "checking",
+          "check_error",
+          "notes_pending",
+          "protection"
+        ],
+        "title": "LibraryFile",
+        "type": "object"
+      },
+      "LibraryTree": {
+        "description": "Body of `GET /v1/library/tree`: every folder and note, as a flat list.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TreeEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "LibraryTree",
+        "type": "object"
+      },
       "LlmSettingsView": {
         "additionalProperties": false,
-        "description": "Body of `GET`/`PUT /v1/llm/settings`.",
+        "description": "Body of `GET`/`DELETE /v1/llm/settings` and of every settings change.",
         "properties": {
-          "active": {
-            "$ref": "#/components/schemas/ProviderKind"
-          },
           "providers": {
             "items": {
-              "$ref": "#/components/schemas/ProviderSettingsView"
+              "$ref": "#/components/schemas/RegisteredProviderView"
             },
             "title": "Providers",
             "type": "array"
@@ -617,19 +1110,197 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskView"
+            },
+            "title": "Tasks",
+            "type": "array"
           }
         },
         "required": [
-          "active",
           "source",
-          "providers"
+          "providers",
+          "tasks"
         ],
         "title": "LlmSettingsView",
         "type": "object"
       },
+      "LlmTask": {
+        "enum": [
+          "conversation",
+          "corrections",
+          "notes",
+          "material"
+        ],
+        "type": "string"
+      },
+      "LocalChatModel": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "approx_mb": {
+            "title": "Approx Mb",
+            "type": "integer"
+          },
+          "done_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done Bytes"
+          },
+          "in_use_by": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LlmTask"
+            },
+            "title": "In Use By",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "downloading",
+              "available"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LocalTier"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "key",
+          "tier",
+          "label",
+          "alias",
+          "approx_mb",
+          "state"
+        ],
+        "title": "LocalChatModel",
+        "type": "object"
+      },
+      "LocalChatModels": {
+        "additionalProperties": false,
+        "description": "`GET /v1/llm/local-models`.",
+        "properties": {
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/LocalChatModel"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "LocalChatModels",
+        "type": "object"
+      },
+      "LocalTier": {
+        "enum": [
+          "small",
+          "medium",
+          "large"
+        ],
+        "type": "string"
+      },
+      "MaterialRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/notebook/requests`: exercises or a guide, in the learner's words.",
+        "properties": {
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MaterialRequest",
+        "type": "object"
+      },
+      "MistakeView": {
+        "properties": {
+          "exercises_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exercises Path"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "sessions",
+          "exercises_path"
+        ],
+        "title": "MistakeView",
+        "type": "object"
+      },
       "ModelList": {
         "additionalProperties": false,
-        "description": "Body of `POST /v1/llm/models`: model ids exactly as the provider expects them, sorted.",
+        "description": "A provider's model ids exactly as it expects them, sorted.",
         "properties": {
           "models": {
             "items": {
@@ -644,6 +1315,14 @@
         ],
         "title": "ModelList",
         "type": "object"
+      },
+      "ModelState": {
+        "enum": [
+          "installed",
+          "downloading",
+          "available"
+        ],
+        "type": "string"
       },
       "ModelStatus": {
         "additionalProperties": false,
@@ -686,6 +1365,149 @@
         "title": "ModelStatus",
         "type": "object"
       },
+      "MoveRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/library/move`: a rename within the same folder.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          },
+          "target": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "MoveRequest",
+        "type": "object"
+      },
+      "MoveResult": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "MoveResult",
+        "type": "object"
+      },
+      "NewFolder": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/library/folders`.",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/_LibraryPath"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "NewFolder",
+        "type": "object"
+      },
+      "NoteKind": {
+        "enum": [
+          "session",
+          "exercises",
+          "guide",
+          "progress",
+          "note"
+        ],
+        "type": "string"
+      },
+      "NotebookSettings": {
+        "additionalProperties": false,
+        "description": "What the learner can change from Settings. Body of `PUT /v1/notebook`.",
+        "properties": {
+          "auto_material": {
+            "default": false,
+            "title": "Auto Material",
+            "type": "boolean"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "title": "NotebookSettings",
+        "type": "object"
+      },
+      "NotebookView": {
+        "description": "Body of `GET`/`PUT /v1/notebook` and of the `202` that queues a request.",
+        "properties": {
+          "auto_material": {
+            "title": "Auto Material",
+            "type": "boolean"
+          },
+          "failed_requests": {
+            "items": {
+              "$ref": "#/components/schemas/FailedRequestView"
+            },
+            "title": "Failed Requests",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "folder_source": {
+            "enum": [
+              "saved",
+              "environment"
+            ],
+            "title": "Folder Source",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "pending_notes": {
+            "title": "Pending Notes",
+            "type": "integer"
+          },
+          "pending_requests": {
+            "title": "Pending Requests",
+            "type": "integer"
+          },
+          "state_rebuilt": {
+            "title": "State Rebuilt",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "folder_source",
+          "auto_material",
+          "pending_notes",
+          "pending_requests",
+          "failed_requests",
+          "last_error",
+          "state_rebuilt"
+        ],
+        "title": "NotebookView",
+        "type": "object"
+      },
       "ProblemDetail": {
         "additionalProperties": false,
         "description": "Error body (`{\"detail\": ...}`), as FastAPI's `HTTPException` renders it.",
@@ -701,9 +1523,38 @@
         "title": "ProblemDetail",
         "type": "object"
       },
+      "Protection": {
+        "description": "Whether the learner may rename or delete an entry: `None` when allowed, else why not\n(the note-taker finds its own material by these paths).",
+        "properties": {
+          "delete": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete"
+          },
+          "rename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename"
+          }
+        },
+        "title": "Protection",
+        "type": "object"
+      },
       "ProviderConnection": {
         "additionalProperties": false,
-        "description": "Enough to reach a provider: body of `POST /v1/llm/models`.",
+        "description": "Enough to reach a provider that may not be saved yet: body of `POST /v1/llm/models`.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -726,6 +1577,20 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ProviderKind"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
           }
         },
         "required": [
@@ -735,9 +1600,73 @@
         "title": "ProviderConnection",
         "type": "object"
       },
+      "ProviderCreate": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/llm/providers`: register a provider.",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProviderKind"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "base_url"
+        ],
+        "title": "ProviderCreate",
+        "type": "object"
+      },
+      "ProviderInUse": {
+        "additionalProperties": false,
+        "description": "409 body of `DELETE /v1/llm/providers/{id}`: the provider is used by these tasks.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/LlmTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "tasks"
+        ],
+        "title": "ProviderInUse",
+        "type": "object"
+      },
       "ProviderInfo": {
         "additionalProperties": false,
-        "description": "One entry of `GET /v1/llm/providers`: what the settings form needs to render a preset.",
+        "description": "One entry of `GET /v1/llm/presets`: what the settings form needs to render a preset.",
         "properties": {
           "api_key": {
             "$ref": "#/components/schemas/ApiKeyPolicy"
@@ -806,9 +1735,9 @@
         ],
         "type": "string"
       },
-      "ProviderSettingsInput": {
+      "ProviderUpdate": {
         "additionalProperties": false,
-        "description": "Body of `PUT /v1/llm/settings`: save this provider and make it the active one.\n\n`api_key`: `None` keeps the saved key, `\"\"` removes it, anything else replaces it.",
+        "description": "Body of `PUT /v1/llm/providers/{id}`: the whole provider again; its preset never changes.\n\nA new `base_url` without a new key drops the saved key: a key is never sent to a server it\nwas not entered for.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -829,28 +1758,51 @@
             "title": "Base Url",
             "type": "string"
           },
-          "kind": {
-            "$ref": "#/components/schemas/ProviderKind"
-          },
-          "model": {
-            "maxLength": 200,
+          "name": {
+            "maxLength": 60,
             "minLength": 1,
-            "pattern": "^\\S+$",
-            "title": "Model",
+            "title": "Name",
             "type": "string"
           }
         },
         "required": [
-          "kind",
-          "base_url",
-          "model"
+          "name",
+          "base_url"
         ],
-        "title": "ProviderSettingsInput",
+        "title": "ProviderUpdate",
         "type": "object"
       },
-      "ProviderSettingsView": {
+      "RecentNote": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "modified": {
+            "format": "date-time",
+            "title": "Modified",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "title",
+          "modified"
+        ],
+        "title": "RecentNote",
+        "type": "object"
+      },
+      "RegisteredProviderView": {
         "additionalProperties": false,
-        "description": "A provider's saved settings, without the key.",
+        "description": "A registered provider, without its key.",
         "properties": {
           "api_key_hint": {
             "anyOf": [
@@ -871,22 +1823,104 @@
             "title": "Base Url",
             "type": "string"
           },
+          "from_environment": {
+            "title": "From Environment",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/components/schemas/ProviderKind"
           },
-          "model": {
-            "title": "Model",
+          "name": {
+            "title": "Name",
             "type": "string"
           }
         },
         "required": [
+          "id",
+          "name",
           "kind",
           "base_url",
-          "model",
           "api_key_set",
-          "api_key_hint"
+          "api_key_hint",
+          "from_environment"
         ],
-        "title": "ProviderSettingsView",
+        "title": "RegisteredProviderView",
+        "type": "object"
+      },
+      "SearchResult": {
+        "properties": {
+          "name_match": {
+            "title": "Name Match",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "snippets": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSnippet"
+            },
+            "title": "Snippets",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "name_match",
+          "snippets"
+        ],
+        "title": "SearchResult",
+        "type": "object"
+      },
+      "SearchResults": {
+        "description": "Body of `GET /v1/library/search`: name matches first, then content matches.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "SearchResults",
+        "type": "object"
+      },
+      "SearchSnippet": {
+        "description": "The text around a match, in three parts, as the note wrote it.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "match": {
+            "title": "Match",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "match",
+          "after"
+        ],
+        "title": "SearchSnippet",
         "type": "object"
       },
       "ServerEvent": {
@@ -1067,11 +2101,441 @@
         "title": "SessionUpdate",
         "type": "object"
       },
+      "SetupChoice": {
+        "additionalProperties": false,
+        "description": "`POST /v1/setup`: the chat model chosen on the first-run screen.",
+        "properties": {
+          "chat": {
+            "enum": [
+              "local",
+              "api"
+            ],
+            "title": "Chat",
+            "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalTier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "title": "SetupChoice",
+        "type": "object"
+      },
+      "SetupItem": {
+        "additionalProperties": false,
+        "description": "One model the first run downloads.",
+        "properties": {
+          "approx_mb": {
+            "title": "Approx Mb",
+            "type": "integer"
+          },
+          "done_bytes": {
+            "default": 0,
+            "title": "Done Bytes",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "needed",
+              "waiting",
+              "downloading",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "approx_mb",
+          "state"
+        ],
+        "title": "SetupItem",
+        "type": "object"
+      },
+      "SetupState": {
+        "additionalProperties": false,
+        "description": "`GET /v1/setup`: derived from the models folder and the settings, never stored.",
+        "properties": {
+          "chat_ready": {
+            "title": "Chat Ready",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SetupItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "voice_ready": {
+            "title": "Voice Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "voice_ready",
+          "chat_ready",
+          "ready",
+          "running",
+          "items"
+        ],
+        "title": "SetupState",
+        "type": "object"
+      },
+      "SpeechEngineState": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/SttEngine"
+          },
+          "manageable": {
+            "title": "Manageable",
+            "type": "boolean"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "engine",
+          "running",
+          "manageable"
+        ],
+        "title": "SpeechEngineState",
+        "type": "object"
+      },
+      "SpeechKind": {
+        "enum": [
+          "recognition",
+          "voice"
+        ],
+        "type": "string"
+      },
+      "SpeechModel": {
+        "additionalProperties": false,
+        "properties": {
+          "approx_mb": {
+            "title": "Approx Mb",
+            "type": "integer"
+          },
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "download": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DownloadProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "engine": {
+            "$ref": "#/components/schemas/SttEngine"
+          },
+          "english_only": {
+            "title": "English Only",
+            "type": "boolean"
+          },
+          "from_configuration": {
+            "title": "From Configuration",
+            "type": "boolean"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SpeechKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "ms_per_audio_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ms Per Audio S"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ModelState"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "engine",
+          "model_id",
+          "label",
+          "hint",
+          "approx_mb",
+          "english_only",
+          "state",
+          "download",
+          "default",
+          "selected",
+          "from_configuration",
+          "ms_per_audio_s"
+        ],
+        "title": "SpeechModel",
+        "type": "object"
+      },
+      "SpeechModels": {
+        "additionalProperties": false,
+        "description": "`GET /v1/speech/models`.",
+        "properties": {
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/SpeechEngineState"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "mode": {
+            "default": "services",
+            "enum": [
+              "services",
+              "local"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/SpeechModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "recognition_manageable": {
+            "title": "Recognition Manageable",
+            "type": "boolean"
+          },
+          "voice_manageable": {
+            "title": "Voice Manageable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "models",
+          "recognition_manageable",
+          "voice_manageable",
+          "engines",
+          "last_error"
+        ],
+        "title": "SpeechModels",
+        "type": "object"
+      },
+      "SpeechSettings": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/speech/settings`.",
+        "properties": {
+          "max_turn_s": {
+            "maximum": 300.0,
+            "minimum": 30.0,
+            "title": "Max Turn S",
+            "type": "integer"
+          },
+          "stt_engine": {
+            "$ref": "#/components/schemas/SttEngine"
+          },
+          "stt_gpu_model": {
+            "title": "Stt Gpu Model",
+            "type": "string"
+          },
+          "stt_model": {
+            "title": "Stt Model",
+            "type": "string"
+          },
+          "tts_model": {
+            "title": "Tts Model",
+            "type": "string"
+          },
+          "tts_speed": {
+            "maximum": 1.3,
+            "minimum": 0.7,
+            "title": "Tts Speed",
+            "type": "number"
+          },
+          "tts_voice": {
+            "title": "Tts Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stt_model",
+          "stt_engine",
+          "stt_gpu_model",
+          "tts_model",
+          "tts_voice",
+          "tts_speed",
+          "max_turn_s"
+        ],
+        "title": "SpeechSettings",
+        "type": "object"
+      },
+      "SpeechSettingsView": {
+        "additionalProperties": false,
+        "properties": {
+          "max_turn_s": {
+            "maximum": 300.0,
+            "minimum": 30.0,
+            "title": "Max Turn S",
+            "type": "integer"
+          },
+          "missing": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SpeechKind"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "pending": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "environment",
+              "saved"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stt_engine": {
+            "$ref": "#/components/schemas/SttEngine"
+          },
+          "stt_gpu_model": {
+            "title": "Stt Gpu Model",
+            "type": "string"
+          },
+          "stt_model": {
+            "title": "Stt Model",
+            "type": "string"
+          },
+          "tts_model": {
+            "title": "Tts Model",
+            "type": "string"
+          },
+          "tts_speed": {
+            "maximum": 1.3,
+            "minimum": 0.7,
+            "title": "Tts Speed",
+            "type": "number"
+          },
+          "tts_voice": {
+            "title": "Tts Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stt_model",
+          "stt_engine",
+          "stt_gpu_model",
+          "tts_model",
+          "tts_voice",
+          "tts_speed",
+          "max_turn_s",
+          "source"
+        ],
+        "title": "SpeechSettingsView",
+        "type": "object"
+      },
       "SpeechStatus": {
         "additionalProperties": false,
         "properties": {
           "recognition": {
             "$ref": "#/components/schemas/ModelStatus"
+          },
+          "recognition_engine": {
+            "$ref": "#/components/schemas/SttEngine"
           },
           "synthesis": {
             "$ref": "#/components/schemas/ModelStatus"
@@ -1079,15 +2543,183 @@
         },
         "required": [
           "recognition",
+          "recognition_engine",
           "synthesis"
         ],
         "title": "SpeechStatus",
+        "type": "object"
+      },
+      "SttEngine": {
+        "enum": [
+          "openai",
+          "whispercpp"
+        ],
+        "type": "string"
+      },
+      "SystemReport": {
+        "additionalProperties": false,
+        "description": "`GET /v1/system`: this computer, for the first-run screen.",
+        "properties": {
+          "disk_free_mb": {
+            "title": "Disk Free Mb",
+            "type": "integer"
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/EngineStatus"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "gpus": {
+            "items": {
+              "$ref": "#/components/schemas/GpuInfo"
+            },
+            "title": "Gpus",
+            "type": "array"
+          },
+          "ram_available_mb": {
+            "title": "Ram Available Mb",
+            "type": "integer"
+          },
+          "ram_total_mb": {
+            "title": "Ram Total Mb",
+            "type": "integer"
+          },
+          "recommendation": {
+            "$ref": "#/components/schemas/ChatRecommendation"
+          }
+        },
+        "required": [
+          "gpus",
+          "ram_total_mb",
+          "ram_available_mb",
+          "disk_free_mb",
+          "recommendation",
+          "engines"
+        ],
+        "title": "SystemReport",
+        "type": "object"
+      },
+      "TaskInput": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/llm/tasks/{task}`: a provider and a model, or follow the conversation.",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "same_as_conversation": {
+            "default": false,
+            "title": "Same As Conversation",
+            "type": "boolean"
+          }
+        },
+        "title": "TaskInput",
+        "type": "object"
+      },
+      "TaskTestRequest": {
+        "additionalProperties": false,
+        "description": "Body of `POST /v1/llm/test`: try a registered provider with a model, before saving.",
+        "properties": {
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider_id": {
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "model"
+        ],
+        "title": "TaskTestRequest",
+        "type": "object"
+      },
+      "TaskView": {
+        "additionalProperties": false,
+        "description": "Which provider and model a task uses, or that it follows the conversation.",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "same_as_conversation": {
+            "title": "Same As Conversation",
+            "type": "boolean"
+          },
+          "task": {
+            "$ref": "#/components/schemas/LlmTask"
+          }
+        },
+        "required": [
+          "task",
+          "provider_id",
+          "model",
+          "same_as_conversation"
+        ],
+        "title": "TaskView",
         "type": "object"
       },
       "TranscriptFinal": {
         "additionalProperties": false,
         "description": "What the learner said (or typed) in this turn, as the server will use it.",
         "properties": {
+          "cut": {
+            "default": false,
+            "title": "Cut",
+            "type": "boolean"
+          },
           "source": {
             "enum": [
               "text",
@@ -1135,9 +2767,58 @@
           "turn_id",
           "text",
           "source",
-          "stt_ms"
+          "stt_ms",
+          "cut"
         ],
         "title": "TranscriptFinal",
+        "type": "object"
+      },
+      "TrashResult": {
+        "description": "Where the entry went: deleting moves it to `.trash/` in the learning folder.",
+        "properties": {
+          "trashed_to": {
+            "title": "Trashed To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trashed_to"
+        ],
+        "title": "TrashResult",
+        "type": "object"
+      },
+      "TreeEntry": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EntryKind"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/Protection"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "modified",
+          "protection"
+        ],
+        "title": "TreeEntry",
         "type": "object"
       },
       "TurnMetrics": {
@@ -1239,6 +2920,136 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "ValidationIssue": {
+        "additionalProperties": false,
+        "description": "One reason a request was refused before it reached the settings: where, and why.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationIssue",
+        "type": "object"
+      },
+      "ValidationProblem": {
+        "additionalProperties": false,
+        "description": "422 body for a request that is malformed. Unlike FastAPI's default, it never repeats the\nrequest (no `input`): a body may carry an API key.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ValidationProblem",
+        "type": "object"
+      },
+      "Voice": {
+        "additionalProperties": false,
+        "properties": {
+          "accent": {
+            "anyOf": [
+              {
+                "enum": [
+                  "american",
+                  "british"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accent"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "enum": [
+                  "female",
+                  "male"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "accent",
+          "gender"
+        ],
+        "title": "Voice",
+        "type": "object"
+      },
+      "VoicePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "speed": {
+            "maximum": 1.3,
+            "minimum": 0.7,
+            "title": "Speed",
+            "type": "number"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "voice",
+          "speed"
+        ],
+        "title": "VoicePreview",
+        "type": "object"
+      },
       "WireProtocol": {
         "enum": [
           "openai",
@@ -1246,12 +3057,17 @@
           "anthropic"
         ],
         "type": "string"
+      },
+      "_LibraryPath": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "type": "string"
       }
     }
   },
   "info": {
     "title": "voice-tutor api",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1337,9 +3153,707 @@
         ]
       }
     },
+    "/v1/library/check": {
+      "post": {
+        "description": "Grade the exact answers now; the Notes model judges the rest when it is free.",
+        "operationId": "post_check_v1_library_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Post Check V1 Library Check Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Check",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/dashboard": {
+      "get": {
+        "description": "The progress panel's figures, computed from the folder.",
+        "operationId": "get_dashboard_v1_library_dashboard_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get Dashboard V1 Library Dashboard Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Dashboard",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/entries": {
+      "delete": {
+        "description": "Move a note or a folder to `.trash/` in the learning folder.",
+        "operationId": "delete_entry_v1_library_entries_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Delete Entry V1 Library Entries Delete"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Delete Entry",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/file": {
+      "get": {
+        "operationId": "get_file_v1_library_file_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get File V1 Library File Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get File",
+        "tags": [
+          "library"
+        ]
+      },
+      "put": {
+        "description": "Write a note over the version it was based on (`version: null` creates it). When the\nnote changed meanwhile, nothing is written and the 409 carries it as it is now.",
+        "operationId": "put_file_v1_library_file_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryConflict"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Put File V1 Library File Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Put File",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/folders": {
+      "post": {
+        "operationId": "post_folder_v1_library_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Post Folder V1 Library Folders Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Folder",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/move": {
+      "post": {
+        "description": "Rename a note or a folder within its folder.",
+        "operationId": "post_move_v1_library_move_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Post Move V1 Library Move Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Post Move",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/search": {
+      "get": {
+        "operationId": "get_search_v1_library_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get Search V1 Library Search Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Search",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/library/tree": {
+      "get": {
+        "description": "Every folder and note, as a flat list.",
+        "operationId": "get_tree_v1_library_tree_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryTree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Get Tree V1 Library Tree Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Tree",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/v1/llm/local-models": {
+      "get": {
+        "operationId": "get_local_models_v1_llm_local_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalChatModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Local Models",
+        "tags": [
+          "local"
+        ]
+      }
+    },
+    "/v1/llm/local-models/{key}": {
+      "delete": {
+        "description": "Refused (409) while a task uses it.",
+        "operationId": "uninstall_local_model_v1_llm_local_models__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uninstall Local Model",
+        "tags": [
+          "local"
+        ]
+      }
+    },
+    "/v1/llm/local-models/{key}/download": {
+      "delete": {
+        "operationId": "cancel_local_model_download_v1_llm_local_models__key__download_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Local Model Download",
+        "tags": [
+          "local"
+        ]
+      },
+      "post": {
+        "operationId": "download_local_model_v1_llm_local_models__key__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalChatModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
+          }
+        },
+        "summary": "Download Local Model",
+        "tags": [
+          "local"
+        ]
+      }
+    },
     "/v1/llm/models": {
       "post": {
-        "description": "The provider's models. POST because the body may carry an API key.",
+        "description": "The models of a connection that may not be saved yet, to check a key before saving.\nPOST because the body may carry an API key.",
         "operationId": "list_models_v1_llm_models_post",
         "requestBody": {
           "content": {
@@ -1366,11 +3880,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ValidationProblem"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Content"
           },
           "502": {
             "content": {
@@ -1389,10 +3903,10 @@
         ]
       }
     },
-    "/v1/llm/providers": {
+    "/v1/llm/presets": {
       "get": {
-        "description": "Every supported provider, in display order.",
-        "operationId": "list_providers_v1_llm_providers_get",
+        "description": "Every provider preset, in display order.",
+        "operationId": "list_presets_v1_llm_presets_get",
         "responses": {
           "200": {
             "content": {
@@ -1401,7 +3915,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ProviderInfo"
                   },
-                  "title": "Response List Providers V1 Llm Providers Get",
+                  "title": "Response List Presets V1 Llm Presets Get",
                   "type": "array"
                 }
               }
@@ -1409,7 +3923,260 @@
             "description": "Successful Response"
           }
         },
-        "summary": "List Providers",
+        "summary": "List Presets",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers": {
+      "post": {
+        "description": "Register a provider; its key is entered once and used by every task that picks it.",
+        "operationId": "add_provider_v1_llm_providers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Add Provider V1 Llm Providers Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Add Provider",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers/{provider_id}": {
+      "delete": {
+        "description": "Delete a provider and its key. Refused (409) while a task uses it.",
+        "operationId": "remove_provider_v1_llm_providers__provider_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderInUse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Remove Provider V1 Llm Providers  Provider Id  Delete"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Remove Provider",
+        "tags": [
+          "llm"
+        ]
+      },
+      "put": {
+        "description": "Change a provider's name, URL or key. A new URL without a new key drops the saved key.",
+        "operationId": "update_provider_v1_llm_providers__provider_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Update Provider V1 Llm Providers  Provider Id  Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Update Provider",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers/{provider_id}/models": {
+      "get": {
+        "description": "A registered provider's models, asked with its saved key.",
+        "operationId": "provider_models_v1_llm_providers__provider_id__models_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Provider Models",
         "tags": [
           "llm"
         ]
@@ -1417,7 +4184,7 @@
     },
     "/v1/llm/settings": {
       "delete": {
-        "description": "Forget the settings saved from the UI, API keys included; the environment applies.",
+        "description": "Forget every saved provider, key and task: the environment applies again.",
         "operationId": "reset_settings_v1_llm_settings_delete",
         "responses": {
           "200": {
@@ -1454,15 +4221,34 @@
         "tags": [
           "llm"
         ]
-      },
+      }
+    },
+    "/v1/llm/tasks/{task}": {
       "put": {
-        "description": "Save a provider's settings and make it the active one.",
-        "operationId": "save_settings_v1_llm_settings_put",
+        "description": "Give a task a provider and a model, or make it follow the conversation.",
+        "operationId": "assign_task_v1_llm_tasks__task__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "enum": [
+                "conversation",
+                "corrections",
+                "notes",
+                "material"
+              ],
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProviderSettingsInput"
+                "$ref": "#/components/schemas/TaskInput"
               }
             }
           },
@@ -1479,11 +4265,36 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "422": {
-            "description": "Incomplete settings"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Assign Task V1 Llm Tasks  Task  Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           }
         },
-        "summary": "Save Settings",
+        "summary": "Assign Task",
         "tags": [
           "llm"
         ]
@@ -1491,13 +4302,13 @@
     },
     "/v1/llm/test": {
       "post": {
-        "description": "Ask the model for one short sentence and time it.",
+        "description": "Ask a registered provider's model for one short sentence and time it.",
         "operationId": "test_connection_v1_llm_test_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConnectionTestRequest"
+                "$ref": "#/components/schemas/TaskTestRequest"
               }
             }
           },
@@ -1514,6 +4325,419 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Test Connection",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/notebook": {
+      "get": {
+        "operationId": "get_notebook_v1_notebook_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Notebook",
+        "tags": [
+          "notebook"
+        ]
+      },
+      "put": {
+        "operationId": "save_notebook_v1_notebook_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Save Notebook V1 Notebook Put"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Save Notebook",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/notebook/folders": {
+      "get": {
+        "description": "Folders on the machine that runs the api, for choosing the learning folder.",
+        "operationId": "list_folders_v1_notebook_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderListing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 List Folders V1 Notebook Folders Get"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "List Folders",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/notebook/requests": {
+      "post": {
+        "description": "Queue exercises or a guide; the note-taker makes it when it is free.",
+        "operationId": "request_material_v1_notebook_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaterialRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Request Material V1 Notebook Requests Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Request Material",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/notebook/requests/{request_id}": {
+      "delete": {
+        "description": "Forget a request that failed too often.",
+        "operationId": "dismiss_request_v1_notebook_requests__request_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Dismiss Request V1 Notebook Requests  Request Id  Delete"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Dismiss Request",
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    "/v1/setup": {
+      "delete": {
+        "description": "The learner's Cancel: the downloads stop; Start begins again.",
+        "operationId": "cancel_setup_v1_setup_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Setup",
+        "tags": [
+          "local"
+        ]
+      },
+      "get": {
+        "description": "What the first run still needs, and its downloads.",
+        "operationId": "get_setup_v1_setup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Setup",
+        "tags": [
+          "local"
+        ]
+      },
+      "post": {
+        "description": "Download what is missing, one model at a time, for the chat model chosen.",
+        "operationId": "start_setup_v1_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetail"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationProblem"
+                    }
+                  ],
+                  "title": "Response 422 Start Setup V1 Setup Post"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
+          }
+        },
+        "summary": "Start Setup",
+        "tags": [
+          "local"
+        ]
+      }
+    },
+    "/v1/speech/models": {
+      "get": {
+        "operationId": "get_models_v1_speech_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Models",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/v1/speech/models/{key}": {
+      "delete": {
+        "operationId": "uninstall_model_v1_speech_models__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1525,15 +4749,200 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Test Connection",
+        "summary": "Uninstall Model",
         "tags": [
-          "llm"
+          "speech"
+        ]
+      }
+    },
+    "/v1/speech/models/{key}/download": {
+      "delete": {
+        "description": "Stops the download of `key`; nothing to do once it has ended, and 409 while another model\ndownloads.",
+        "operationId": "cancel_download_v1_speech_models__key__download_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Download",
+        "tags": [
+          "speech"
+        ]
+      },
+      "post": {
+        "description": "Starts the download in the background; poll `GET /models` for its progress.",
+        "operationId": "download_model_v1_speech_models__key__download_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Model",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/v1/speech/preview": {
+      "post": {
+        "description": "A short sentence in the chosen voice, as a WAV.",
+        "operationId": "preview_voice_v1_speech_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoicePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Voice",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/v1/speech/settings": {
+      "get": {
+        "operationId": "get_settings_v1_speech_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "speech"
+        ]
+      },
+      "put": {
+        "operationId": "save_settings_v1_speech_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Settings",
+        "tags": [
+          "speech"
         ]
       }
     },
     "/v1/speech/status": {
       "get": {
-        "description": "Whether each speech server answers and has its model: speech-to-text for the learner's\nvoice, text-to-speech for the tutor's.",
+        "description": "Whether each speech server answers and has the model a conversation would use: the\nselected one, or the default while the selected one is not installed. Speech-to-text for\nthe learner's voice, text-to-speech for the tutor's.",
         "operationId": "speech_status_v1_speech_status_get",
         "responses": {
           "200": {
@@ -1550,6 +4959,74 @@
         "summary": "Speech Status",
         "tags": [
           "speech"
+        ]
+      }
+    },
+    "/v1/speech/voices": {
+      "get": {
+        "operationId": "get_voices_v1_speech_voices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "title": "Model",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Voice"
+                  },
+                  "title": "Response Get Voices V1 Speech Voices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Voices",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/v1/system": {
+      "get": {
+        "description": "This computer: its GPUs, memory and disk, the chat model it is fit for, and the engines.",
+        "operationId": "get_system_v1_system_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get System",
+        "tags": [
+          "local"
         ]
       }
     }

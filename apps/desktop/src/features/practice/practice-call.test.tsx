@@ -51,7 +51,15 @@ async function startCall() {
 /** The tutor answers turn `id` out loud. */
 function tutorSpeaks(socket: FakeSocket, id = 't1', text = 'Hi there') {
   socket.emit(
-    { type: 'transcript.final', v: 1, turn_id: id, text: 'Hello', source: 'voice', stt_ms: 400 },
+    {
+      type: 'transcript.final',
+      v: 1,
+      turn_id: id,
+      text: 'Hello',
+      source: 'voice',
+      stt_ms: 400,
+      cut: false,
+    },
     { type: 'assistant.text.delta', v: 1, turn_id: id, text },
     { type: 'assistant.audio.started', v: 1, turn_id: id, sample_rate: 24_000 },
   )
@@ -126,6 +134,7 @@ describe('Call mode', () => {
       text: 'Hello',
       source: 'voice',
       stt_ms: 400,
+      cut: false,
     })
 
     expect(dialog.getByText('Thinking…')).toBeInTheDocument()
@@ -150,6 +159,21 @@ describe('Call mode', () => {
 
     expect(socket.audio).toEqual([])
     expect(dialog.getByText('Go ahead, I’m listening')).toBeInTheDocument()
+  })
+
+  it('keeps the engine warning in view while the call goes on', async () => {
+    const { dialog, detector, socket } = await startCall()
+    socket.emit({
+      type: 'error',
+      v: 1,
+      code: 'speech_engine_unavailable',
+      message: 'whisper.cpp (GPU) stopped answering: Speaches transcribes the rest.',
+      retryable: true,
+    })
+    detector.say()
+    tutorSpeaks(socket)
+
+    expect(dialog.getByText(/whisper.cpp \(GPU\) stopped answering/)).toBeInTheDocument()
   })
 
   it('mutes and unmutes the microphone', async () => {
@@ -333,6 +357,26 @@ describe('Call mode', () => {
     expect(screen.queryByRole('button', { name: /start a call/i })).not.toBeInTheDocument()
   })
 
+  it('ends the call when the connection drops, so the page can offer to reconnect', async () => {
+    const { socket, user } = await startCall()
+
+    socket.drop()
+
+    expect(screen.queryByRole('dialog', { name: 'Call with your tutor' })).not.toBeInTheDocument()
+    expect(screen.getByText('Disconnected from the tutor')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /reconnect/i }))
+    FakeSocket.last.open()
+    FakeSocket.last.emit({
+      type: 'session.ready',
+      v: 1,
+      level: 'B1',
+      provider: 'Ollama Cloud',
+      model: 'm',
+    })
+    expect(screen.queryByRole('dialog', { name: 'Call with your tutor' })).not.toBeInTheDocument()
+  })
+
   it('makes the orb follow the voice of whoever talks', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -364,5 +408,51 @@ describe('transcription state', () => {
   it('ends with a speech error, not with others', () => {
     expect(reducer(start, error('no_speech')).transcribing).toBe(false)
     expect(reducer(start, error('tts_failed')).transcribing).toBe(true)
+  })
+
+  it('goes on after the engine warning: transcription falls back to Speaches', () => {
+    expect(reducer(start, error('speech_engine_unavailable')).transcribing).toBe(true)
+  })
+
+  it('ends with audio_too_long, which an api before cut turns (v0.1.0) still sends', () => {
+    const tooLong = { ...error('no_speech'), code: 'audio_too_long' } as unknown as ServerEvent
+
+    expect(reducer(start, tooLong).transcribing).toBe(false)
+  })
+})
+
+describe('engine notice', () => {
+  const start = { status: 'open' as const, turns: [], transcribing: false }
+  const event = (code: Extract<ServerEvent, { type: 'error' }>['code'], message: string) =>
+    ({ type: 'error', v: 1, code, message, retryable: true }) as const
+  const turn = {
+    type: 'transcript.final',
+    v: 1,
+    turn_id: 't1',
+    text: 'Hello',
+    source: 'voice',
+    stt_ms: 400,
+    cut: false,
+  } as const
+
+  it('stays through later turns and other warnings, apart from the error', () => {
+    const warned = reducer(start, event('speech_engine_unavailable', 'GPU stopped'))
+    expect(warned.notice).toBe('GPU stopped')
+    expect(warned.error).toBeUndefined()
+
+    const missing = reducer(warned, event('speech_model_missing', 'Model missing'))
+    expect(missing).toMatchObject({ notice: 'GPU stopped', error: 'Model missing' })
+
+    const spoken = reducer(missing, turn)
+    expect(spoken).toMatchObject({ notice: 'GPU stopped', error: undefined })
+
+    expect(reducer(spoken, event('speech_engine_unavailable', 'Again')).notice).toBe('Again')
+  })
+
+  it('belongs to one conversation: a new session starts without it', () => {
+    const warned = reducer(start, event('speech_engine_unavailable', 'GPU stopped'))
+
+    const ready = { type: 'session.ready', v: 1, level: 'B1', provider: 'p', model: 'm' } as const
+    expect(reducer(warned, ready).notice).toBeUndefined()
   })
 })

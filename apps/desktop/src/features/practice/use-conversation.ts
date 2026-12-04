@@ -15,6 +15,8 @@ export interface Turn {
   source: 'text' | 'voice'
   /** Speech-to-text time, for spoken turns. */
   sttMs: number | null
+  /** The spoken turn went over the longest-turn setting and was transcribed up to it. */
+  cut: boolean
   reply: string
   replyDone: boolean
   interrupted: boolean
@@ -25,6 +27,8 @@ export interface Turn {
 
 export interface ConversationState {
   status: 'connecting' | 'open' | 'closed'
+  /** Closed because the conversation did not start in time (`SESSION_START_TIMEOUT_MS`). */
+  timedOut?: boolean
   session?: Schemas['SessionReady']
   turns: Turn[]
   /** The turn whose reply was last spoken aloud. */
@@ -32,12 +36,30 @@ export interface ConversationState {
   /** Spoken audio was sent and its transcript has not come back yet. */
   transcribing: boolean
   error?: string | undefined
+  /**
+   * The chosen speech engine cannot transcribe, so Speaches does (`speech_engine_unavailable`).
+   * Unlike `error`, it stays for the rest of the conversation: later turns and errors keep it.
+   */
+  notice?: string | undefined
 }
 
 type Action =
-  { type: 'status'; status: ConversationState['status'] } | { type: 'transcribing' } | ServerEvent
+  | { type: 'status'; status: ConversationState['status'] }
+  | { type: 'timeout' }
+  | { type: 'transcribing' }
+  | ServerEvent
 
-/** Errors that end a transcription without a turn. */
+/**
+ * How long the api has to start a conversation (`session.ready`) before the UI gives up and
+ * offers to reconnect, instead of "Connecting…" forever. Starting loads the GPU model, if any.
+ */
+export const SESSION_START_TIMEOUT_MS = 30_000
+
+/**
+ * Errors that end a transcription without a turn. `audio_too_long` is gone from the api (long
+ * turns are cut now), but a v0.1.0 api still sends it: keep it for one release, or this UI would
+ * stay "transcribing" against that api.
+ */
 const SPEECH_ERRORS = new Set<string>([
   'stt_failed',
   'no_speech',
@@ -55,11 +77,13 @@ function updateTurn(state: ConversationState, id: string, change: (turn: Turn) =
 export function reducer(state: ConversationState, action: Action): ConversationState {
   switch (action.type) {
     case 'status':
-      return { ...state, status: action.status }
+      return { ...state, status: action.status, timedOut: false }
+    case 'timeout':
+      return { ...state, status: 'closed', timedOut: true }
     case 'transcribing':
       return { ...state, transcribing: true }
     case 'session.ready':
-      return { ...state, session: action, error: undefined }
+      return { ...state, session: action, error: undefined, notice: undefined }
     case 'transcript.final':
       return {
         ...state,
@@ -73,6 +97,7 @@ export function reducer(state: ConversationState, action: Action): ConversationS
             text: action.text,
             source: action.source,
             sttMs: action.stt_ms,
+            cut: action.cut,
             reply: '',
             replyDone: false,
             interrupted: false,
@@ -101,6 +126,8 @@ export function reducer(state: ConversationState, action: Action): ConversationS
     case 'turn.metrics':
       return updateTurn(state, action.turn_id, (turn) => ({ ...turn, metrics: action }))
     case 'error': {
+      // Transcription goes on with Speaches: a notice, not an error, and not a speech error.
+      if (action.code === 'speech_engine_unavailable') return { ...state, notice: action.message }
       // A failed reply belongs to the turn in progress; anything else is about the session.
       const last = state.turns.at(-1)
       if (action.code === 'llm_failed' && last && !last.replyDone) {
@@ -170,6 +197,12 @@ export function useConversation({
     const ws = new WebSocket(url)
     ws.binaryType = 'arraybuffer'
     socket.current = ws
+    const giveUp = setTimeout(() => {
+      started.current = false
+      ws.onclose = null
+      ws.close()
+      dispatch({ type: 'timeout' })
+    }, SESSION_START_TIMEOUT_MS)
     ws.onopen = () => {
       dispatch({ type: 'status', status: 'open' })
       ws.send(JSON.stringify({ type: 'session.start', v: 1, topic: null, speak: speakRef.current }))
@@ -181,6 +214,7 @@ export function useConversation({
         return
       }
       const event = JSON.parse(message.data) as ServerEvent
+      if (event.type === 'session.ready') clearTimeout(giveUp)
       if (event.type === 'transcript.final') lastTurn.current = event.turn_id
       if (event.type === 'assistant.audio.started' && event.turn_id !== muted.current) {
         voice.current = { turnId: event.turn_id, sampleRate: event.sample_rate }
@@ -189,10 +223,12 @@ export function useConversation({
       dispatch(event)
     }
     ws.onclose = () => {
+      clearTimeout(giveUp)
       started.current = false
       dispatch({ type: 'status', status: 'closed' })
     }
     return () => {
+      clearTimeout(giveUp)
       started.current = false
       ws.onclose = null
       ws.close()

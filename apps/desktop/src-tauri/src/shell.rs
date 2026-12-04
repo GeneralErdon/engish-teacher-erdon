@@ -18,14 +18,29 @@ use crate::permissions;
 /// If the Tauri runtime cannot start, e.g. the system webview is missing.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The all-in-one app: one instance, and the commands of its local backend.
+    #[cfg(feature = "local-backend")]
+    let builder = crate::local::register(builder);
+    builder
+        // Links in notes open in the system browser (`opener:allow-open-url`, http(s)/mailto).
+        .plugin(tauri_plugin_opener::init())
         .on_permission_request(|webview, kind| on_permission_request(&webview, kind))
         .setup(|app| {
             setup(app)?;
+            #[cfg(feature = "local-backend")]
+            crate::local::setup(app)?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running the voice-tutor desktop app");
+        .build(tauri::generate_context!())
+        .expect("error while building the voice-tutor desktop app")
+        .run(|app, event| {
+            // On exit the api gets its grace period, then its process tree ends.
+            #[cfg(feature = "local-backend")]
+            crate::local::on_event(app, &event);
+            #[cfg(not(feature = "local-backend"))]
+            let _ = (app, event);
+        });
 }
 
 fn on_permission_request<R: Runtime>(

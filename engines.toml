@@ -1,0 +1,44 @@
+# The engines and the Python runtime of the all-in-one desktop app, pinned by SHA-256.
+# `just engines` fetches the engines into .engines/ (scripts/engines.py); CI builds the installers from
+# the same pins. Every pin is at least two weeks old on the day it was pinned (docs/development.md).
+
+# llama.cpp: the chat models and the tutor's voice (Kokoro GGUF) in router mode. b12556 (2026-11-19)
+# is the newest build two weeks old on 2026-12-03, and later than Kokoro support (#32413, 2026-11-17).
+# The Vulkan builds fall back to the CPU by themselves.
+[llama]
+version = "b12556"
+
+[llama.linux-x86_64]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-ubuntu-vulkan-x64.tar.gz"
+sha256 = "75ea69b93eea3abfb9539cc0bb21701cfa1f7f791e6fc30b290eab4d5dbcee4f"
+
+[llama.windows-x86_64]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b12556/llama-b12556-bin-win-vulkan-x64.zip"
+sha256 = "73f3346fbbad14db8f5a5b35c4e9dbae7debf306309bfc77aca4a17096cb2f93"
+
+# whisper.cpp: speech recognition. v1.9.5 (2026-10-06, the same commit as build b5454); v1.9.6 is
+# younger than two weeks. Its official builds are CPU only: development uses them, and CI builds
+# whisper-server with Vulkan from `source` for the installers.
+[whisper]
+version = "v1.9.5"
+source = { url = "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.5.tar.gz", sha256 = "ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720" }
+
+[whisper.linux-x86_64]
+url = "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-ubuntu-x64.tar.gz"
+sha256 = "a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c"
+
+[whisper.windows-x86_64]
+url = "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip"
+sha256 = "6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb"
+
+# CPython for the bundled api: python-build-standalone 20261110, CPython 3.14.10, install_only_stripped.
+[python]
+version = "3.14.10"
+
+[python.linux-x86_64]
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+sha256 = "c2ff2e97422f5d3896a16e0317fd212ba977bbf2688d93a6f7a03d817506bd30"
+
+[python.windows-x86_64]
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+sha256 = "32b6cf90a03e2bc15fda8d2ab7ff78c4870f138887d612932650ce764efaab8f"

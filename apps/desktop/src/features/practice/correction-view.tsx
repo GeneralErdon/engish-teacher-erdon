@@ -1,14 +1,17 @@
 import { CheckCircle2, Loader2, TriangleAlert } from 'lucide-react'
 import { m } from 'motion/react'
 
+import { Stamp } from '@/components/stamp'
 import { cn } from '@/lib/utils'
 
+import { correctionCount } from './corrections'
 import { wordDiff } from './diff'
 import type { Correction } from './use-conversation'
 
 /**
  * Tandem-style feedback under the learner's message: the wrong words struck through in red,
- * the right ones in green, then one short explanation per mistake.
+ * the right ones in green, then one short explanation per mistake. The verdict is stamped, as on
+ * a passport page: a green "Looks good", or the number of corrections in violet.
  */
 export function CorrectionView({
   text,
@@ -26,9 +29,9 @@ export function CorrectionView({
   }
   if (correction.items.length === 0) {
     return (
-      <p className="text-success flex items-center gap-1.5 text-xs font-medium">
-        <CheckCircle2 className="size-3.5" aria-hidden="true" /> Looks good
-      </p>
+      <Stamp ink="green" className="mt-1 mr-1">
+        <CheckCircle2 aria-hidden="true" /> Looks good
+      </Stamp>
     )
   }
   return (
@@ -36,7 +39,7 @@ export function CorrectionView({
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       aria-label="Correction"
-      className="bg-card w-full rounded-xl border p-3 text-sm shadow-xs"
+      className="bg-card relative mb-3 w-full rounded-xl border p-3 pb-6 text-sm wrap-anywhere shadow-xs"
     >
       <p className="leading-relaxed">
         {wordDiff(text, correction.corrected).map((segment, index) => (
@@ -67,6 +70,9 @@ export function CorrectionView({
           </li>
         ))}
       </ul>
+      <Stamp ink="violet" className="absolute right-3 -bottom-3">
+        {correctionCount(correction.items.length)}
+      </Stamp>
     </m.div>
   )
 }

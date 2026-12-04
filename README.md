@@ -39,8 +39,9 @@ Planned scope (see [Status](#voice-tutor) above):
 | 🗣️ **Free conversation** | Real-time voice chat with an AI teacher that adapts to your level and goals (job interviews, small talk, tech talks…). |
 | ✍️ **Corrections** | Grammar, word choice and "sounds unnatural" notes, shown at the end of every turn or session, never interrupting your flow. |
 | 🎯 **Pronunciation drills** | Read a target sentence; get a score per phoneme (correct / mispronounced / missing / extra) and a short explanation of how to fix it. |
-| 📝 **Session notes** | Every session produces a Markdown note (summary, mistakes, words, sounds to practise) rendered in the UI and compatible with Obsidian. |
-| 📈 **Progress** | Weakest phonemes over time, recurring grammar mistakes, vocabulary, streak. |
+| 📝 **Learning folder** | Every conversation is saved as a Markdown note in your learning folder. A note-taker (its own model, local or API) adds a summary, your mistakes and new words, keeps your goals, checks the exercises you fill in and writes exercises and guides when you ask, or by itself if you turn on Automatic material. Your own edits always win, and it is all plain Markdown, Obsidian-compatible. |
+| 📚 **Library** | Your learning folder inside the app: a progress panel (streak, this week, exercises, goals, frequent mistakes), a file tree with search, notes you read like Obsidian (callouts, `[[links]]`, tasks) or edit with live preview, exercises you fill in and check, and "Generate material" to ask for more. |
+| 📈 **Progress** | Weakest phonemes over time (planned), recurring grammar mistakes, vocabulary, streak. |
 | 🔌 **Bring your own models** | Every AI component speaks an OpenAI-compatible API: run fully local (Ollama / llama.cpp, Whisper, Kokoro) or plug in a cloud key. |
 
 ## How it works
@@ -65,6 +66,8 @@ It is a monorepo: the Python services live in a [uv](https://docs.astral.sh/uv/)
 
 - **Docker** Engine 25+ or Docker Desktop, with **Compose v2.30+** (`docker compose version`)
 - ~10 GB of free disk for images and models, and a microphone
+
+Or install the [all-in-one desktop app](#desktop-app-and-installers) on Linux or Windows: it needs no Docker at all.
 
 **To develop it or build the desktop app**, you also need the toolchain below. The versions are pinned in the repository, so the tools pick them up automatically:
 
@@ -186,10 +189,11 @@ Then pick how much of the stack you need:
 | You want to | Run | Open |
 |---|---|---|
 | Work on the UI or the api, or chat by text with a cloud model | `just dev-api` and, in a second terminal, `just dev-ui` | http://localhost:1420 |
-| Also talk: speak, and hear the tutor (local speech recognition and voice) | `just voice` once ([voice setup](docs/configuration.md#voice-setup)), then the above | http://localhost:1420 |
+| Also talk: speak, and hear the tutor (local speech recognition and voice) | `just voice` once ([voice setup](docs/configuration.md#voice-setup)), then the above. On Linux with an AMD or Intel GPU, `just voice gpu` also recognizes speech on the GPU ([details](docs/configuration.md#gpu-speech-recognition-whispercpp)) | http://localhost:1420 |
 | The full loop: models in Docker, api and UI local | `just dev` | http://localhost:1420 |
 | Try it on your phone (same Wi-Fi), with a cloud chat model | `just dev-phone` (= `voice`, then `dev-api` + `dev-lan`) | https://&lt;your computer's IP&gt;:1420 (accept the self-signed certificate once) |
 | The desktop window | `just dev-api` (or `just models` + `just dev-api`), then `just desktop` | native window |
+| The all-in-one app, no Docker: it starts the api and the pinned engines itself | `just desktop-local` ([details](docs/development.md#the-all-in-one-app)) | native window |
 | Production images with rebuild on change | `just watch` | http://localhost:8080 |
 
 - `just dev-api` runs uvicorn with auto-reload on http://localhost:8080 (API docs at `/docs`).
@@ -204,21 +208,30 @@ Adding dependencies, code conventions, testing strategy and typing rules: [docs/
 
 **Download:** every release puts the apps on the [**Releases**](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest) page, no sign-in needed. These links always get the newest one:
 
-| Platform | Files |
-|---|---|
-| Windows | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64.msi) |
-| Linux | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.rpm) |
-| Android (arm64) | [.apk](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) |
+| Platform | All-in-one (**voice-tutor**): everything on your computer | Client (**voice-tutor Client**): for a server on your network |
+|---|---|---|
+| Windows | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64.msi) | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-windows-x64.msi) |
+| Linux | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.rpm) | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-x86_64.rpm) |
+| Android (arm64) | — | [.apk](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) |
+
+The latest release, v0.1.0, predates the all-in-one app and holds the client only: these links give both flavours from the next release.
+
+**Two desktop flavours.**
+- **All-in-one** (`voice-tutor`, the main download): install it, open it and talk, with no Docker, no terminal and no settings to fill in first. The app starts the backend itself: the api with its own Python, llama.cpp for the chat model and the tutor's voice (Kokoro), and whisper.cpp for speech recognition, on your GPU through Vulkan or on the CPU. Its first launch shows your computer's GPU, RAM and free disk, recommends a chat model on this computer or an API ([how it decides](docs/hardware.md#what-the-first-run-recommends)), and downloads the voice models (about 0.5 GB) and, if you keep the chat on your computer, a chat model (0.8 to 7 GB), with progress. After that it works offline when the chat model is local. Closing the window stops everything it started. **Settings → Backend** can still point it at another server.
+- **Client** (`voice-tutor Client`): the window and the UI only, for a computer too light for the models. It connects to a voice-tutor server on your network, set in **Settings → Backend**.
+
+Both install side by side. Phones are clients only. Linux and Windows for now; macOS later ([why and how](docs/architecture.md#distribution)).
 
 The installers are not code-signed yet, so Windows SmartScreen asks for confirmation. To try a branch between releases, build it on GitHub's machines: `gh workflow run apps.yml --ref <branch>` (or **Run workflow** on the [Apps workflow](https://github.com/GeneralErdon/engish-teacher-erdon/actions/workflows/apps.yml)), then download the apps from the run's **Artifacts** (signed in to GitHub, kept 30 days).
 
 Or build them on your machine:
 
 ```bash
-just bundle
+just bundle-local     # the all-in-one app: fetches the pinned engines and bundles the api with its own Python
+just bundle-client    # the client app
 ```
 
-Output goes to `apps/desktop/src-tauri/target/release/bundle/`: `.deb`, `.rpm` and `.AppImage` on Linux; `.msi` and `.exe` (NSIS) on Windows. The app talks to the backend at `http://localhost:8080` by default, so start it with Docker or `just dev-api` first. To use a backend on another computer of your network, set its address in **Settings → Backend** (the app checks it before switching) and run the api there with `just dev-api 0.0.0.0`: it then listens on the network, which has no login, so only do it on networks you trust.
+Output goes to `apps/desktop/src-tauri/target/release/bundle/`: `.deb`, `.rpm` and `.AppImage` on Linux; `.msi` and `.exe` (NSIS) on Windows. The client talks to the backend at `http://localhost:8080` by default, so start it with Docker or `just dev-api` first. To use a backend on another computer of your network, set its address in **Settings → Backend** (the app checks it before switching) and run the api there with `just dev-api 0.0.0.0`: it then listens on the network, which has no login, so only do it on networks you trust.
 
 **On an Android phone:**
 
@@ -227,8 +240,6 @@ Output goes to `apps/desktop/src-tauri/target/release/bundle/`: `.deb`, `.rpm` a
 3. In the app: **Settings → Backend**, enter the computer's address (`192.168.x.x:8080`) and **Check and use**. The first call asks for the microphone.
 
 Every APK is signed with the same key, so a new release installs over the previous one and keeps your settings.
-
-Today the apps are **clients**: the installer contains the window and the UI, not the models. An all-in-one installer is planned for Phase 4: it starts the backend by itself and downloads the models on first run, with no Docker ([why and how](docs/architecture.md#distribution)).
 
 ## Configuration
 
@@ -243,12 +254,17 @@ All settings live in `.env`, starting from [`.env.example`](.env.example). They 
 | `VT_LLM_API_KEY` | *(empty)* | For providers that need one. Keys saved in the app stay in the backend, [encrypted](docs/configuration.md#encryption) (SQLCipher + AES-256-GCM, master key in the OS keyring). |
 | `VT_LLM_HF_REPO` | `ggml-org/gemma-3-4b-it-GGUF` | GGUF that llama.cpp downloads (`cpu` / `amd` profiles). |
 | `VT_STT_BASE_URL` | `http://stt:8000/v1` | Speech-to-text endpoint. |
-| `VT_STT_MODEL` | `Systran/faster-distil-whisper-small.en` | Speaches model id, downloaded once ([voice setup](docs/configuration.md#voice-setup)). |
+| `VT_STT_MODEL` | `Systran/faster-distil-whisper-small.en` | Default speech-recognition model: a Speaches model id, downloaded once ([voice setup](docs/configuration.md#voice-setup)). |
 | `VT_TTS_BASE_URL` | `http://tts:8000/v1` | Text-to-speech endpoint (the same Speaches). |
-| `VT_TTS_MODEL` | `speaches-ai/Kokoro-82M-v1.0-ONNX` | The tutor's voice, downloaded once ([voice setup](docs/configuration.md#voice-setup)). |
-| `VT_TTS_VOICE` | `af_heart` | Tutor voice (American or British English). |
+| `VT_TTS_MODEL` | `speaches-ai/Kokoro-82M-v1.0-ONNX` | Default model for the tutor's voice, downloaded once ([voice setup](docs/configuration.md#voice-setup)). |
+| `VT_TTS_VOICE` | `af_heart` | Default tutor voice (American or British English). |
+| `VT_MAX_TURN_S` | `120` | Default longest spoken turn, in seconds (30–300). |
 | `VT_PRON_BASE_URL` | `http://pron:8001` | Pronunciation scoring service. |
-| `VT_NOTES_DIR` | `/data/notes` | Where session notes are written (mount it into your Obsidian vault if you like). |
+| `VT_NOTES_DIR` | `/data/notes` | The learning folder: notes, `progress.md`, exercises and guides (mount your Obsidian vault there if you like). Settings → Learning can choose another folder. |
+
+The speech models, the tutor's voice and speed, and the turn length are easier to set in the app under **Settings → Voice**, which wins over `VT_STT_MODEL`, `VT_TTS_MODEL`, `VT_TTS_VOICE`, `VT_TTS_SPEED` and `VT_MAX_TURN_S`. Downloads happen on the server and are stored in `data/models`, shared with Speaches ([details](docs/configuration.md#voice-setup)).
+
+**Upgrading from v0.1.0:** the speech models moved from the `stt-models` Docker volume to `data/models`, so the first start after upgrading downloads the ~700 MB of defaults again. Then remove the old volume with `docker volume rm voice-tutor_stt-models`.
 
 The full reference, including the `pron` service and Docker-only variables, is in [docs/configuration.md](docs/configuration.md).
 
@@ -280,7 +296,8 @@ Run `just` to list everything. The main recipes:
 | `just dev` | Models in Docker + api and UI locally |
 | `just dev-api` / `just dev-ui` | One half of `just dev` |
 | `just desktop` | Tauri dev window |
-| `just bundle` | Desktop installers for this OS |
+| `just desktop-local` | The all-in-one app in a Tauri dev window: it starts the api and the pinned engines (`just engines`) itself |
+| `just bundle-local` / `just bundle-client` | The all-in-one / client installers for this OS |
 | `just up [profile]` / `just watch [profile]` / `just down` | Full stack in Docker / with Compose Watch / stop it |
 | `just eval` | Evaluations and README results table *(Phase 2)* |
 
@@ -296,6 +313,7 @@ CI runs the same `check` and `test` recipes on every pull request and every push
 ├── services/pron/        # vt_pron: pronunciation scoring
 ├── docs/                 # architecture, development, configuration, hardware, evaluation, roadmap
 ├── compose.yaml          # every service; hardware selected with --profile
+├── engines.toml          # the all-in-one app's llama.cpp, whisper.cpp and Python, pinned by checksum
 ├── justfile              # task runner
 ├── pyproject.toml        # uv workspace + ruff / mypy / pytest / import-linter config
 └── package.json          # pnpm workspace root
@@ -353,4 +371,4 @@ Built on [FastAPI](https://fastapi.tiangolo.com/), [Silero VAD](https://github.c
 
 ## License
 
-Not decided yet (MIT is the planned default). See [docs/roadmap.md](docs/roadmap.md).
+[MIT](LICENSE) © 2026 Leandro Fermín. The models the app downloads keep their own licenses (see [Credits](#credits)).

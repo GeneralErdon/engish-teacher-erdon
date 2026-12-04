@@ -18,25 +18,39 @@ Variables use the `VT_` prefix and are validated at startup by `vt_api.config.Se
 | `VT_LLM_MODEL` | str | `gemma-3-4b-it-q4` | Model id as the endpoint expects it (matches the `cpu` profile; `gemma-3-12b-it-q4` for a 12–16 GB GPU) |
 | `VT_LLM_API_KEY` | secret | empty | Providers that need a key |
 | `VT_LLM_TEMPERATURE` | float 0–2 | `0.6` | Teacher creativity |
-| `VT_STT_BACKEND` | `openai \| whispercpp` | `openai` | Selects STT adapter |
+| `VT_STT_BACKEND` | `openai \| whispercpp` | `openai` | Default speech recognition engine until one is saved in Settings → Voice: `openai` is Speaches (CPU), `whispercpp` is whisper.cpp on the GPU ([GPU speech recognition](#gpu-speech-recognition-whispercpp)) |
 | `VT_STT_BASE_URL` | URL | `http://stt:8000/v1` | STT endpoint |
-| `VT_STT_MODEL` | str | `Systran/faster-distil-whisper-small.en` | Speaches model id, downloaded on Speaches' first start ([voice setup](#voice-setup)); on a GPU, `Systran/faster-whisper-large-v3-turbo` |
+| `VT_STT_MODEL` | str | `Systran/faster-distil-whisper-small.en` | Default speech-recognition model until you save one in Settings → Voice. Speaches model id, downloaded on Speaches' first start ([voice setup](#voice-setup)); on a GPU, `Systran/faster-whisper-large-v3-turbo` |
+| `VT_STT_GPU_BASE_URL` | URL | `http://stt-gpu:8080/v1` | The whisper.cpp server (`just dev-api` sets `http://localhost:8002/v1`) |
+| `VT_STT_GPU_MODELS_ROOT` | path | `/models` | Where the whisper.cpp server sees the models folder (`VT_SPEECH_MODELS_DIR`); the api tells it to load files from there |
+| `VT_STT_GPU_MODEL` | `org/name/file` | `ggerganov/whisper.cpp/ggml-small.en-q8_0.bin` | GGML model whisper.cpp starts with; `just voice gpu` downloads it. Also the one it falls back to after a failed load |
 | `VT_TTS_BASE_URL` | URL | `http://tts:8000/v1` | TTS endpoint: the same Speaches as STT. Any server with an OpenAI-compatible `/audio/speech` that streams raw PCM at 24 kHz works, e.g. Kokoro-FastAPI on port `8880` |
-| `VT_TTS_MODEL` | str | `speaches-ai/Kokoro-82M-v1.0-ONNX` | Kokoro on ONNX Runtime, downloaded once ([voice setup](#voice-setup)). Lighter (~120 MB): `speaches-ai/Kokoro-82M-v1.0-ONNX-int8`. Kokoro-FastAPI: `kokoro` |
-| `VT_TTS_VOICE` | str | `af_heart` | Tutor voice: American (`af_*`, `am_*`) or British (`bf_*`, `bm_*`) English, e.g. `am_michael`, `bf_emma` |
-| `VT_TTS_SPEED` | float 0.5–2.0 | `0.95` | Slightly slower helps learners |
+| `VT_TTS_MODEL` | str | `speaches-ai/Kokoro-82M-v1.0-ONNX` | Default voice model until you save one in Settings → Voice. Kokoro on ONNX Runtime, downloaded once ([voice setup](#voice-setup)). Lighter (~120 MB): `speaches-ai/Kokoro-82M-v1.0-ONNX-int8`. Kokoro-FastAPI: `kokoro` |
+| `VT_TTS_VOICE` | str | `af_heart` | Default voice until you save one in Settings → Voice. Tutor voice: American (`af_*`, `am_*`) or British (`bf_*`, `bm_*`) English, e.g. `am_michael`, `bf_emma` |
+| `VT_TTS_SPEED` | float 0.7–1.3 | `0.95` | Default speaking speed until you save one in Settings → Voice. Slightly slower helps learners |
+| `VT_MAX_TURN_S` | int 30–300 | `120` | Longest spoken turn, in seconds. Settings → Voice offers 30 s, 1, 2, 3 and 5 min |
+| `VT_SPEECH_MODELS_DIR` | directory (the api creates it) | unset | The Hugging Face cache folder shared with Speaches. Set, Settings → Voice downloads and removes models there; unset, the model lists are read-only. Docker Compose sets `/data/models`; on Linux `just dev-api` sets `data/models` (not on Windows or macOS, where the Speaches container would not share file ownership with your user). On Linux the Speaches container writes there as uid 1000, so the folder must be writable by that user (it is when a uid-1000 user cloned the repository) |
 | `VT_PRON_BASE_URL` | URL | `http://pron:8001` | Pronunciation service |
 | `VT_LEARNER_L1` | ISO 639 code | `es` | Learner's native language (explanations and typical errors) |
 | `VT_LEARNER_LEVEL` | `A1…C2` | `B1` | Starting level. Changeable in the app (**Settings → Learning**), which wins |
 | `VT_LEARNER_EXPLANATIONS` | `english \| native` | `native` | Language of correction explanations: English, or `VT_LEARNER_L1`. Changeable in the app |
-| `VT_NOTES_DIR` | path | `/data/notes` | Markdown notes output |
+| `VT_NOTES_DIR` | path | `/data/notes` | The learning folder: each conversation's note, `progress.md`, exercises and guides, in plain Markdown (not encrypted). **Settings → Learning** can save another folder; this one stays the default and the fallback when the saved one cannot be written. `~` is the api user's home; `just dev-api` sets `data/notes` |
+| `TZ` | time zone | `UTC` (Docker) | The api's local time: the learning folder's note names and dates. Docker Compose passes it to the api (`TZ=Europe/Madrid` in `.env`) |
 | `VT_DATABASE_URL` | `sqlite:///` URL | `sqlite:////data/voice-tutor.db` | Settings saved from the UI (providers, API keys, learner profile), [encrypted](#encryption). Four slashes for an absolute path, three for a relative one. Only SQLite for now |
 | `VT_SECRET_KEY` | base64, 32 bytes | *(unset)* | Master key of the database. Unset: the key file, else the OS keyring, else a new key file ([encryption](#encryption)) |
 | `VT_SECRET_KEY_FILE` | path | `/data/secret.key` | Where the key lives when there is no keyring (Docker), mode `0600` |
 | `VT_KEYRING` | bool | `true` | Keep the key in the OS keyring when there is one |
 | `VT_KEEP_AUDIO` | bool | `false` | Keep raw audio for debugging |
+| `VT_LOCAL_ENGINES_DIR` | existing directory | unset | Turns on **local mode**, the all-in-one app's wiring: the folder holding the pinned engines, `llama/llama-server` and `whisper/whisper-server` (`.exe` on Windows). Set, the api starts and watches the engines itself, answers only to its loopback names, and needs `VT_SPEECH_MODELS_DIR`. Unset, the Docker wiring, unchanged ([local mode](#local-mode-the-all-in-one-app)) |
+| `VT_LOG_DIR` | directory (the api creates it) | unset | Where the api writes `api.log` (rotated at 5 MiB, three old files kept), besides its console output. In local mode the engines' logs (`router.log`, `recognition.log`) go there too, or to `logs/` beside the models folder when it is unset. Unset: console only |
 
 `just dev-api` runs the api on your machine, so it overrides the model URLs with the ports Compose publishes on `127.0.0.1` (stt and tts `8000`, llm `8081`, pron `8001`) and stores data in `./data` (`data/voice-tutor.db`, `data/secret.key` when there is no keyring).
+
+### The learning folder from the app
+
+**Settings → Learning** saves another folder than `VT_NOTES_DIR`, and **Browse…** picks it from the folders of the computer that runs the api: the api lists them (`GET /v1/notebook/folders`), so the browser works the same from the desktop app, a browser, a phone or Docker, and shows the folders the api itself sees (hidden ones left out). Saving checks the folder can be written. Inside Docker those are the container's folders: mount your notes (for example your Obsidian vault) and choose the mounted path.
+
+The browser shows **folder names only** (never files or their contents) for any folder the api's user can read. Like the rest of the api it has no login: anyone who can reach the api can list those names, so keep the api on a trusted network, as the [README](../README.md) says for phones on the LAN. The **Library** reads and writes notes inside the learning folder only; hidden folders (`.tutor/`, `.trash/`) and links that lead out of it are never reachable from the app.
 
 ### Encryption
 
@@ -64,9 +78,11 @@ Both directions of speech run on your machine in one [Speaches](https://speaches
 just voice        # = docker compose --profile cpu up -d --wait stt-cpu
 ```
 
-It starts Speaches on `127.0.0.1:8000` and returns once it is healthy. Compose passes `VT_STT_MODEL` and `VT_TTS_MODEL` to Speaches as `PRELOAD_MODELS`, so the first start downloads both (~340 MB for speech recognition, ~355 MB for the voice) into the `stt-models` volume; later starts find them there. Change either model in `.env` and run `just voice` again: Compose recreates the container and Speaches fetches the new one. Follow a download with `docker compose logs -f stt-cpu`.
+It starts Speaches on `127.0.0.1:8000` and returns once it is healthy. Compose passes `VT_STT_MODEL` and `VT_TTS_MODEL` to Speaches as `PRELOAD_MODELS`, so the first start downloads both (~340 MB for speech recognition, ~355 MB for the voice) into `data/models`; later starts find them there. Other models are downloaded from **Settings → Voice**, which shows the progress and can cancel or remove them. Change either model in `.env` and run `just voice` again: Compose recreates the container and Speaches fetches the new one. Follow a download with `docker compose logs -f stt-cpu`.
 
 On a Speaches you run yourself, download a model with `SPEACHES_BASE_URL=http://localhost:8000 uvx speaches-cli model download <model id>`.
+
+**One-time re-download.** The models used to live in the `stt-models` Docker volume. They now live in `./data/models`, a folder the api and Speaches share, so the ~700 MB of defaults are downloaded again once on the first start. Then remove the old volume: `docker volume rm voice-tutor_stt-models` (`compose.yaml` names the project `voice-tutor`, whatever the folder is called).
 
 **Settings → Voice** in the app checks each part (`GET /v1/speech/status`) and says what to run.
 
@@ -80,9 +96,21 @@ How a spoken turn travels:
 
 Each reply shows its latency: `heard` (speech recognition), `first word`, `first sound` and `reply`. **Voice to voice**, the Phase 0 target (< 1.5 s), is `heard + first sound`.
 
+### GPU speech recognition (whisper.cpp)
+
+On Linux with an AMD or Intel GPU, speech recognition can run on the GPU through [whisper.cpp](https://github.com/ggml-org/whisper.cpp) built with Vulkan, instead of Speaches on the CPU:
+
+```bash
+just voice gpu    # = docker compose --profile cpu --profile gpu up -d --wait stt-cpu stt-gpu
+```
+
+Speaches still serves the tutor's voice and stays the fallback. `stt-gpu-model` downloads `VT_STT_GPU_MODEL` (~250 MB) into `data/models` first, then `stt-gpu` serves it on `127.0.0.1:8002`. Pick **whisper.cpp · GPU** in **Settings → Voice**; the GGML models it offers are downloaded and removed there like the others, and the server loads the one you pick. If the GPU server is stopped, the conversation goes on with Speaches and shows one warning. `just up amd` starts it too. Hardware notes and a known caveat: [hardware](hardware.md#gpu-speech-recognition-linux).
+
 ### Chat model providers
 
-Pick the chat model in the app under **Settings → Language model**, or with the `VT_LLM_*` variables. What you save in the app wins over the variables; **Reset** goes back to them.
+Register providers in the app under **Settings → Language model**, then give each AI task (the conversation, the corrections) a provider and a model. A key is entered once per provider and used by every task that picks it; the same preset can be registered more than once (two OpenAI-compatible servers, two OpenAI keys).
+
+The `VT_LLM_*` variables describe one more provider, listed in the app as "<preset> (environment)": built in, read-only, its key never stored. Until you save something in the app the conversation uses it with `VT_LLM_MODEL`, and the corrections follow the conversation. **Reset** deletes everything saved in the app and goes back to it.
 
 | `VT_LLM_PROVIDER` | Base URL | API key | Notes |
 |---|---|---|---|
@@ -96,9 +124,33 @@ Pick the chat model in the app under **Settings → Language model**, or with th
 
 How the keys are handled:
 - They go from the UI to the api once, are stored [encrypted](#encryption) in the database (`./data` is gitignored) and never come back: the UI only learns *whether* a key is saved and its last four characters.
-- A saved key is only sent to the URL it was saved with. Change the URL and you type the key again.
+- A saved key is only sent to the URL it was saved with, by the provider it was saved for. Change the URL and you type the key again.
+- A key a provider repeats in an error message is removed before the message is shown or logged.
 - The api never falls back to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or other credentials in its own environment.
-- `DELETE /v1/llm/settings` (**Reset** in the app) deletes the saved providers, keys included; their bytes are overwritten in the file.
+- `DELETE /v1/llm/settings` (**Reset** in the app) deletes the saved providers and tasks, keys included; their bytes are overwritten in the file.
+
+### Local mode (the all-in-one app)
+
+The all-in-one desktop app starts the api itself and gives it every variable it needs: there is no `.env` to edit. It runs the api with its working folder in the app's data folder, removes every inherited `VT_*` variable (in any letter case, since the api reads them that way), and sets these. The data folder is `~/.local/share/io.github.generalerdon.voicetutor` on Linux and `%APPDATA%\io.github.generalerdon.voicetutor` on Windows.
+
+| Variable | The app sets |
+|---|---|
+| `VT_HOST` / `VT_PORT` | `127.0.0.1` and a free port picked at each start |
+| `VT_LOCAL_ENGINES_DIR` | the installed app's `engines/` folder (with `just desktop-local`, the repository's `.engines/`) |
+| `VT_SPEECH_MODELS_DIR` | `models/` in the data folder: every downloaded model, the chat models included, in the Hugging Face cache layout |
+| `VT_LOG_DIR` | `logs/` in the data folder. The app adds `api-console.log` there (the api's console, rotated at 5 MiB); the Failed screen's **Open logs folder** opens it |
+| `VT_DATABASE_URL` | `voice-tutor.db` in the data folder |
+| `VT_SECRET_KEY_FILE` / `VT_KEYRING` | `secret.key` in the data folder / `true`: the master key goes to the OS keyring when there is one, else to that file ([encryption](#encryption)) |
+| `VT_NOTES_DIR` | `Documents/voice-tutor`, so Obsidian can open it (`notes/` in the data folder when the system has no Documents folder). **Settings → Learning** can choose another |
+
+What local mode changes in the api:
+- **The engines.** The api starts `llama-server` in router mode (the tutor's voice, Kokoro, and the installed local chat models) and `whisper-server` (only once a recognition model is installed), each on a free `127.0.0.1` port. A crashed engine is started again after 1, 2, 4, 8, 16 then 30 s; after five failures in ten minutes it is reported as stopped, and the next request that needs it tries once more. The router's model list (`models.ini`) and its caches live in `run/` in the data folder.
+- **The router's key** is new at every api start and reaches the router in its environment (`LLAMA_API_KEY`), never on its command line; its model instances inherit it. Inherited `LLAMA_*` variables are removed, so your own llama.cpp settings never reach it. `whisper-server` has no key option: loopback and a random port protect it.
+- **Paths.** `whisper-server` runs in the models folder and gets model paths relative to it, which are always ASCII: on Windows it reads its arguments in the ANSI code page, so a user name with accents would otherwise break it. The router's model list cannot hold a path with `;` or `#`: with a data folder like that, the voice and the local chat models fail with an error that names the path.
+- **The models.** The `VT_STT_*`, `VT_TTS_BASE_URL`, `VT_TTS_MODEL`, `VT_TTS_VOICE`, `VT_LLM_PROVIDER`, `VT_LLM_BASE_URL`, `VT_LLM_MODEL` and `VT_LLM_API_KEY` variables do not apply. Speech recognition is whisper.cpp (`ggml-small.en-q8_0.bin` until another is chosen in Settings → Voice), the voice is Kokoro on llama.cpp (`af_heart` until another is chosen), and the chat model's built-in provider is **This computer**: the router, listing the installed local chat models. `VT_TTS_SPEED` and `VT_MAX_TURN_S` still set the defaults.
+- **Routes.** `GET /v1/system` (the hardware report and the [recommendation](hardware.md#what-the-first-run-recommends)) and `GET`/`POST /v1/setup` (the first run) exist only in local mode; the Docker flavour answers 404.
+- **The `Host` check.** The api answers only requests whose `Host` is `127.0.0.1` or `localhost` (the port is not checked), so a page on another name that resolves to `127.0.0.1` (DNS rebinding) gets nothing. CORS and the WebSocket origin check stay as above.
+- **Stopping.** The api stops when its stdin closes, a pipe the app holds; a crash of the app closes it too. It gives open connections up to 12 s, so an open conversation writes its note, within the 15 s the app waits before it ends the whole process tree.
 
 ## pron (`vt_pron.config.Settings`)
 

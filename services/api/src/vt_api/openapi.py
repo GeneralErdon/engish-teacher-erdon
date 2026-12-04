@@ -14,7 +14,7 @@ from vt_api.main import create_app
 
 def schema_json() -> str:
     """Deterministic: sorted keys and a trailing newline, so the file only changes with the API."""
-    schema = create_app(Settings(_env_file=None)).openapi()
+    schema = create_app(Settings(_env_file=None), local_routes=True).openapi()
     return json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 

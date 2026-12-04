@@ -54,7 +54,7 @@ export function SegmentedControl<T extends string>({
               layoutId={`segmented-${label}`}
               transition={{ type: 'spring', stiffness: 500, damping: 40 }}
               aria-hidden="true"
-              className="bg-background absolute inset-0 rounded-lg shadow-sm"
+              className="bg-card ring-border dark:bg-accent absolute inset-0 rounded-lg shadow-sm ring-1"
             />
           )}
           {Icon && <Icon className="relative size-4" aria-hidden="true" />}

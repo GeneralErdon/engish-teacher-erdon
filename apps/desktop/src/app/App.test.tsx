@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { fakeApi, pending, unreachable } from '@/test/fake-api'
@@ -14,8 +14,10 @@ describe('Home', () => {
       await screen.findByRole('heading', { name: /speak english with confidence/i }),
     ).toBeInTheDocument()
     expect(await screen.findByText('Version 0.1.0 at')).toBeInTheDocument()
-    expect(await screen.findByText('OpenAI-compatible')).toBeInTheDocument()
-    expect(screen.getByText('gemma-3-4b-it-q4')).toBeInTheDocument()
+    const status = screen.getByRole('region', { name: 'Status' })
+    await waitFor(() => {
+      expect(status).toHaveTextContent('OpenAI-compatible (environment) · gemma-3-4b-it-q4')
+    })
     expect(screen.getByText('From .env')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /start a conversation/i })).toHaveAttribute(
       'href',
@@ -97,7 +99,90 @@ describe('Navigation', () => {
 
     const tabs = (await screen.findAllByRole('navigation', { name: 'Main' }))[1]
     expect(tabs).toBeDefined()
-    expect(within(tabs as HTMLElement).getAllByRole('link')).toHaveLength(3)
+    expect(within(tabs as HTMLElement).getAllByRole('link')).toHaveLength(4)
+  })
+
+  it('lists Home, Practice, Library and Settings, in that order, in the sidebar and the tab bar', async () => {
+    renderApp('/')
+
+    const menus = await screen.findAllByRole('navigation', { name: 'Main' })
+    expect(menus).toHaveLength(2)
+    for (const menu of menus) {
+      const links = within(menu).getAllByRole('link')
+      expect(links.map((link) => link.textContent)).toEqual([
+        'Home',
+        'Practice',
+        'Library',
+        'Settings',
+      ])
+      expect(within(menu).getByRole('link', { name: 'Library' })).toHaveAttribute(
+        'href',
+        '/library',
+      )
+    }
+  })
+
+  it('opens the library from the menu and highlights it, on its notes too', async () => {
+    const { user, router } = renderApp('/')
+    const [sidebar, tabs] = await screen.findAllByRole('navigation', { name: 'Main' })
+    if (!sidebar || !tabs) throw new Error('no navigation')
+
+    await user.click(within(tabs).getByRole('link', { name: 'Library' }))
+
+    expect(await screen.findByRole('navigation', { name: 'Files' })).toBeInTheDocument()
+    expect(router.history.location.pathname).toBe('/library')
+    expect(within(sidebar).getByRole('link', { name: 'Library' })).toHaveAttribute(
+      'data-status',
+      'active',
+    )
+    expect(within(tabs).getByRole('link', { name: 'Library' })).toHaveAttribute(
+      'data-status',
+      'active',
+    )
+
+    // A note is still the library.
+    await act(() => router.navigate({ href: '/library/progress.md' }))
+
+    expect(within(sidebar).getByRole('link', { name: 'Library' })).toHaveAttribute(
+      'data-status',
+      'active',
+    )
+    expect(within(sidebar).getByRole('link', { name: 'Home' })).not.toHaveAttribute(
+      'data-status',
+      'active',
+    )
+  })
+
+  it.each([
+    ['the panel', '/library'],
+    ['a note deep in the folder, opened by its URL', '/library/guides/grammar/past-simple.md'],
+    ['a note named with #, % and ?', '/library/guides/Gu%C3%ADa%20%232%20100%25%3F.md'],
+  ])('marks Library, and only Library, as the current page on %s', async (_, path) => {
+    renderApp(path)
+
+    const menus = await screen.findAllByRole('navigation', { name: 'Main' })
+    expect(menus).toHaveLength(2)
+    for (const menu of menus) {
+      const current = within(menu)
+        .getAllByRole('link')
+        .filter((link) => link.getAttribute('aria-current') === 'page')
+      expect(current.map((link) => link.textContent)).toEqual(['Library'])
+    }
+  })
+
+  it('keeps Home current on Home only, not on the pages below it', async () => {
+    const { router } = renderApp('/')
+    const [sidebar] = await screen.findAllByRole('navigation', { name: 'Main' })
+    if (!sidebar) throw new Error('no navigation')
+    const home = within(sidebar).getByRole('link', { name: 'Home' })
+    expect(home).toHaveAttribute('aria-current', 'page')
+
+    await act(() => router.navigate({ href: '/settings' }))
+
+    expect(home).not.toHaveAttribute('aria-current')
+    expect(within(sidebar).getByRole('link', { name: 'Library' })).not.toHaveAttribute(
+      'aria-current',
+    )
   })
 
   it('says so when a page does not exist', async () => {

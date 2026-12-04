@@ -10,11 +10,12 @@ from typing import Literal
 from pydantic import DirectoryPath, Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from vt_api.domain.speech import DEFAULT_GPU_MODEL
 from vt_contracts.learner import CefrLevel, ExplanationLanguage
 from vt_contracts.llm import ProviderKind
+from vt_contracts.speech import SttEngine
 
 type Profile = Literal["cpu", "nvidia", "amd", "external"]
-type SttBackend = Literal["openai", "whispercpp"]
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 DEFAULT_CORS_ORIGINS = (
@@ -51,18 +52,29 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_temperature: float = Field(default=0.6, ge=0.0, le=2.0)
 
-    # Speech-to-text
-    stt_backend: SttBackend = "openai"
+    # Speech-to-text. The engine until one is saved from the UI: Speaches (`openai`) or
+    # whisper.cpp on a Vulkan GPU (`whispercpp`).
+    stt_backend: SttEngine = "openai"
     stt_base_url: HttpUrl = HttpUrl("http://stt:8000/v1")
     # Speaches model id. CPU: distil small.en (fast). GPU: Systran/faster-whisper-large-v3-turbo.
     stt_model: str = "Systran/faster-distil-whisper-small.en"
+    stt_gpu_base_url: HttpUrl = HttpUrl("http://stt-gpu:8080/v1")
+    # The shared models folder (`speech_models_dir`) as the whisper.cpp server sees it.
+    stt_gpu_models_root: str = Field(default="/models", pattern=r"^/")
+    # The whisper.cpp model: one GGML file of a Hugging Face repository (`org/name/file`).
+    stt_gpu_model: str = Field(default=DEFAULT_GPU_MODEL, pattern=r"^[^/]+/[^/]+/[^/]+$")
 
     # Text-to-speech: Kokoro, served by the same Speaches as speech-to-text.
     tts_base_url: HttpUrl = HttpUrl("http://tts:8000/v1")
     tts_model: str = "speaches-ai/Kokoro-82M-v1.0-ONNX"
     tts_voice: str = "af_heart"
-    # Kokoro's range. Slightly slower than normal helps learners.
-    tts_speed: float = Field(default=0.95, ge=0.5, le=2.0)
+    # Slightly slower than normal helps learners. Same range as the Settings screen.
+    tts_speed: float = Field(default=0.95, ge=0.7, le=1.3)
+    # Longest learner turn kept, in seconds (the rest is cut).
+    max_turn_s: int = Field(default=120, ge=30, le=300)
+    # The Hugging Face cache folder shared with Speaches: the api downloads and removes speech
+    # models there, and creates it if missing. Unset: the model lists are read-only.
+    speech_models_dir: Path | None = None
 
     # Pronunciation scoring
     pron_base_url: HttpUrl = HttpUrl("http://pron:8001")
@@ -87,3 +99,15 @@ class Settings(BaseSettings):
     # Keep the key in the OS keyring when there is one. Off: always the key file.
     keyring: bool = True
     keep_audio: bool = False
+
+    # Local mode (the all-in-one desktop app): the folder holding the pinned engines
+    # (`llama/llama-server`, `whisper/whisper-server`). Set: the api starts and watches them
+    # itself, and answers only to its loopback names. Unset: Docker's wiring, unchanged.
+    local_engines_dir: DirectoryPath | None = None
+    # Where the api writes api.log and one log per engine. Unset: uvicorn's console logging only.
+    log_dir: Path | None = None
+
+    @property
+    def local(self) -> bool:
+        """Local mode: the api runs the engines (spec: "The api: local mode")."""
+        return self.local_engines_dir is not None

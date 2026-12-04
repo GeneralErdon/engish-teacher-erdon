@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "POST",
+    "bodyPatterns": [{ "contains": "corrections as JSON" }]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "corrected": "I went to the beach",
+      "items": [
+        {
+          "original": "have went",
+          "suggestion": "went",
+          "kind": "grammar",
+          "explanation": "Past simple: go, went."
+        }
+      ]
+    }
+  }
+}

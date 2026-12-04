@@ -42,6 +42,217 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/library/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Check
+         * @description Grade the exact answers now; the Notes model judges the rest when it is free.
+         */
+        post: operations["post_check_v1_library_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dashboard
+         * @description The progress panel's figures, computed from the folder.
+         */
+        get: operations["get_dashboard_v1_library_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Entry
+         * @description Move a note or a folder to `.trash/` in the learning folder.
+         */
+        delete: operations["delete_entry_v1_library_entries_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get File */
+        get: operations["get_file_v1_library_file_get"];
+        /**
+         * Put File
+         * @description Write a note over the version it was based on (`version: null` creates it). When the
+         *     note changed meanwhile, nothing is written and the 409 carries it as it is now.
+         */
+        put: operations["put_file_v1_library_file_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Folder */
+        post: operations["post_folder_v1_library_folders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Move
+         * @description Rename a note or a folder within its folder.
+         */
+        post: operations["post_move_v1_library_move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Search */
+        get: operations["get_search_v1_library_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tree
+         * @description Every folder and note, as a flat list.
+         */
+        get: operations["get_tree_v1_library_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/local-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Local Models */
+        get: operations["get_local_models_v1_llm_local_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/local-models/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Uninstall Local Model
+         * @description Refused (409) while a task uses it.
+         */
+        delete: operations["uninstall_local_model_v1_llm_local_models__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/local-models/{key}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download Local Model */
+        post: operations["download_local_model_v1_llm_local_models__key__download_post"];
+        /** Cancel Local Model Download */
+        delete: operations["cancel_local_model_download_v1_llm_local_models__key__download_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/llm/models": {
         parameters: {
             query?: never;
@@ -53,9 +264,30 @@ export interface paths {
         put?: never;
         /**
          * List Models
-         * @description The provider's models. POST because the body may carry an API key.
+         * @description The models of a connection that may not be saved yet, to check a key before saving.
+         *     POST because the body may carry an API key.
          */
         post: operations["list_models_v1_llm_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Presets
+         * @description Every provider preset, in display order.
+         */
+        get: operations["list_presets_v1_llm_presets_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -69,11 +301,55 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
-         * List Providers
-         * @description Every supported provider, in display order.
+         * Add Provider
+         * @description Register a provider; its key is entered once and used by every task that picks it.
          */
-        get: operations["list_providers_v1_llm_providers_get"];
+        post: operations["add_provider_v1_llm_providers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Provider
+         * @description Change a provider's name, URL or key. A new URL without a new key drops the saved key.
+         */
+        put: operations["update_provider_v1_llm_providers__provider_id__put"];
+        post?: never;
+        /**
+         * Remove Provider
+         * @description Delete a provider and its key. Refused (409) while a task uses it.
+         */
+        delete: operations["remove_provider_v1_llm_providers__provider_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/providers/{provider_id}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Provider Models
+         * @description A registered provider's models, asked with its saved key.
+         */
+        get: operations["provider_models_v1_llm_providers__provider_id__models_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -91,17 +367,33 @@ export interface paths {
         };
         /** Get Settings */
         get: operations["get_settings_v1_llm_settings_get"];
-        /**
-         * Save Settings
-         * @description Save a provider's settings and make it the active one.
-         */
-        put: operations["save_settings_v1_llm_settings_put"];
+        put?: never;
         post?: never;
         /**
          * Reset Settings
-         * @description Forget the settings saved from the UI, API keys included; the environment applies.
+         * @description Forget every saved provider, key and task: the environment applies again.
          */
         delete: operations["reset_settings_v1_llm_settings_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/llm/tasks/{task}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assign Task
+         * @description Give a task a provider and a model, or make it follow the conversation.
+         */
+        put: operations["assign_task_v1_llm_tasks__task__put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -118,9 +410,212 @@ export interface paths {
         put?: never;
         /**
          * Test Connection
-         * @description Ask the model for one short sentence and time it.
+         * @description Ask a registered provider's model for one short sentence and time it.
          */
         post: operations["test_connection_v1_llm_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Notebook */
+        get: operations["get_notebook_v1_notebook_get"];
+        /** Save Notebook */
+        put: operations["save_notebook_v1_notebook_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Folders
+         * @description Folders on the machine that runs the api, for choosing the learning folder.
+         */
+        get: operations["list_folders_v1_notebook_folders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Material
+         * @description Queue exercises or a guide; the note-taker makes it when it is free.
+         */
+        post: operations["request_material_v1_notebook_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notebook/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Dismiss Request
+         * @description Forget a request that failed too often.
+         */
+        delete: operations["dismiss_request_v1_notebook_requests__request_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Setup
+         * @description What the first run still needs, and its downloads.
+         */
+        get: operations["get_setup_v1_setup_get"];
+        put?: never;
+        /**
+         * Start Setup
+         * @description Download what is missing, one model at a time, for the chat model chosen.
+         */
+        post: operations["start_setup_v1_setup_post"];
+        /**
+         * Cancel Setup
+         * @description The learner's Cancel: the downloads stop; Start begins again.
+         */
+        delete: operations["cancel_setup_v1_setup_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Models */
+        get: operations["get_models_v1_speech_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/models/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Uninstall Model */
+        delete: operations["uninstall_model_v1_speech_models__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/models/{key}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Model
+         * @description Starts the download in the background; poll `GET /models` for its progress.
+         */
+        post: operations["download_model_v1_speech_models__key__download_post"];
+        /**
+         * Cancel Download
+         * @description Stops the download of `key`; nothing to do once it has ended, and 409 while another model
+         *     downloads.
+         */
+        delete: operations["cancel_download_v1_speech_models__key__download_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Voice
+         * @description A short sentence in the chosen voice, as a WAV.
+         */
+        post: operations["preview_voice_v1_speech_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_v1_speech_settings_get"];
+        /** Save Settings */
+        put: operations["save_settings_v1_speech_settings_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -136,10 +631,48 @@ export interface paths {
         };
         /**
          * Speech Status
-         * @description Whether each speech server answers and has its model: speech-to-text for the learner's
-         *     voice, text-to-speech for the tutor's.
+         * @description Whether each speech server answers and has the model a conversation would use: the
+         *     selected one, or the default while the selected one is not installed. Speech-to-text for
+         *     the learner's voice, text-to-speech for the tutor's.
          */
         get: operations["speech_status_v1_speech_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Voices */
+        get: operations["get_voices_v1_speech_voices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get System
+         * @description This computer: its GPUs, memory and disk, the chat model it is fit for, and the engines.
+         */
+        get: operations["get_system_v1_system_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -243,23 +776,23 @@ export interface components {
         };
         /** @enum {string} */
         CefrLevel: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
-        ClientEvent: components["schemas"]["SessionStart"] | components["schemas"]["SessionUpdate"] | components["schemas"]["InputText"] | components["schemas"]["InputCommit"] | components["schemas"]["InputInterrupt"] | components["schemas"]["SessionEnd"];
-        /**
-         * ConnectionTestRequest
-         * @description Body of `POST /v1/llm/test`.
-         */
-        ConnectionTestRequest: {
-            /** Api Key */
-            api_key?: string | null;
+        /** ChatRecommendation */
+        ChatRecommendation: {
             /**
-             * Base Url
-             * Format: uri
+             * Choice
+             * @enum {string}
              */
-            base_url: string;
-            kind: components["schemas"]["ProviderKind"];
-            /** Model */
-            model: string;
+            choice: "local" | "api";
+            tier: components["schemas"]["LocalTier"];
         };
+        /**
+         * CheckRequest
+         * @description Body of `POST /v1/library/check`.
+         */
+        CheckRequest: {
+            path: components["schemas"]["_LibraryPath"];
+        };
+        ClientEvent: components["schemas"]["SessionStart"] | components["schemas"]["SessionUpdate"] | components["schemas"]["InputText"] | components["schemas"]["InputCommit"] | components["schemas"]["InputInterrupt"] | components["schemas"]["SessionEnd"];
         /**
          * ConnectionTestResult
          * @description Body of `POST /v1/llm/test`. A failed test is a normal result (`ok=False`), not an error.
@@ -311,8 +844,68 @@ export interface components {
         };
         /** @enum {string} */
         CorrectionKind: "grammar" | "vocabulary" | "spelling" | "naturalness";
+        /**
+         * Dashboard
+         * @description Body of `GET /v1/library/dashboard`: the progress panel's figures, computed from the
+         *     folder in the api's local time.
+         */
+        Dashboard: {
+            exercises: components["schemas"]["ExerciseStats"];
+            /** Goals */
+            goals: components["schemas"]["GoalView"][];
+            /** Goals Error */
+            goals_error: string | null;
+            /** Mistakes */
+            mistakes: components["schemas"]["MistakeView"][];
+            /** Practised Today */
+            practised_today: boolean;
+            /** Recent */
+            recent: components["schemas"]["RecentNote"][];
+            /** Streak Days */
+            streak_days: number;
+            /** Week Minutes */
+            week_minutes: number;
+            /** Week Sessions */
+            week_sessions: number;
+        };
+        /** DownloadProgress */
+        DownloadProgress: {
+            /** Done Bytes */
+            done_bytes: number;
+            /** Total Bytes */
+            total_bytes: number | null;
+        };
+        /** DownloadRequest */
+        DownloadRequest: {
+            /**
+             * Activate
+             * @default false
+             */
+            activate: boolean;
+        };
+        /**
+         * EngineStatus
+         * @description One engine the api runs: `llama-server` (the router: the voice and the local chat
+         *     models) or `whisper-server` (speech recognition).
+         */
+        EngineStatus: {
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "recognition" | "router";
+            /** Message */
+            message?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "stopped" | "starting" | "running" | "failed";
+        };
         /** @enum {string} */
-        ErrorCode: "bad_event" | "not_started" | "llm_failed" | "stt_failed" | "tts_failed" | "no_speech" | "audio_too_short" | "audio_too_long";
+        EntryKind: "file" | "folder";
+        /** @enum {string} */
+        ErrorCode: "bad_event" | "not_started" | "llm_failed" | "stt_failed" | "tts_failed" | "no_speech" | "audio_too_short" | "speech_model_missing" | "speech_engine_unavailable" | "corrections_failed";
         /** ErrorEvent */
         ErrorEvent: {
             code: components["schemas"]["ErrorCode"];
@@ -332,8 +925,88 @@ export interface components {
              */
             v: 1;
         };
+        /**
+         * ExerciseItemView
+         * @description An exercise item the note-taker wrote and keeps records of, so it can be checked.
+         */
+        ExerciseItemView: {
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Set */
+            set: number;
+            /** Verdict */
+            verdict: ("right" | "wrong") | null;
+        };
+        /** ExerciseStats */
+        ExerciseStats: {
+            /** Judged */
+            judged: number;
+            /** Right */
+            right: number;
+            /** To Do */
+            to_do: number;
+        };
         /** @enum {string} */
         ExplanationLanguage: "english" | "native";
+        /**
+         * FailedRequestView
+         * @description A material request that failed too often to be retried; the learner may dismiss it.
+         */
+        FailedRequestView: {
+            /** Error */
+            error: string;
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * FileWrite
+         * @description Body of `PUT /v1/library/file`.
+         */
+        FileWrite: {
+            path: components["schemas"]["_LibraryPath"];
+            /** Text */
+            text: string;
+            /** Version */
+            version: string | null;
+        };
+        /**
+         * FolderListing
+         * @description Body of `GET /v1/notebook/folders`: the folders inside `path`, on the machine that runs
+         *     the api.
+         */
+        FolderListing: {
+            /** Folders */
+            folders: string[];
+            /** Parent */
+            parent: string | null;
+            /** Path */
+            path: string;
+        };
+        /** GoalView */
+        GoalView: {
+            /** Id */
+            id: string | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * GpuInfo
+         * @description A GPU the engines can use, as `llama-server --list-devices` reports it.
+         */
+        GpuInfo: {
+            /** Free Mb */
+            free_mb: number;
+            /** Integrated */
+            integrated: boolean;
+            /** Name */
+            name: string;
+            /** Total Mb */
+            total_mb: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -413,6 +1086,7 @@ export interface components {
              */
             v: 1;
         };
+        JsonValue: unknown;
         /**
          * LearnerProfile
          * @description What the learner can change from the UI. Body of `PUT /v1/learner`.
@@ -437,27 +1111,138 @@ export interface components {
             source: "environment" | "saved";
         };
         /**
+         * LibraryConflict
+         * @description Body of the `409` of `PUT /v1/library/file`: the file changed since `version` (or is
+         *     gone: `current` is `None`). Nothing was written.
+         */
+        LibraryConflict: {
+            current: components["schemas"]["LibraryFile"] | null;
+        };
+        /**
+         * LibraryFile
+         * @description A note as it is on disk now. Body of `GET`/`PUT /v1/library/file` and of the check's
+         *     `202`.
+         */
+        LibraryFile: {
+            /** Check Error */
+            check_error: string | null;
+            /** Checkable */
+            checkable: number;
+            /** Checking */
+            checking: boolean;
+            /** Items */
+            items: components["schemas"]["ExerciseItemView"][];
+            kind: components["schemas"]["NoteKind"];
+            /** Notes Pending */
+            notes_pending: boolean;
+            /** Path */
+            path: string;
+            /** Properties */
+            properties: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Properties Error */
+            properties_error: string | null;
+            protection: components["schemas"]["Protection"];
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * LibraryTree
+         * @description Body of `GET /v1/library/tree`: every folder and note, as a flat list.
+         */
+        LibraryTree: {
+            /** Entries */
+            entries: components["schemas"]["TreeEntry"][];
+        };
+        /**
          * LlmSettingsView
-         * @description Body of `GET`/`PUT /v1/llm/settings`.
+         * @description Body of `GET`/`DELETE /v1/llm/settings` and of every settings change.
          */
         LlmSettingsView: {
-            active: components["schemas"]["ProviderKind"];
             /** Providers */
-            providers: components["schemas"]["ProviderSettingsView"][];
+            providers: components["schemas"]["RegisteredProviderView"][];
             /**
              * Source
              * @enum {string}
              */
             source: "environment" | "saved";
+            /** Tasks */
+            tasks: components["schemas"]["TaskView"][];
+        };
+        /** @enum {string} */
+        LlmTask: "conversation" | "corrections" | "notes" | "material";
+        /** LocalChatModel */
+        LocalChatModel: {
+            /** Alias */
+            alias: string;
+            /** Approx Mb */
+            approx_mb: number;
+            /** Done Bytes */
+            done_bytes?: number | null;
+            /**
+             * In Use By
+             * @default []
+             */
+            in_use_by: components["schemas"]["LlmTask"][];
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "installed" | "downloading" | "available";
+            tier: components["schemas"]["LocalTier"];
+            /** Total Bytes */
+            total_bytes?: number | null;
+        };
+        /**
+         * LocalChatModels
+         * @description `GET /v1/llm/local-models`.
+         */
+        LocalChatModels: {
+            /** Last Error */
+            last_error?: string | null;
+            /** Models */
+            models: components["schemas"]["LocalChatModel"][];
+        };
+        /** @enum {string} */
+        LocalTier: "small" | "medium" | "large";
+        /**
+         * MaterialRequest
+         * @description Body of `POST /v1/notebook/requests`: exercises or a guide, in the learner's words.
+         */
+        MaterialRequest: {
+            /** Text */
+            text: string;
+        };
+        /** MistakeView */
+        MistakeView: {
+            /** Exercises Path */
+            exercises_path: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Sessions */
+            sessions: number;
         };
         /**
          * ModelList
-         * @description Body of `POST /v1/llm/models`: model ids exactly as the provider expects them, sorted.
+         * @description A provider's model ids exactly as it expects them, sorted.
          */
         ModelList: {
             /** Models */
             models: string[];
         };
+        /** @enum {string} */
+        ModelState: "installed" | "downloading" | "available";
         /**
          * ModelStatus
          * @description Whether one speech server answers and has its model.
@@ -475,6 +1260,66 @@ export interface components {
             reachable: boolean;
         };
         /**
+         * MoveRequest
+         * @description Body of `POST /v1/library/move`: a rename within the same folder.
+         */
+        MoveRequest: {
+            source: components["schemas"]["_LibraryPath"];
+            target: components["schemas"]["_LibraryPath"];
+        };
+        /** MoveResult */
+        MoveResult: {
+            /** Path */
+            path: string;
+        };
+        /**
+         * NewFolder
+         * @description Body of `POST /v1/library/folders`.
+         */
+        NewFolder: {
+            path: components["schemas"]["_LibraryPath"];
+        };
+        /** @enum {string} */
+        NoteKind: "session" | "exercises" | "guide" | "progress" | "note";
+        /**
+         * NotebookSettings
+         * @description What the learner can change from Settings. Body of `PUT /v1/notebook`.
+         */
+        NotebookSettings: {
+            /**
+             * Auto Material
+             * @default false
+             */
+            auto_material: boolean;
+            /** Folder */
+            folder?: string | null;
+        };
+        /**
+         * NotebookView
+         * @description Body of `GET`/`PUT /v1/notebook` and of the `202` that queues a request.
+         */
+        NotebookView: {
+            /** Auto Material */
+            auto_material: boolean;
+            /** Failed Requests */
+            failed_requests: components["schemas"]["FailedRequestView"][];
+            /** Folder */
+            folder: string;
+            /**
+             * Folder Source
+             * @enum {string}
+             */
+            folder_source: "saved" | "environment";
+            /** Last Error */
+            last_error: string | null;
+            /** Pending Notes */
+            pending_notes: number;
+            /** Pending Requests */
+            pending_requests: number;
+            /** State Rebuilt */
+            state_rebuilt: boolean;
+        };
+        /**
          * ProblemDetail
          * @description Error body (`{"detail": ...}`), as FastAPI's `HTTPException` renders it.
          */
@@ -483,8 +1328,19 @@ export interface components {
             detail: string;
         };
         /**
+         * Protection
+         * @description Whether the learner may rename or delete an entry: `None` when allowed, else why not
+         *     (the note-taker finds its own material by these paths).
+         */
+        Protection: {
+            /** Delete */
+            delete?: string | null;
+            /** Rename */
+            rename?: string | null;
+        };
+        /**
          * ProviderConnection
-         * @description Enough to reach a provider: body of `POST /v1/llm/models`.
+         * @description Enough to reach a provider that may not be saved yet: body of `POST /v1/llm/models`.
          */
         ProviderConnection: {
             /** Api Key */
@@ -495,10 +1351,38 @@ export interface components {
              */
             base_url: string;
             kind: components["schemas"]["ProviderKind"];
+            /** Provider Id */
+            provider_id?: string | null;
+        };
+        /**
+         * ProviderCreate
+         * @description Body of `POST /v1/llm/providers`: register a provider.
+         */
+        ProviderCreate: {
+            /** Api Key */
+            api_key?: string | null;
+            /**
+             * Base Url
+             * Format: uri
+             */
+            base_url: string;
+            kind: components["schemas"]["ProviderKind"];
+            /** Name */
+            name: string;
+        };
+        /**
+         * ProviderInUse
+         * @description 409 body of `DELETE /v1/llm/providers/{id}`: the provider is used by these tasks.
+         */
+        ProviderInUse: {
+            /** Detail */
+            detail: string;
+            /** Tasks */
+            tasks: components["schemas"]["LlmTask"][];
         };
         /**
          * ProviderInfo
-         * @description One entry of `GET /v1/llm/providers`: what the settings form needs to render a preset.
+         * @description One entry of `GET /v1/llm/presets`: what the settings form needs to render a preset.
          */
         ProviderInfo: {
             api_key: components["schemas"]["ApiKeyPolicy"];
@@ -520,12 +1404,13 @@ export interface components {
         /** @enum {string} */
         ProviderKind: "ollama" | "ollama_cloud" | "openai" | "anthropic" | "gemini" | "openai_compatible" | "anthropic_compatible";
         /**
-         * ProviderSettingsInput
-         * @description Body of `PUT /v1/llm/settings`: save this provider and make it the active one.
+         * ProviderUpdate
+         * @description Body of `PUT /v1/llm/providers/{id}`: the whole provider again; its preset never changes.
          *
-         *     `api_key`: `None` keeps the saved key, `""` removes it, anything else replaces it.
+         *     A new `base_url` without a new key drops the saved key: a key is never sent to a server it
+         *     was not entered for.
          */
-        ProviderSettingsInput: {
+        ProviderUpdate: {
             /** Api Key */
             api_key?: string | null;
             /**
@@ -533,24 +1418,71 @@ export interface components {
              * Format: uri
              */
             base_url: string;
-            kind: components["schemas"]["ProviderKind"];
-            /** Model */
-            model: string;
+            /** Name */
+            name: string;
+        };
+        /** RecentNote */
+        RecentNote: {
+            kind: components["schemas"]["NoteKind"];
+            /**
+             * Modified
+             * Format: date-time
+             */
+            modified: string;
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
         };
         /**
-         * ProviderSettingsView
-         * @description A provider's saved settings, without the key.
+         * RegisteredProviderView
+         * @description A registered provider, without its key.
          */
-        ProviderSettingsView: {
+        RegisteredProviderView: {
             /** Api Key Hint */
             api_key_hint: string | null;
             /** Api Key Set */
             api_key_set: boolean;
             /** Base Url */
             base_url: string;
+            /** From Environment */
+            from_environment: boolean;
+            /** Id */
+            id: string;
             kind: components["schemas"]["ProviderKind"];
-            /** Model */
-            model: string;
+            /** Name */
+            name: string;
+        };
+        /** SearchResult */
+        SearchResult: {
+            /** Name Match */
+            name_match: boolean;
+            /** Path */
+            path: string;
+            /** Snippets */
+            snippets: components["schemas"]["SearchSnippet"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * SearchResults
+         * @description Body of `GET /v1/library/search`: name matches first, then content matches.
+         */
+        SearchResults: {
+            /** Results */
+            results: components["schemas"]["SearchResult"][];
+        };
+        /**
+         * SearchSnippet
+         * @description The text around a match, in three parts, as the note wrote it.
+         */
+        SearchSnippet: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Match */
+            match: string;
         };
         ServerEvent: components["schemas"]["SessionReady"] | components["schemas"]["TranscriptFinal"] | components["schemas"]["AssistantTextDelta"] | components["schemas"]["AssistantTextDone"] | components["schemas"]["AssistantAudioStarted"] | components["schemas"]["AssistantAudioDone"] | components["schemas"]["Correction"] | components["schemas"]["TurnMetrics"] | components["schemas"]["ErrorEvent"];
         /** SessionEnd */
@@ -633,16 +1565,242 @@ export interface components {
              */
             v: 1;
         };
+        /**
+         * SetupChoice
+         * @description `POST /v1/setup`: the chat model chosen on the first-run screen.
+         */
+        SetupChoice: {
+            /**
+             * Chat
+             * @enum {string}
+             */
+            chat: "local" | "api";
+            tier?: components["schemas"]["LocalTier"] | null;
+        };
+        /**
+         * SetupItem
+         * @description One model the first run downloads.
+         */
+        SetupItem: {
+            /** Approx Mb */
+            approx_mb: number;
+            /**
+             * Done Bytes
+             * @default 0
+             */
+            done_bytes: number;
+            /** Error */
+            error?: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "needed" | "waiting" | "downloading" | "done" | "failed";
+            /** Total Bytes */
+            total_bytes?: number | null;
+        };
+        /**
+         * SetupState
+         * @description `GET /v1/setup`: derived from the models folder and the settings, never stored.
+         */
+        SetupState: {
+            /** Chat Ready */
+            chat_ready: boolean;
+            /** Items */
+            items: components["schemas"]["SetupItem"][];
+            /** Ready */
+            ready: boolean;
+            /** Running */
+            running: boolean;
+            /** Voice Ready */
+            voice_ready: boolean;
+        };
+        /** SpeechEngineState */
+        SpeechEngineState: {
+            engine: components["schemas"]["SttEngine"];
+            /** Manageable */
+            manageable: boolean;
+            /** Running */
+            running: boolean;
+        };
+        /** @enum {string} */
+        SpeechKind: "recognition" | "voice";
+        /** SpeechModel */
+        SpeechModel: {
+            /** Approx Mb */
+            approx_mb: number;
+            /** Default */
+            default: boolean;
+            download: components["schemas"]["DownloadProgress"] | null;
+            engine: components["schemas"]["SttEngine"];
+            /** English Only */
+            english_only: boolean;
+            /** From Configuration */
+            from_configuration: boolean;
+            /** Hint */
+            hint: string;
+            /** Key */
+            key: string;
+            kind: components["schemas"]["SpeechKind"];
+            /** Label */
+            label: string;
+            /** Model Id */
+            model_id: string;
+            /** Ms Per Audio S */
+            ms_per_audio_s: number | null;
+            /** Selected */
+            selected: boolean;
+            state: components["schemas"]["ModelState"];
+        };
+        /**
+         * SpeechModels
+         * @description `GET /v1/speech/models`.
+         */
+        SpeechModels: {
+            /** Engines */
+            engines: components["schemas"]["SpeechEngineState"][];
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Mode
+             * @default services
+             * @enum {string}
+             */
+            mode: "services" | "local";
+            /** Models */
+            models: components["schemas"]["SpeechModel"][];
+            /** Recognition Manageable */
+            recognition_manageable: boolean;
+            /** Voice Manageable */
+            voice_manageable: boolean;
+        };
+        /**
+         * SpeechSettings
+         * @description Body of `PUT /v1/speech/settings`.
+         */
+        SpeechSettings: {
+            /** Max Turn S */
+            max_turn_s: number;
+            stt_engine: components["schemas"]["SttEngine"];
+            /** Stt Gpu Model */
+            stt_gpu_model: string;
+            /** Stt Model */
+            stt_model: string;
+            /** Tts Model */
+            tts_model: string;
+            /** Tts Speed */
+            tts_speed: number;
+            /** Tts Voice */
+            tts_voice: string;
+        };
+        /** SpeechSettingsView */
+        SpeechSettingsView: {
+            /** Max Turn S */
+            max_turn_s: number;
+            /**
+             * Missing
+             * @default []
+             */
+            missing: components["schemas"]["SpeechKind"][];
+            /**
+             * Pending
+             * @default []
+             */
+            pending: string[];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "environment" | "saved";
+            stt_engine: components["schemas"]["SttEngine"];
+            /** Stt Gpu Model */
+            stt_gpu_model: string;
+            /** Stt Model */
+            stt_model: string;
+            /** Tts Model */
+            tts_model: string;
+            /** Tts Speed */
+            tts_speed: number;
+            /** Tts Voice */
+            tts_voice: string;
+        };
         /** SpeechStatus */
         SpeechStatus: {
             recognition: components["schemas"]["ModelStatus"];
+            recognition_engine: components["schemas"]["SttEngine"];
             synthesis: components["schemas"]["ModelStatus"];
+        };
+        /** @enum {string} */
+        SttEngine: "openai" | "whispercpp";
+        /**
+         * SystemReport
+         * @description `GET /v1/system`: this computer, for the first-run screen.
+         */
+        SystemReport: {
+            /** Disk Free Mb */
+            disk_free_mb: number;
+            /** Engines */
+            engines: components["schemas"]["EngineStatus"][];
+            /** Gpus */
+            gpus: components["schemas"]["GpuInfo"][];
+            /** Ram Available Mb */
+            ram_available_mb: number;
+            /** Ram Total Mb */
+            ram_total_mb: number;
+            recommendation: components["schemas"]["ChatRecommendation"];
+        };
+        /**
+         * TaskInput
+         * @description Body of `PUT /v1/llm/tasks/{task}`: a provider and a model, or follow the conversation.
+         */
+        TaskInput: {
+            /** Model */
+            model?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
+            /**
+             * Same As Conversation
+             * @default false
+             */
+            same_as_conversation: boolean;
+        };
+        /**
+         * TaskTestRequest
+         * @description Body of `POST /v1/llm/test`: try a registered provider with a model, before saving.
+         */
+        TaskTestRequest: {
+            /** Model */
+            model: string;
+            /** Provider Id */
+            provider_id: string;
+        };
+        /**
+         * TaskView
+         * @description Which provider and model a task uses, or that it follows the conversation.
+         */
+        TaskView: {
+            /** Model */
+            model: string | null;
+            /** Provider Id */
+            provider_id: string | null;
+            /** Same As Conversation */
+            same_as_conversation: boolean;
+            task: components["schemas"]["LlmTask"];
         };
         /**
          * TranscriptFinal
          * @description What the learner said (or typed) in this turn, as the server will use it.
          */
         TranscriptFinal: {
+            /**
+             * Cut
+             * @default false
+             */
+            cut: boolean;
             /**
              * Source
              * @enum {string}
@@ -668,6 +1826,23 @@ export interface components {
              * @constant
              */
             v: 1;
+        };
+        /**
+         * TrashResult
+         * @description Where the entry went: deleting moves it to `.trash/` in the learning folder.
+         */
+        TrashResult: {
+            /** Trashed To */
+            trashed_to: string;
+        };
+        /** TreeEntry */
+        TreeEntry: {
+            kind: components["schemas"]["EntryKind"];
+            /** Modified */
+            modified: string | null;
+            /** Path */
+            path: string;
+            protection: components["schemas"]["Protection"];
         };
         /**
          * TurnMetrics
@@ -713,8 +1888,50 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * ValidationIssue
+         * @description One reason a request was refused before it reached the settings: where, and why.
+         */
+        ValidationIssue: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
+        };
+        /**
+         * ValidationProblem
+         * @description 422 body for a request that is malformed. Unlike FastAPI's default, it never repeats the
+         *     request (no `input`): a body may carry an API key.
+         */
+        ValidationProblem: {
+            /** Detail */
+            detail: components["schemas"]["ValidationIssue"][];
+        };
+        /** Voice */
+        Voice: {
+            /** Accent */
+            accent: ("american" | "british") | null;
+            /** Gender */
+            gender: ("female" | "male") | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** VoicePreview */
+        VoicePreview: {
+            /** Model */
+            model: string;
+            /** Speed */
+            speed: number;
+            /** Voice */
+            voice: string;
+        };
         /** @enum {string} */
         WireProtocol: "openai" | "ollama" | "anthropic";
+        _LibraryPath: string;
     };
     responses: never;
     parameters: never;
@@ -797,6 +2014,524 @@ export interface operations {
             };
         };
     };
+    post_check_v1_library_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFile"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_dashboard_v1_library_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    delete_entry_v1_library_entries_delete: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_file_v1_library_file_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFile"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    put_file_v1_library_file_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFile"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryConflict"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    post_folder_v1_library_folders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFolder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    post_move_v1_library_move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_search_v1_library_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_tree_v1_library_tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTree"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_local_models_v1_llm_local_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalChatModels"];
+                };
+            };
+        };
+    };
+    uninstall_local_model_v1_llm_local_models__key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_local_model_v1_llm_local_models__key__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalChatModels"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Insufficient Storage */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    cancel_local_model_download_v1_llm_local_models__key__download_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_models_v1_llm_models_post: {
         parameters: {
             query?: never;
@@ -819,13 +2554,13 @@ export interface operations {
                     "application/json": components["schemas"]["ModelList"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Bad Gateway */
@@ -839,7 +2574,7 @@ export interface operations {
             };
         };
     };
-    list_providers_v1_llm_providers_get: {
+    list_presets_v1_llm_presets_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -855,6 +2590,181 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderInfo"][];
+                };
+            };
+        };
+    };
+    add_provider_v1_llm_providers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    update_provider_v1_llm_providers__provider_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    remove_provider_v1_llm_providers__provider_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderInUse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    provider_models_v1_llm_providers__provider_id__models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
                 };
             };
         };
@@ -879,37 +2789,6 @@ export interface operations {
             };
         };
     };
-    save_settings_v1_llm_settings_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProviderSettingsInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LlmSettingsView"];
-                };
-            };
-            /** @description Incomplete settings */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     reset_settings_v1_llm_settings_delete: {
         parameters: {
             query?: never;
@@ -930,6 +2809,50 @@ export interface operations {
             };
         };
     };
+    assign_task_v1_llm_tasks__task__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: "conversation" | "corrections" | "notes" | "material";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmSettingsView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
     test_connection_v1_llm_test_post: {
         parameters: {
             query?: never;
@@ -939,7 +2862,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConnectionTestRequest"];
+                "application/json": components["schemas"]["TaskTestRequest"];
             };
         };
         responses: {
@@ -950,6 +2873,462 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_notebook_v1_notebook_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+        };
+    };
+    save_notebook_v1_notebook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    list_folders_v1_notebook_folders_get: {
+        parameters: {
+            query?: {
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderListing"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    request_material_v1_notebook_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    dismiss_request_v1_notebook_requests__request_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+        };
+    };
+    get_setup_v1_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+        };
+    };
+    start_setup_v1_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"] | components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Insufficient Storage */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    cancel_setup_v1_setup_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+        };
+    };
+    get_models_v1_speech_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechModels"];
+                };
+            };
+        };
+    };
+    uninstall_model_v1_speech_models__key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_model_v1_speech_models__key__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_download_v1_speech_models__key__download_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_voice_v1_speech_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoicePreview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_v1_speech_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettingsView"];
+                };
+            };
+        };
+    };
+    save_settings_v1_speech_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeechSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettingsView"];
                 };
             };
             /** @description Validation Error */
@@ -979,6 +3358,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpeechStatus"];
+                };
+            };
+        };
+    };
+    get_voices_v1_speech_voices_get: {
+        parameters: {
+            query: {
+                model: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Voice"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_system_v1_system_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemReport"];
                 };
             };
         };

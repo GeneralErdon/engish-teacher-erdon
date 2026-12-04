@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FakeSocket, installFakeSocket } from '@/test/fake-socket'
@@ -23,7 +23,15 @@ const READY = {
 } as const
 
 const turn = (text = 'Yesterday I have went to the beach') =>
-  ({ type: 'transcript.final', v: 1, turn_id: 't1', text, source: 'text', stt_ms: null }) as const
+  ({
+    type: 'transcript.final',
+    v: 1,
+    turn_id: 't1',
+    text,
+    source: 'text',
+    stt_ms: null,
+    cut: false,
+  }) as const
 
 async function openPractice() {
   const view = renderApp('/practice')
@@ -153,6 +161,51 @@ describe('Practice', () => {
     expect(screen.getByText('Bad event.')).toBeInTheDocument()
   })
 
+  it('shows corrections_failed as a session alert', async () => {
+    const { socket } = await openPractice()
+    const message =
+      'Corrections are unavailable: The provider rejected the API key (HTTP 401). ' +
+      'Check the Corrections task in Settings → Language model.'
+
+    // Corrections run beside the reply, so their failure may arrive while it streams.
+    socket.emit(turn(), { type: 'assistant.text.delta', v: 1, turn_id: 't1', text: 'Nice!' })
+    socket.emit({ type: 'error', v: 1, code: 'corrections_failed', message, retryable: true })
+    socket.emit({
+      type: 'assistant.text.done',
+      v: 1,
+      turn_id: 't1',
+      text: 'Nice! What did you do?',
+      interrupted: false,
+    })
+
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain(message)
+    // The reply did not fail: it still arrives on its turn.
+    const conversation = screen.getByRole('list', { name: 'Conversation' })
+    expect(within(conversation).getByText('Nice! What did you do?')).toBeInTheDocument()
+    expect(within(conversation).queryByText(message)).not.toBeInTheDocument()
+  })
+
+  it('a new session replaces the corrections_failed alert', async () => {
+    const { socket, user } = await openPractice()
+    const message =
+      'Corrections are unavailable: The provider rejected the API key (HTTP 401). ' +
+      'Check the Corrections task in Settings → Language model.'
+    socket.emit({ type: 'error', v: 1, code: 'corrections_failed', message, retryable: true })
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain(message)
+
+    // The learner fixes the task in Settings, comes back and reconnects: a new session starts.
+    socket.drop()
+    await user.click(screen.getByRole('button', { name: /reconnect/i }))
+    const next = FakeSocket.last
+    expect(next).not.toBe(socket)
+    next.open()
+    next.emit({ ...READY, provider: 'Anthropic at work', model: 'claude-haiku-4-5' })
+
+    expect(screen.queryByText(message)).not.toBeInTheDocument()
+    expect(screen.getByText('Anthropic at work · claude-haiku-4-5')).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeEnabled()
+  })
+
   it('sends with the button too, and corrects messages with missing words', async () => {
     const { socket, user } = await openPractice()
 
@@ -211,6 +264,63 @@ describe('Practice', () => {
     expect(await screen.findByPlaceholderText('Connecting…')).toBeDisabled()
   })
 
+  it('gives up when the tutor has not started the conversation within 30 s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { user } = renderApp('/practice')
+      await screen.findByRole('heading', { name: 'Practice' })
+      const socket = FakeSocket.last
+      socket.open()
+
+      // The clock also runs on its own (`shouldAdvanceTime`): leave it a margin.
+      await act(() => vi.advanceTimersByTimeAsync(25_000))
+      expect(screen.queryByText('The tutor did not answer')).not.toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+
+      expect(screen.getByText('The tutor did not answer')).toBeInTheDocument()
+      expect(socket.closed).toBe(true)
+      expect(screen.getByPlaceholderText('Not connected')).toBeDisabled()
+
+      await user.click(screen.getByRole('button', { name: /reconnect/i }))
+      FakeSocket.last.open()
+      FakeSocket.last.emit(READY)
+      expect(FakeSocket.instances).toHaveLength(2)
+      expect(screen.queryByText('The tutor did not answer')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Message')).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives up too when the socket never opens', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderApp('/practice')
+      await screen.findByRole('heading', { name: 'Practice' })
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+
+      expect(screen.getByText('The tutor did not answer')).toBeInTheDocument()
+      expect(FakeSocket.last.closed).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops counting once the conversation has started', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { socket } = await openPractice()
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+      expect(screen.queryByText('The tutor did not answer')).not.toBeInTheDocument()
+      expect(socket.closed).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('in the app, says where to point it at another computer', async () => {
     vi.stubGlobal('isTauri', true)
     const { socket } = await openPractice()
@@ -228,6 +338,7 @@ describe('Practice', () => {
 
     socket.drop()
     expect(screen.getByText('Disconnected from the tutor')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Not connected')).toBeDisabled()
 
     await user.click(screen.getByRole('button', { name: /reconnect/i }))
 

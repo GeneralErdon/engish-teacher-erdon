@@ -3,5 +3,24 @@ packages:
 
 # Install scripts run only where listed as true. protobufjs (via onnxruntime-web) ships a
 # postinstall that checks its optional CLI's dependencies: not needed to load ONNX models.
+# ssh2 (via testcontainers, e2e only) compiles an optional native crypto binding, and
+# cpu-features is its optional helper: testcontainers reaches Docker through the local socket,
+# not SSH, and ssh2 falls back to pure JS anyway.
 allowBuilds:
   protobufjs: false
+  ssh2: false
+  cpu-features: false
+
+# The library's Markdown and editor packages pull a few dependencies released less than two
+# weeks before they were added (2026-12-02); these pin each to its previous release.
+overrides:
+  '@lezer/common': 1.5.5
+  '@lezer/javascript': 1.5.6
+  '@lezer/lr': 1.4.12
+  mdast-util-mdx-jsx: 3.2.1
+  mdast-util-to-markdown: 2.2.3
+  stringify-entities: 4.0.4
+  # A security exception to the two-week rule (maintainer, 2026-12-04): cross-spawn < 7.1.1 has a
+  # critical and two high advisories (command injection on Windows); 7.1.x, the only fix, was
+  # released 2026-11-28. It reaches us through eslint only (development and CI).
+  cross-spawn: 7.1.2

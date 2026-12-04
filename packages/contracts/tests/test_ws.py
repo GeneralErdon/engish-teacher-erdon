@@ -6,6 +6,7 @@ from vt_contracts.ws import (
     SERVER_EVENT,
     Correction,
     CorrectionItem,
+    ErrorEvent,
     InputText,
     SessionStart,
     SessionUpdate,
@@ -60,3 +61,9 @@ def test_server_events_round_trip() -> None:
     )
 
     assert SERVER_EVENT.validate_json(correction.model_dump_json()) == correction
+
+
+def test_corrections_failed_is_an_error_code() -> None:
+    event = ErrorEvent(code="corrections_failed", message="x", retryable=True)
+
+    assert SERVER_EVENT.validate_json(event.model_dump_json()) == event

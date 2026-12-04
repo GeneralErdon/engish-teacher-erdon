@@ -16,12 +16,12 @@ export function NavLink({ item, variant }: { item: NavItem; variant: 'sidebar' |
   return (
     <Link
       to={item.to}
-      activeOptions={{ exact: true }}
+      activeOptions={{ exact: item.exact ?? true }}
       className={cn(
-        'focus-visible:ring-ring/50 relative flex items-center rounded-xl outline-none transition-colors focus-visible:ring-[3px]',
+        'focus-visible:ring-foil/70 relative flex items-center rounded-lg outline-none transition-colors focus-visible:ring-2',
         variant === 'sidebar'
-          ? 'text-sidebar-foreground hover:text-foreground gap-3 px-3 py-2.5 text-sm font-medium'
-          : 'text-muted-foreground flex-1 flex-col justify-center gap-1 py-2 text-[11px] font-medium',
+          ? 'text-sidebar-foreground hover:text-sidebar-accent-foreground gap-3 px-3 py-2.5 text-[0.9375rem] font-medium'
+          : 'text-sidebar-foreground flex-1 flex-col justify-center gap-1 py-2 text-[11px] font-medium',
         'data-[status=active]:text-sidebar-accent-foreground',
       )}
     >
@@ -32,7 +32,7 @@ export function NavLink({ item, variant }: { item: NavItem; variant: 'sidebar' |
               layoutId={`nav-highlight-${variant}`}
               transition={SPRING}
               aria-hidden="true"
-              className="bg-sidebar-accent absolute inset-0 rounded-xl"
+              className="bg-sidebar-accent absolute inset-0 rounded-lg"
             />
           )}
           <Icon className="relative size-5" aria-hidden="true" />
