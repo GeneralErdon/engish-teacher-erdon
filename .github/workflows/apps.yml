@@ -119,9 +119,13 @@ jobs:
         with:
           path: whisper-vulkan.tar.gz
           key: whisper-vulkan-${{ matrix.platform }}-${{ steps.pin.outputs.version }}-vulkan-${{ env.VULKAN_SDK_VERSION }}-r1
+      # The SDK brings the headers and glslc; the loader to link against is the system's, as on a
+      # learner's computer (the .deb recommends libvulkan1).
       - name: Vulkan SDK (Linux)
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev
           curl -fsSL -o vulkansdk.tar.xz \
             "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz"
           echo "$VULKAN_SDK_SHA256_LINUX  vulkansdk.tar.xz" | sha256sum --check --strict
