@@ -8,16 +8,23 @@ import {
   API_WORKDIR,
   DASHBOARD,
   ENVIRONMENT,
+  FIRST_RUN,
   LIBRARY,
   LIBRARY_MODIFIED,
   LLAMA_AT_HOME,
+  LOCAL_CHAT,
   NOTEBOOK,
   NOTES_DIR,
   ODD_NOTE,
   PROTECTED_REASON,
   READ_ONLY_MESSAGE,
+  RECOGNITION_ITEM,
   REJECTED_KEY,
   SAME_FOLDER,
+  SETUP_READY,
+  SYSTEM,
+  VOICE_ITEM,
+  chatItem,
   fakeApi,
   notListable,
   savedSettings,
@@ -1693,5 +1700,285 @@ describe('fakeApi: exercise checks', () => {
       '## Set 1\n\n1. Ayer voy al cine.\n   ✓\n   > [!success]- Solution\n' +
         '2. Ella tenía razón.\n   ✗ tuvo: Tener in the preterite is tuvo.\n',
     )
+  })
+})
+
+/**
+ * The all-in-one app's first run (`vt_api.http.local`, `vt_api.services.setup`), as
+ * `services/api/tests/integration/test_local_api.py` pins it.
+ */
+describe('fakeApi: the first run (local mode)', () => {
+  const waiting = (item: Schemas['SetupItem']): Schemas['SetupItem'] => ({
+    ...item,
+    state: 'waiting',
+  })
+
+  it('answers ready by default, so the all-in-one app opens as usual', async () => {
+    const api = fakeApi()
+
+    expect(await call(api, 'GET', '/v1/setup')).toEqual({ status: 200, body: SETUP_READY })
+    expect(await call(api, 'GET', '/v1/system')).toEqual({ status: 200, body: SYSTEM })
+    expect(await call(api, 'GET', '/v1/llm/local-models')).toEqual({
+      status: 200,
+      body: { models: LOCAL_CHAT, last_error: null },
+    })
+  })
+
+  it('queues the missing voice, then the chosen tier, every item waiting', async () => {
+    const api = fakeApi()
+    api.setup = structuredClone(FIRST_RUN)
+
+    const started = await call(api, 'POST', '/v1/setup', { chat: 'local', tier: 'medium' })
+
+    const queued = [waiting(RECOGNITION_ITEM), waiting(VOICE_ITEM), waiting(chatItem('medium'))]
+    expect(started).toEqual({
+      status: 202,
+      body: { ...FIRST_RUN, running: true, items: queued },
+    })
+    expect((await call(api, 'GET', '/v1/setup')).body).toEqual(started.body)
+  })
+
+  it('queues only the voice for an API', async () => {
+    const api = fakeApi()
+    api.setup = structuredClone(FIRST_RUN)
+
+    const started = await call(api, 'POST', '/v1/setup', { chat: 'api' })
+
+    expect(started.status).toBe(202)
+    expect((started.body as Schemas['SetupState']).items).toEqual([
+      waiting(RECOGNITION_ITEM),
+      waiting(VOICE_ITEM),
+    ])
+  })
+
+  it('refuses a local choice without a tier, and a choice it does not know', async () => {
+    const api = fakeApi()
+    api.setup = structuredClone(FIRST_RUN)
+
+    expect(await call(api, 'POST', '/v1/setup', { chat: 'local' })).toEqual({
+      status: 422,
+      body: { detail: 'Choose the size of the local chat model.' },
+    })
+    expect(await call(api, 'POST', '/v1/setup', { chat: 'cloud' })).toEqual({
+      status: 422,
+      body: {
+        detail: [
+          { loc: ['body', 'chat'], msg: "Input should be 'local' or 'api'", type: 'literal_error' },
+        ],
+      },
+    })
+    expect(api.setup).toEqual(FIRST_RUN)
+  })
+
+  it('refuses a second start while the queue runs', async () => {
+    const api = fakeApi()
+    api.setup = structuredClone(FIRST_RUN)
+    await call(api, 'POST', '/v1/setup', { chat: 'api' })
+
+    expect(await call(api, 'POST', '/v1/setup', { chat: 'local', tier: 'small' })).toEqual({
+      status: 409,
+      body: { detail: 'The first-run downloads are running already.' },
+    })
+  })
+
+  it('cancels: what waited or downloaded is needed again, what is done stays done', async () => {
+    const api = fakeApi()
+    api.setup = {
+      ...FIRST_RUN,
+      running: true,
+      items: [
+        { ...RECOGNITION_ITEM, state: 'done' },
+        { ...VOICE_ITEM, state: 'downloading', done_bytes: 129_000_000, total_bytes: 258_000_000 },
+        waiting(chatItem('medium')),
+      ],
+    }
+
+    const cancelled = await call(api, 'DELETE', '/v1/setup')
+
+    expect(cancelled).toEqual({
+      status: 200,
+      body: {
+        ...FIRST_RUN,
+        running: false,
+        items: [{ ...RECOGNITION_ITEM, state: 'done' }, VOICE_ITEM, chatItem('medium')],
+      },
+    })
+  })
+
+  it('starts again after a failure without what is installed', async () => {
+    const api = fakeApi()
+    api.setup = {
+      ...FIRST_RUN,
+      items: [
+        { ...RECOGNITION_ITEM, state: 'done' },
+        { ...VOICE_ITEM, state: 'failed', error: 'Downloading ggml-org/Kokoro-82M-GGUF failed.' },
+        chatItem('medium'),
+      ],
+    }
+
+    const started = await call(api, 'POST', '/v1/setup', { chat: 'local', tier: 'medium' })
+
+    expect((started.body as Schemas['SetupState']).items).toEqual([
+      waiting(VOICE_ITEM),
+      waiting(chatItem('medium')),
+    ])
+  })
+})
+
+/**
+ * Settings → Language model → Local models (`vt_api.services.local_models`), as
+ * `services/api/tests/integration/test_local_api.py` pins it.
+ */
+describe('fakeApi: local chat models (local mode)', () => {
+  type LocalChatModel = Schemas['LocalChatModel']
+
+  /** Status and body; a 204 has no body. */
+  async function send(api: FakeApi, method: string, path: string) {
+    const response = await api.fetch(new Request(`http://api.test${path}`, { method }))
+    const body: unknown = response.status === 204 ? null : await response.json()
+    return { status: response.status, body }
+  }
+
+  function setTier(api: FakeApi, key: string, change: Partial<LocalChatModel>) {
+    api.localModels.models = api.localModels.models.map((model) =>
+      model.key === key ? { ...model, ...change } : model,
+    )
+  }
+
+  const tier = (api: FakeApi, key: string) =>
+    api.localModels.models.find((model) => model.key === key) as LocalChatModel
+
+  const BUSY = 'Another model is downloading: wait for it, or cancel it first.'
+
+  it('starts a download: 202 with the model downloading, no bytes yet', async () => {
+    const api = fakeApi()
+
+    const started = await send(api, 'POST', '/v1/llm/local-models/chat-large/download')
+
+    const expected = LOCAL_CHAT.map((model) =>
+      model.key === 'chat-large' ? { ...model, state: 'downloading' } : model,
+    )
+    expect(started).toEqual({ status: 202, body: { models: expected, last_error: null } })
+    expect(await send(api, 'GET', '/v1/llm/local-models')).toEqual({
+      status: 200,
+      body: { models: expected, last_error: null },
+    })
+  })
+
+  it('clears the last failure when a download starts', async () => {
+    const api = fakeApi()
+    api.localModels.last_error = 'Not enough disk space to finish it.'
+
+    const started = await send(api, 'POST', '/v1/llm/local-models/chat-small/download')
+
+    expect((started.body as Schemas['LocalChatModels']).last_error).toBeNull()
+  })
+
+  it.each<[string, (api: FakeApi) => void]>([
+    [
+      'a local chat model',
+      (api) => {
+        setTier(api, 'chat-small', { state: 'downloading' })
+      },
+    ],
+    [
+      'a model of Settings → Voice',
+      (api) => {
+        api.speechModels.models = api.speechModels.models.map((model) =>
+          model.key === 'whisper-tiny-en' ? { ...model, state: 'downloading' } : model,
+        )
+      },
+    ],
+    [
+      'the first-run queue',
+      (api) => {
+        api.setup = { ...FIRST_RUN, running: true }
+      },
+    ],
+  ])('refuses a download while %s downloads (409)', async (_, busy) => {
+    const api = fakeApi()
+    busy(api)
+
+    expect(await send(api, 'POST', '/v1/llm/local-models/chat-large/download')).toEqual({
+      status: 409,
+      body: { detail: BUSY },
+    })
+    expect(tier(api, 'chat-large').state).toBe('available')
+  })
+
+  it('cancels a download: 204, and the model can be downloaded again', async () => {
+    const api = fakeApi()
+    setTier(api, 'chat-medium', {
+      state: 'downloading',
+      done_bytes: 120_000_000,
+      total_bytes: 2_374_000_000,
+    })
+
+    expect(await send(api, 'DELETE', '/v1/llm/local-models/chat-medium/download')).toEqual({
+      status: 204,
+      body: null,
+    })
+    expect(tier(api, 'chat-medium')).toEqual(LOCAL_CHAT[1])
+  })
+
+  it('answers a cancel with nothing to cancel with 204, and changes nothing', async () => {
+    const api = fakeApi()
+    setTier(api, 'chat-small', { state: 'installed' })
+
+    expect((await send(api, 'DELETE', '/v1/llm/local-models/chat-small/download')).status).toBe(204)
+    expect(tier(api, 'chat-small').state).toBe('installed')
+  })
+
+  it('uninstalls a model no task uses: 204, and it is available again', async () => {
+    const api = fakeApi()
+    setTier(api, 'chat-small', { state: 'installed' })
+
+    expect(await send(api, 'DELETE', '/v1/llm/local-models/chat-small')).toEqual({
+      status: 204,
+      body: null,
+    })
+    expect(tier(api, 'chat-small')).toEqual(LOCAL_CHAT[0])
+  })
+
+  it.each<[Schemas['LlmTask'][], string]>([
+    [
+      ['conversation', 'corrections', 'notes', 'material'],
+      'Gemma 3 4B (medium) is in use by conversation, corrections, notes, material: ' +
+        'choose another model for them first.',
+    ],
+    [['notes'], 'Gemma 3 4B (medium) is in use by notes: choose another model for it first.'],
+  ])('refuses to uninstall a model in use by %j (409)', async (tasks, detail) => {
+    const api = fakeApi()
+    setTier(api, 'chat-medium', { state: 'installed', in_use_by: tasks })
+
+    expect(await send(api, 'DELETE', '/v1/llm/local-models/chat-medium')).toEqual({
+      status: 409,
+      body: { detail },
+    })
+    expect(tier(api, 'chat-medium').state).toBe('installed')
+  })
+
+  it('refuses to uninstall a model while it downloads (409)', async () => {
+    const api = fakeApi()
+    setTier(api, 'chat-large', { state: 'downloading' })
+
+    expect(await send(api, 'DELETE', '/v1/llm/local-models/chat-large')).toEqual({
+      status: 409,
+      body: { detail: 'Gemma 3 12B (large) is downloading: cancel it first.' },
+    })
+  })
+
+  it.each([
+    ['POST', '/v1/llm/local-models/chat-huge/download'],
+    ['DELETE', '/v1/llm/local-models/chat-huge/download'],
+    ['DELETE', '/v1/llm/local-models/chat-huge'],
+  ])('answers %s %s for a model it does not know with 404', async (method, path) => {
+    const api = fakeApi()
+
+    expect(await send(api, method, path)).toEqual({
+      status: 404,
+      body: { detail: "There is no local chat model 'chat-huge'." },
+    })
+    expect(api.localModels.models).toEqual(LOCAL_CHAT)
   })
 })

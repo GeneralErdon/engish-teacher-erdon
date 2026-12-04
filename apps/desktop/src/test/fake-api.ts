@@ -208,6 +208,107 @@ export const TEST_REPLY: Schemas['ConnectionTestResult'] = {
   error: null,
 }
 
+// ------------------------------------------------------------ the all-in-one app (local mode)
+
+type SetupItem = Schemas['SetupItem']
+type SetupState = Schemas['SetupState']
+
+/** A chat tier "This computer" serves, as `GET /v1/llm/local-models` lists it before a download. */
+const localChat = (
+  tier: Schemas['LocalTier'],
+  alias: string,
+  label: string,
+  approxMb: number,
+): Schemas['LocalChatModel'] => ({
+  key: `chat-${tier}`,
+  tier,
+  alias,
+  label,
+  approx_mb: approxMb,
+  state: 'available',
+  done_bytes: null,
+  total_bytes: null,
+  in_use_by: [],
+})
+
+/** The chat tiers (`vt_api.domain.local_models.LOCAL_CHAT`), none installed. */
+export const LOCAL_CHAT: Schemas['LocalChatModel'][] = [
+  localChat('small', 'gemma-3-1b-it', 'Gemma 3 1B (small)', 769),
+  localChat('medium', 'gemma-3-4b-it', 'Gemma 3 4B (medium)', 2374),
+  localChat('large', 'gemma-3-12b-it', 'Gemma 3 12B (large)', 6962),
+]
+
+/** A model the first run still needs, as `GET /v1/setup` lists it (`SetupService._view`). */
+const setupItem = (key: string, label: string, approxMb: number): SetupItem => ({
+  key,
+  label,
+  approx_mb: approxMb,
+  state: 'needed',
+  done_bytes: 0,
+  total_bytes: null,
+  error: null,
+})
+
+/** whisper.cpp's default recognition model, the first the queue downloads. */
+export const RECOGNITION_ITEM = setupItem(
+  'whispercpp-small-en-q8',
+  'Whisper small (English, 8-bit)',
+  264,
+)
+
+/** Kokoro on llama.cpp (`LOCAL_VOICE`): the tutor's voice. */
+export const VOICE_ITEM = setupItem('kokoro', 'Kokoro', 258)
+
+/** The first-run item of a chat tier, as the queue lists it once a local choice started it. */
+export function chatItem(tier: Schemas['LocalTier']): SetupItem {
+  const model = LOCAL_CHAT.find((candidate) => candidate.tier === tier) as Schemas['LocalChatModel']
+  return setupItem(model.key, model.label, model.approx_mb)
+}
+
+/** Everything is there: the app opens as usual. */
+export const SETUP_READY: SetupState = {
+  voice_ready: true,
+  chat_ready: true,
+  ready: true,
+  running: false,
+  items: [],
+}
+
+/**
+ * A fresh install: no voice and no chat model. Before a start, the api lists only the voice it
+ * misses; the chat tier joins the queue when the learner picks "On this computer".
+ */
+export const FIRST_RUN: SetupState = {
+  voice_ready: false,
+  chat_ready: false,
+  ready: false,
+  running: false,
+  items: [RECOGNITION_ITEM, VOICE_ITEM],
+}
+
+/** An integrated GPU (Lunar Lake), as the api's probe reports it, in MiB. */
+export const LUNAR_LAKE: Schemas['GpuInfo'] = {
+  name: 'Intel(R) Graphics (LNL)',
+  total_mb: 18432,
+  free_mb: 10240,
+  integrated: true,
+}
+
+/** `GET /v1/system`: a laptop fit for the medium tier. Memory and disk in MiB. */
+export const SYSTEM: Schemas['SystemReport'] = {
+  gpus: [LUNAR_LAKE],
+  ram_total_mb: 32768,
+  ram_available_mb: 21504,
+  disk_free_mb: 122880,
+  recommendation: { choice: 'local', tier: 'medium' },
+  engines: [
+    { engine: 'recognition', state: 'running', message: null },
+    { engine: 'router', state: 'running', message: null },
+  ],
+}
+
+const LOCAL_TIERS: readonly Schemas['LocalTier'][] = ['small', 'medium', 'large']
+
 const STT_DEFAULT = 'Systran/faster-distil-whisper-small.en'
 const STT_GPU_DEFAULT = 'ggerganov/whisper.cpp/ggml-small.en-q8_0.bin'
 const TTS_DEFAULT = 'speaches-ai/Kokoro-82M-v1.0-ONNX'
@@ -310,6 +411,140 @@ export const VOICES: Schemas['Voice'][] = [
   { id: 'am_michael', name: 'Michael', accent: 'american', gender: 'male' },
   { id: 'bf_emma', name: 'Emma', accent: 'british', gender: 'female' },
   { id: 'bm_george', name: 'George', accent: 'british', gender: 'male' },
+]
+
+/** whisper.cpp's model in local mode until another is chosen (`DEFAULT_GPU_MODEL`). */
+const LOCAL_STT_DEFAULT = 'ggerganov/whisper.cpp/ggml-small.en-q8_0.bin'
+/** Kokoro on the local llama.cpp router (`LOCAL_VOICE`): one entry of two GGUF files. */
+const LOCAL_TTS = 'ggml-org/Kokoro-82M-GGUF'
+
+/** A whisper.cpp model as local mode lists it (`catalog(..., local=True)`, its local hints). */
+const localRecognition = (
+  key: string,
+  file: string,
+  label: string,
+  hint: string,
+  approxMb: number,
+  englishOnly = true,
+): Schemas['SpeechModel'] =>
+  entry({
+    key,
+    kind: 'recognition',
+    engine: 'whispercpp',
+    model_id: `ggerganov/whisper.cpp/${file}`,
+    label,
+    hint,
+    approx_mb: approxMb,
+    english_only: englishOnly,
+  })
+
+/**
+ * `GET /v1/speech/models` in local mode (the all-in-one app, `SpeechService._local_models`):
+ * whisper.cpp is the only recognition engine, and the voice is Kokoro on the router. A fresh
+ * install after its first run: the defaults installed and in use.
+ */
+export const LOCAL_SPEECH_MODELS: Schemas['SpeechModels'] = {
+  mode: 'local',
+  recognition_manageable: true,
+  voice_manageable: true,
+  engines: [{ engine: 'whispercpp', running: true, manageable: true }],
+  last_error: null,
+  models: [
+    localRecognition(
+      'whispercpp-base-en',
+      'ggml-base.en.bin',
+      'Whisper base (English)',
+      'Fastest, least accurate',
+      148,
+    ),
+    {
+      ...localRecognition(
+        'whispercpp-small-en-q8',
+        'ggml-small.en-q8_0.bin',
+        'Whisper small (English, 8-bit)',
+        'Fast and accurate',
+        264,
+      ),
+      state: 'installed',
+      default: true,
+      selected: true,
+    },
+    localRecognition(
+      'whispercpp-medium-en-q5',
+      'ggml-medium.en-q5_0.bin',
+      'Whisper medium (English, 5-bit)',
+      'More accurate',
+      539,
+    ),
+    localRecognition(
+      'whispercpp-large-v3-turbo-q5',
+      'ggml-large-v3-turbo-q5_0.bin',
+      'Whisper large v3 turbo (5-bit)',
+      'The accurate choice (multilingual)',
+      574,
+      false,
+    ),
+    localRecognition(
+      'whispercpp-large-v3-turbo-q8',
+      'ggml-large-v3-turbo-q8_0.bin',
+      'Whisper large v3 turbo (8-bit)',
+      'Most accurate; needs more memory (multilingual)',
+      874,
+      false,
+    ),
+    localRecognition(
+      'whispercpp-large-v3-turbo',
+      'ggml-large-v3-turbo.bin',
+      'Whisper large v3 turbo (full)',
+      'Full precision; needs the most memory (multilingual)',
+      1625,
+      false,
+    ),
+    localRecognition(
+      'whispercpp-base-en-q8',
+      'ggml-base.en-q8_0.bin',
+      'Whisper base (English, q8)',
+      'Lightest, for slow computers',
+      78,
+    ),
+    entry({
+      key: 'kokoro',
+      kind: 'voice',
+      model_id: LOCAL_TTS,
+      label: 'Kokoro',
+      hint: "The tutor's voice, on this computer",
+      approx_mb: 258,
+      state: 'installed',
+      default: true,
+      selected: true,
+    }),
+  ],
+}
+
+/** `GET /v1/speech/settings` in local mode before anything is saved (the local defaults). */
+export const LOCAL_SPEECH_SETTINGS: Schemas['SpeechSettingsView'] = {
+  stt_model: STT_DEFAULT,
+  stt_engine: 'whispercpp',
+  stt_gpu_model: LOCAL_STT_DEFAULT,
+  tts_model: LOCAL_TTS,
+  tts_voice: 'af_heart',
+  tts_speed: 0.95,
+  max_turn_s: 120,
+  source: 'environment',
+  missing: [],
+  pending: [],
+}
+
+/**
+ * `GET /v1/speech/voices?model=ggml-org/Kokoro-82M-GGUF` in local mode: Kokoro's English voices,
+ * as the router's `/props` lists them (`LlamaRouter.voices`). Their name is their id.
+ */
+export const KOKORO_VOICES: Schemas['Voice'][] = [
+  { id: 'af_bella', name: 'af_bella', accent: 'american', gender: 'female' },
+  { id: 'af_heart', name: 'af_heart', accent: 'american', gender: 'female' },
+  { id: 'am_michael', name: 'am_michael', accent: 'american', gender: 'male' },
+  { id: 'bf_emma', name: 'bf_emma', accent: 'british', gender: 'female' },
+  { id: 'bm_george', name: 'bm_george', accent: 'british', gender: 'male' },
 ]
 
 /** `VT_NOTES_DIR` in the Compose defaults: the learning folder until another one is saved. */
@@ -586,6 +821,22 @@ interface Overrides {
   trashEntry?: Reply
   /** `POST /v1/library/check` */
   check?: Reply
+  /** `GET /v1/system` (local mode) */
+  system?: Reply
+  /** `GET /v1/setup` (local mode) */
+  setup?: Reply
+  /** `POST /v1/setup` (local mode) */
+  startSetup?: Reply
+  /** `DELETE /v1/setup` (local mode) */
+  cancelSetup?: Reply
+  /** `GET /v1/llm/local-models` (local mode) */
+  localModels?: Reply
+  /** `POST /v1/llm/local-models/{key}/download` (local mode) */
+  downloadLocalModel?: Reply
+  /** `DELETE /v1/llm/local-models/{key}/download` (local mode) */
+  cancelLocalModel?: Reply
+  /** `DELETE /v1/llm/local-models/{key}` (local mode) */
+  uninstallLocalModel?: Reply
 }
 
 export interface FakeApi {
@@ -639,6 +890,18 @@ export interface FakeApi {
   checking: Set<string>
   /** The last failed check of each exercise file (`check_error`), until its next check starts. */
   checkErrors: Map<string, string>
+  /** What `GET /v1/system` answers (the all-in-one app's api). */
+  system: Schemas['SystemReport']
+  /**
+   * What `GET /v1/setup` answers: `SETUP_READY` unless a test sets another state. Start and
+   * Cancel change it as the api does; tests move the downloads on by assigning it.
+   */
+  setup: Schemas['SetupState']
+  /**
+   * What `GET /v1/llm/local-models` answers: `LOCAL_CHAT`, none installed. Download, Cancel and
+   * Uninstall change it as the api does; tests move a download on by assigning it.
+   */
+  localModels: Schemas['LocalChatModels']
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
@@ -786,6 +1049,18 @@ class Contract {
     if (typeof value === 'boolean') return value
     this.fail(field, 'Input should be a valid boolean', 'bool_type')
     return undefined
+  }
+
+  /** A `Literal[...]` field: one of `values`. */
+  choice<T extends string>(field: string, values: readonly T[]): T | undefined {
+    const value = this.body[field]
+    if (value === undefined) {
+      this.fail(field, 'Field required', 'missing')
+      return undefined
+    }
+    const known = values.find((candidate) => candidate === value)
+    if (known === undefined) this.fail(field, literal(values), 'literal_error')
+    return known
   }
 
   /** A constrained string, as pydantic checks one: its length in code points, then its pattern. */
@@ -1021,6 +1296,15 @@ function parseTestRequest(raw: unknown) {
   if (providerId === undefined || model === undefined) return body.refusal()
   if (body.failed) return body.refusal()
   return { providerId, model }
+}
+
+/** `SetupChoice`: `chat` is "local" or "api"; `tier` is optional (a 422 for local comes after). */
+function parseSetupChoice(raw: unknown) {
+  const body = new Contract(raw, ['chat', 'tier'])
+  const chat = body.choice('chat', ['local', 'api'] as const)
+  const tier = body.optional('tier', () => body.choice('tier', LOCAL_TIERS))
+  if (chat === undefined || tier === undefined || body.failed) return body.refusal()
+  return { chat, tier }
 }
 
 function parseNotebookSettings(raw: unknown) {
@@ -1491,6 +1775,9 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     exercises: [],
     checking: new Set(),
     checkErrors: new Map(),
+    system: structuredClone(SYSTEM),
+    setup: structuredClone(SETUP_READY),
+    localModels: { models: structuredClone(LOCAL_CHAT), last_error: null },
     learner: { level: 'B1', explanations: 'native', native_language: 'es', source: 'environment' },
     speech: {
       recognition: {
@@ -1659,6 +1946,129 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
       } satisfies Schemas['ConnectionTestResult'])
     }
     return json(TEST_REPLY)
+  }
+
+  // ------------------------------------------------------------ the first run (local mode)
+
+  /**
+   * `POST /v1/setup` (`SetupService.start`): 422 for a local choice without a tier, 409 while the
+   * queue runs; else the queue of what is missing (the voice the state lists, then the chosen
+   * tier), every item waiting, and the answer is the state before the first download starts.
+   * What is installed (`done`) is not queued again.
+   */
+  const startSetup = (raw: unknown) => {
+    const choice = parseSetupChoice(raw)
+    if (choice instanceof Response) return choice
+    if (choice.chat === 'local' && choice.tier === null) {
+      return problem(422, 'Choose the size of the local chat model.')
+    }
+    if (api.setup.running) return problem(409, 'The first-run downloads are running already.')
+    const isChat = (key: string) => api.localModels.models.some((model) => model.key === key)
+    const installed = (key: string) =>
+      api.setup.items.some((item) => item.key === key && item.state === 'done')
+    const voice = api.setup.items.filter((item) => !isChat(item.key) && item.state !== 'done')
+    const model = api.localModels.models.find((candidate) => candidate.tier === choice.tier)
+    const chat =
+      choice.chat === 'local' && model && model.state !== 'installed' && !installed(model.key)
+        ? [chatItem(model.tier)]
+        : []
+    const queue = [...voice, ...chat].map((item): Schemas['SetupItem'] => ({
+      ...item,
+      state: 'waiting',
+      done_bytes: 0,
+      total_bytes: null,
+      error: null,
+    }))
+    api.setup = { ...api.setup, ready: false, running: queue.length > 0, items: queue }
+    return json(api.setup, 202)
+  }
+
+  /** `DELETE /v1/setup` (`SetupService.cancel`): what waited or downloaded is needed again. */
+  const cancelSetup = () => {
+    if (api.setup.running) {
+      api.setup = {
+        ...api.setup,
+        running: false,
+        items: api.setup.items.map((item) =>
+          item.state === 'waiting' || item.state === 'downloading'
+            ? { ...item, state: 'needed', done_bytes: 0, total_bytes: null }
+            : item,
+        ),
+      }
+    }
+    return json(api.setup)
+  }
+
+  // ------------------------------------------------------------ local chat models (local mode)
+
+  const localModel = (key: string) => api.localModels.models.find((model) => model.key === key)
+  const setLocalModel = (key: string, change: Partial<Schemas['LocalChatModel']>) => {
+    api.localModels = {
+      ...api.localModels,
+      models: api.localModels.models.map((model) =>
+        model.key === key ? { ...model, ...change } : model,
+      ),
+    }
+  }
+  /** `LocalModelsService._entry`: Python's `repr` of the key. */
+  const noLocalModel = (key: string) => problem(404, `There is no local chat model '${key}'.`)
+  /**
+   * One download at a time through the one models folder (Task 8 ruling): a local chat model,
+   * a model of Settings → Voice, or the first-run queue.
+   */
+  const downloadsBusy = () =>
+    api.localModels.models.some((model) => model.state === 'downloading') ||
+    api.speechModels.models.some((model) => model.state === 'downloading') ||
+    api.setup.running
+
+  /**
+   * `POST /v1/llm/local-models/{key}/download` (`LocalModelsService.download`): 404 for a model it
+   * does not know, 409 while any download runs; else the list with the model downloading and no
+   * bytes yet (the files report none until the worker starts).
+   */
+  const downloadLocalModel = (key: string) => {
+    if (!localModel(key)) return noLocalModel(key)
+    if (downloadsBusy()) {
+      return problem(409, 'Another model is downloading: wait for it, or cancel it first.')
+    }
+    setLocalModel(key, { state: 'downloading', done_bytes: null, total_bytes: null })
+    api.localModels = { ...api.localModels, last_error: null }
+    return json(api.localModels, 202)
+  }
+
+  /**
+   * `DELETE /v1/llm/local-models/{key}/download` (`LocalModelsService.cancel`): the download
+   * stops and its partial file goes. A model that is not downloading: nothing to do, still 204.
+   */
+  const cancelLocalModel = (key: string) => {
+    const model = localModel(key)
+    if (!model) return noLocalModel(key)
+    if (model.state === 'downloading') {
+      setLocalModel(key, { state: 'available', done_bytes: null, total_bytes: null })
+    }
+    return new Response(null, { status: 204 })
+  }
+
+  /**
+   * `DELETE /v1/llm/local-models/{key}` (`LocalModelsService.uninstall`): 409 while a task uses it
+   * (the tasks as `in_use_by` lists them) or while it downloads; else its file goes.
+   */
+  const uninstallLocalModel = (key: string) => {
+    const model = localModel(key)
+    if (!model) return noLocalModel(key)
+    const tasks = model.in_use_by
+    if (tasks.length > 0) {
+      return problem(
+        409,
+        `${model.label} is in use by ${tasks.join(', ')}: choose another model for ` +
+          `${tasks.length > 1 ? 'them' : 'it'} first.`,
+      )
+    }
+    if (model.state === 'downloading') {
+      return problem(409, `${model.label} is downloading: cancel it first.`)
+    }
+    setLocalModel(key, { state: 'available', done_bytes: null, total_bytes: null })
+    return new Response(null, { status: 204 })
   }
 
   // ------------------------------------------------------------ notebook
@@ -2146,6 +2556,16 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
         )
       case 'POST /v1/library/check':
         return reply(request, body, overrides.check, () => checkAnswers(body))
+      case 'GET /v1/system':
+        return reply(request, body, overrides.system, () => json(api.system))
+      case 'GET /v1/setup':
+        return reply(request, body, overrides.setup, () => json(api.setup))
+      case 'POST /v1/setup':
+        return reply(request, body, overrides.startSetup, () => startSetup(body))
+      case 'DELETE /v1/setup':
+        return reply(request, body, overrides.cancelSetup, cancelSetup)
+      case 'GET /v1/llm/local-models':
+        return reply(request, body, overrides.localModels, () => json(api.localModels))
       default: {
         const failedRequest = /^\/v1\/notebook\/requests\/([^/]+)$/.exec(pathname)
         if (failedRequest && request.method === 'DELETE') {
@@ -2194,6 +2614,23 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
         if (uninstall && request.method === 'DELETE') {
           setModel(uninstall[1] ?? '', { state: 'available' })
           return new Response(null, { status: 204 })
+        }
+
+        const localDownload = /^\/v1\/llm\/local-models\/([^/]+)\/download$/.exec(pathname)
+        const localUninstall = /^\/v1\/llm\/local-models\/([^/]+)$/.exec(pathname)
+        const localKey = decodeURIComponent(localDownload?.[1] ?? localUninstall?.[1] ?? '')
+        if (localDownload && request.method === 'POST') {
+          return reply(request, body, overrides.downloadLocalModel, () =>
+            downloadLocalModel(localKey),
+          )
+        }
+        if (localDownload && request.method === 'DELETE') {
+          return reply(request, body, overrides.cancelLocalModel, () => cancelLocalModel(localKey))
+        }
+        if (localUninstall && request.method === 'DELETE') {
+          return reply(request, body, overrides.uninstallLocalModel, () =>
+            uninstallLocalModel(localKey),
+          )
         }
         return json({ detail: 'Not Found' }, 404)
       }
