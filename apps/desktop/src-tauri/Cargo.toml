@@ -35,14 +35,14 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", optional = true }
 # The api's process tree: a job object with kill-on-close (Windows; the Tokio frontend's
 # KillOnDrop is what turns that on), a process group (Linux).
-process-wrap = { version = "=10.0.1", optional = true, default-features = false, features = ["tokio1", "job-object", "creation-flags", "process-group", "kill-on-drop"] }
+process-wrap = { version = "=11.0.0", optional = true, default-features = false, features = ["tokio1", "job-object", "creation-flags", "process-group", "kill-on-drop"] }
 tokio = { version = "=1.54.1", optional = true, features = ["process", "time"] }
 # A second launch focuses the running window instead of starting a second api.
 tauri-plugin-single-instance = { version = "=2.5.5", optional = true }
 
 # CREATE_NO_WINDOW for the api (process-wrap's CreationFlags takes this crate's type).
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", optional = true, features = ["Win32_System_Threading"] }
+windows = { version = "=0.101.0", optional = true, features = ["Win32_System_Threading"] }
 
 # WebKitGTK bindings, same major as the one wry uses, for the user-media permission handler.
 [target.'cfg(target_os = "linux")'.dependencies]
