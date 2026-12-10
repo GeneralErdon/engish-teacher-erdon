@@ -56,7 +56,7 @@ A throwaway program checked that the phone's models run in pure Rust: Kokoro thr
    - **The database:** SQLite (bundled, through rusqlite) with embedded migrations. API keys stay sealed with AES-256-GCM, under a key derived with HKDF-SHA256 from the master key and bound to their row, as `secret_box.py` does today: same purpose strings, same layout `version | nonce | ciphertext+tag`.
    - **The master key:** from the OS keyring, or `VT_SECRET_KEY` / `VT_SECRET_KEY_FILE`.
    - **No whole-file encryption.** SQLCipher needs OpenSSL in C. The maintainer accepted that non-secret settings (the profile, provider names, the learning folder's path) are readable on disk.
-   - **Existing data.** The new database is a new file. A SQLCipher database from v0.2.0 is left untouched and not imported; the api logs once that it exists and that its settings must be entered again. Learning-folder notes are not affected.
+   - **Existing data.** `VT_DATABASE_URL` keeps its meaning and default. A SQLCipher database from v0.2.0 at that path (a file that does not start with SQLite's header) is not imported. It is moved aside, intact, to `<file>.sqlcipher-v0.2`, and a fresh database is created in its place. The api logs once where the old file went and that the settings must be entered again **(my call:** the desktop app and Docker keep their paths). Learning-folder notes are not affected.
 5. **The desktop app:**
    - **The api:** the all-in-one app starts the Rust api binary in place of the bundled CPython. The lifeline, port, health check, restart and logs work the same.
    - **The engines:** `llama-server` and `whisper-server` stay as they are, as separate programs started by the api.
@@ -128,8 +128,8 @@ A throwaway program checked that the phone's models run in pure Rust: Kokoro thr
 ### Crates
 
 - **The workspace:** a root Cargo workspace (one `Cargo.lock`) with `apps/desktop/src-tauri`, and two new members:
-  - **`packages/contracts` → `vt-contracts`:** the HTTP and WebSocket types, with serde and utoipa schemas.
-  - **`services/api` → `vt-api`:** a library plus the `vt-api` binary. It also emits the OpenAPI document (`vt-api openapi <path>`, replacing `vt-api-openapi`).
+  - **`packages/contracts` → `vt-contracts`:** the HTTP and WebSocket types (serde), and request validation that reports problems as pydantic does. That means the same `loc`, `type` and `msg` for the constraints in use, because the UI shows `msg`.
+  - **`services/api` → `vt-api`:** a library plus the `vt-api` binary. It also writes the OpenAPI document (`vt-api openapi <path>`, replacing `vt-api-openapi`).
 - **The layers** keep today's names and boundaries (`domain` is pure; `ports` are traits; `adapters`, `services`, `http`, `realtime`, `teacher`), so each Python module has an obvious Rust home. The prompts in `teacher/prompts.py` are copied verbatim.
 
 ### Stack
@@ -139,7 +139,7 @@ All are pure Rust except where noted. Exact versions are pinned in the plan.
 | Need | Crate |
 |---|---|
 | HTTP, WebSocket, static UI | axum 0.8, tokio 1.54, tower-http 0.7 (CORS, static files) |
-| OpenAPI 3.1 | utoipa 6 + utoipa-axum 0.3; WebSocket events registered as components |
+| OpenAPI 3.1 | **contract-first (my call, decided while planning milestone 1):** the committed `apps/desktop/openapi.json` becomes the source of truth. The api serves it as it is, filtering out the local-mode paths outside local mode as today; `vt-api openapi <path>` writes it. Contract tests check that every documented operation is routed and that responses validate against their schemas. This makes `api.d.ts` byte-identical by construction; generating FastAPI's exact document (titles, operation ids, docstrings) from Rust types would be fiddly work for no gain. An API change from now on edits `openapi.json` first |
 | Outbound HTTP | reqwest 0.13 with `rustls-no-provider` + `ring`, and webpki-roots (the same Mozilla roots as Python's certifi) |
 | Chat providers | raw HTTP with streaming (server-sent events) for today's three wire protocols: `anthropic` (the Messages API), `openai` (Chat Completions; Gemini goes through its OpenAI-compatible endpoint) and `ollama` (Chat Completions under `/v1` plus Ollama's model list). Request parameters stay those of today's adapters. There is no official Rust SDK |
 | Database | rusqlite 0.43 (`bundled`) + rusqlite_migration 2.9 |
