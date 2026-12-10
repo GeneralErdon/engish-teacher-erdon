@@ -3,5 +3,6 @@
 //! The layers are the Python api's: `domain` is pure, `ports` are traits, `adapters` reach the
 //! outside world, `services` hold the use cases, and `http` serves them.
 
+pub mod adapters;
 pub mod config;
 pub mod secret;

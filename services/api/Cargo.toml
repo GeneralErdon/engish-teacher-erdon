@@ -14,10 +14,25 @@ path = "src/lib.rs"
 
 [dependencies]
 vt-contracts = { path = "../../packages/contracts" }
+aes-gcm = "=0.11.1"
+base64 = "=0.23.1"
+hkdf = "=0.13.0"
+rand = "=0.10.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "=1.0.154"
+sha2 = "=0.11.1"
 thiserror = "=2.0.21"
 url = "=2.5.9"
+
+# The OS keyring: the Secret Service over D-Bus (pure Rust) on Linux, the Credential Manager on
+# Windows. Elsewhere (Android included) there is none.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring-core = "=1.1.0"
+zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring-core = "=1.1.0"
+windows-native-keyring-store = "=1.1.0"
 
 [dev-dependencies]
 tempfile = "=3.27.0"
