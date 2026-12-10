@@ -1,0 +1,2073 @@
+{
+  "HealthResponse": [
+    {
+      "status": "ok",
+      "service": "api",
+      "version": "0.2.0"
+    },
+    {
+      "status": "ok",
+      "service": "pron",
+      "version": "0.1.0"
+    }
+  ],
+  "LearnerProfile": [
+    {
+      "level": "B1",
+      "explanations": "english"
+    },
+    {
+      "level": "C2",
+      "explanations": "native"
+    }
+  ],
+  "LearnerProfileView": [
+    {
+      "level": "A2",
+      "explanations": "native",
+      "native_language": "es",
+      "source": "environment"
+    },
+    {
+      "level": "B2",
+      "explanations": "english",
+      "native_language": "pt",
+      "source": "saved"
+    }
+  ],
+  "ProviderInfo": [
+    {
+      "kind": "ollama",
+      "label": "Ollama",
+      "description": "Models on this computer or your network.",
+      "protocol": "ollama",
+      "default_base_url": "http://localhost:11434/v1",
+      "base_url_hint": "http://localhost:11434/v1",
+      "api_key": "optional",
+      "api_key_url": null,
+      "suggested_model": ""
+    },
+    {
+      "kind": "openai",
+      "label": "OpenAI",
+      "description": "GPT models through OpenAI's API.",
+      "protocol": "openai",
+      "default_base_url": "https://api.openai.com/v1",
+      "base_url_hint": "https://api.openai.com/v1",
+      "api_key": "required",
+      "api_key_url": "https://platform.openai.com/api-keys",
+      "suggested_model": "gpt-4o-mini"
+    },
+    {
+      "kind": "anthropic_compatible",
+      "label": "Anthropic-compatible",
+      "description": "Any server that speaks the Messages API.",
+      "protocol": "anthropic",
+      "default_base_url": "",
+      "base_url_hint": "https://example.com",
+      "api_key": "optional",
+      "api_key_url": null,
+      "suggested_model": ""
+    }
+  ],
+  "RegisteredProviderView": [
+    {
+      "id": "environment",
+      "name": "Ollama Cloud",
+      "kind": "ollama_cloud",
+      "base_url": "https://ollama.com/v1",
+      "api_key_set": true,
+      "api_key_hint": null,
+      "from_environment": true
+    },
+    {
+      "id": "0f8fad5bd9cb469fa16570867728950e",
+      "name": "Work — OpenAI",
+      "kind": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "api_key_set": true,
+      "api_key_hint": "…a1b2",
+      "from_environment": false
+    },
+    {
+      "id": "c2b1",
+      "name": "Gemini",
+      "kind": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_set": false,
+      "api_key_hint": null,
+      "from_environment": false
+    }
+  ],
+  "TaskView": [
+    {
+      "task": "conversation",
+      "provider_id": "environment",
+      "model": "gpt-oss:120b",
+      "same_as_conversation": false
+    },
+    {
+      "task": "corrections",
+      "provider_id": null,
+      "model": null,
+      "same_as_conversation": true
+    },
+    {
+      "task": "notes",
+      "provider_id": null,
+      "model": null,
+      "same_as_conversation": true
+    },
+    {
+      "task": "material",
+      "provider_id": null,
+      "model": null,
+      "same_as_conversation": true
+    },
+    {
+      "task": "corrections",
+      "provider_id": "0f8fad5bd9cb469fa16570867728950e",
+      "model": "gpt-4o-mini",
+      "same_as_conversation": false
+    },
+    {
+      "task": "notes",
+      "provider_id": "c2b1",
+      "model": "models/gemini-2.0-flash",
+      "same_as_conversation": false
+    }
+  ],
+  "LlmSettingsView": [
+    {
+      "source": "environment",
+      "providers": [
+        {
+          "id": "environment",
+          "name": "Ollama Cloud",
+          "kind": "ollama_cloud",
+          "base_url": "https://ollama.com/v1",
+          "api_key_set": true,
+          "api_key_hint": null,
+          "from_environment": true
+        }
+      ],
+      "tasks": [
+        {
+          "task": "conversation",
+          "provider_id": "environment",
+          "model": "gpt-oss:120b",
+          "same_as_conversation": false
+        },
+        {
+          "task": "corrections",
+          "provider_id": null,
+          "model": null,
+          "same_as_conversation": true
+        },
+        {
+          "task": "notes",
+          "provider_id": null,
+          "model": null,
+          "same_as_conversation": true
+        },
+        {
+          "task": "material",
+          "provider_id": null,
+          "model": null,
+          "same_as_conversation": true
+        }
+      ]
+    },
+    {
+      "source": "saved",
+      "providers": [
+        {
+          "id": "environment",
+          "name": "Ollama Cloud",
+          "kind": "ollama_cloud",
+          "base_url": "https://ollama.com/v1",
+          "api_key_set": true,
+          "api_key_hint": null,
+          "from_environment": true
+        },
+        {
+          "id": "0f8fad5bd9cb469fa16570867728950e",
+          "name": "Work — OpenAI",
+          "kind": "openai",
+          "base_url": "https://api.openai.com/v1",
+          "api_key_set": true,
+          "api_key_hint": "…a1b2",
+          "from_environment": false
+        },
+        {
+          "id": "c2b1",
+          "name": "Gemini",
+          "kind": "gemini",
+          "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "api_key_set": false,
+          "api_key_hint": null,
+          "from_environment": false
+        }
+      ],
+      "tasks": [
+        {
+          "task": "conversation",
+          "provider_id": "environment",
+          "model": "gpt-oss:120b",
+          "same_as_conversation": false
+        },
+        {
+          "task": "corrections",
+          "provider_id": "0f8fad5bd9cb469fa16570867728950e",
+          "model": "gpt-4o-mini",
+          "same_as_conversation": false
+        },
+        {
+          "task": "notes",
+          "provider_id": "c2b1",
+          "model": "models/gemini-2.0-flash",
+          "same_as_conversation": false
+        },
+        {
+          "task": "material",
+          "provider_id": null,
+          "model": null,
+          "same_as_conversation": true
+        }
+      ]
+    },
+    {
+      "source": "saved",
+      "providers": [],
+      "tasks": []
+    }
+  ],
+  "ProviderCreate": [
+    {
+      "name": "Ollama",
+      "kind": "ollama",
+      "base_url": "http://localhost:11434/v1",
+      "api_key": null
+    },
+    {
+      "name": "Work",
+      "kind": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "api_key": "sk-x"
+    },
+    {
+      "name": "Local",
+      "kind": "openai_compatible",
+      "base_url": "http://[::1]:8080",
+      "api_key": ""
+    }
+  ],
+  "ProviderUpdate": [
+    {
+      "name": "Work",
+      "base_url": "https://api.openai.com/v1",
+      "api_key": null
+    },
+    {
+      "name": "Work",
+      "base_url": "https://api.openai.com/v1",
+      "api_key": "sk-new"
+    }
+  ],
+  "ProviderConnection": [
+    {
+      "kind": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "api_key": null,
+      "provider_id": null
+    },
+    {
+      "kind": "ollama_cloud",
+      "base_url": "https://ollama.com/v1",
+      "api_key": "key-123",
+      "provider_id": "0f8fad5bd9cb469fa16570867728950e"
+    }
+  ],
+  "TaskInput": [
+    {
+      "provider_id": "environment",
+      "model": "llama3.2:3b",
+      "same_as_conversation": false
+    },
+    {
+      "provider_id": null,
+      "model": null,
+      "same_as_conversation": true
+    }
+  ],
+  "TaskTestRequest": [
+    {
+      "provider_id": "c2b1",
+      "model": "models/gemini-2.0-flash"
+    }
+  ],
+  "ModelList": [
+    {
+      "models": [
+        "gpt-4o",
+        "gpt-4o-mini",
+        "o3"
+      ]
+    },
+    {
+      "models": []
+    }
+  ],
+  "ConnectionTestResult": [
+    {
+      "ok": true,
+      "latency_ms": 842,
+      "reply": "Hello! Nice to meet you.",
+      "error": null
+    },
+    {
+      "ok": false,
+      "latency_ms": null,
+      "reply": null,
+      "error": "Error code: 401 - invalid x-api-key"
+    },
+    {
+      "ok": false,
+      "latency_ms": null,
+      "reply": null,
+      "error": null
+    }
+  ],
+  "ProblemDetail": [
+    {
+      "detail": "No provider with id abc."
+    }
+  ],
+  "ValidationIssue": [
+    {
+      "loc": [
+        "body",
+        "name"
+      ],
+      "msg": "Field required",
+      "type": "missing"
+    },
+    {
+      "loc": [
+        "body",
+        "items",
+        0,
+        "x"
+      ],
+      "msg": "Input should be a valid string",
+      "type": "string_type"
+    },
+    {
+      "loc": [],
+      "msg": "Value error, give both provider_id and model, or same_as_conversation",
+      "type": "value_error"
+    }
+  ],
+  "ValidationProblem": [
+    {
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "kind"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        },
+        {
+          "loc": [
+            "path",
+            "task"
+          ],
+          "msg": "Input should be 'conversation', 'corrections', 'notes' or 'material'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "detail": []
+    }
+  ],
+  "ProviderInUse": [
+    {
+      "detail": "Work is used by Conversation, Notes and Material: choose another provider for them first.",
+      "tasks": [
+        "conversation",
+        "notes",
+        "material"
+      ]
+    },
+    {
+      "detail": "In use.",
+      "tasks": [
+        "corrections"
+      ]
+    }
+  ],
+  "ModelStatus": [
+    {
+      "base_url": "http://localhost:8000/v1",
+      "model": "Systran/faster-distil-whisper-small.en",
+      "reachable": true,
+      "model_ready": true,
+      "detail": null
+    },
+    {
+      "base_url": "http://localhost:8880/v1",
+      "model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "reachable": true,
+      "model_ready": false,
+      "detail": "The voice model is not downloaded yet: download it in Settings → Speech."
+    },
+    {
+      "base_url": "http://localhost:8081",
+      "model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "reachable": false,
+      "model_ready": false,
+      "detail": "whisper.cpp does not answer at http://localhost:8081."
+    }
+  ],
+  "SpeechStatus": [
+    {
+      "recognition": {
+        "base_url": "http://localhost:8000/v1",
+        "model": "Systran/faster-distil-whisper-small.en",
+        "reachable": true,
+        "model_ready": true,
+        "detail": null
+      },
+      "recognition_engine": "openai",
+      "synthesis": {
+        "base_url": "http://localhost:8880/v1",
+        "model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "reachable": true,
+        "model_ready": false,
+        "detail": "The voice model is not downloaded yet: download it in Settings → Speech."
+      }
+    },
+    {
+      "recognition": {
+        "base_url": "http://localhost:8081",
+        "model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "reachable": false,
+        "model_ready": false,
+        "detail": "whisper.cpp does not answer at http://localhost:8081."
+      },
+      "recognition_engine": "whispercpp",
+      "synthesis": {
+        "base_url": "http://localhost:8880/v1",
+        "model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "reachable": true,
+        "model_ready": false,
+        "detail": "The voice model is not downloaded yet: download it in Settings → Speech."
+      }
+    }
+  ],
+  "SpeechSettings": [
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "openai",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "af_heart",
+      "tts_speed": 0.95,
+      "max_turn_s": 120
+    },
+    {
+      "stt_model": "Systran/faster-whisper-medium",
+      "stt_engine": "whispercpp",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-medium-q5_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "bm_george",
+      "tts_speed": 1.0,
+      "max_turn_s": 300
+    },
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "openai",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "af_heart",
+      "tts_speed": 0.7,
+      "max_turn_s": 30
+    }
+  ],
+  "SpeechSettingsView": [
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "openai",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "af_heart",
+      "tts_speed": 0.95,
+      "max_turn_s": 120,
+      "source": "environment",
+      "missing": [],
+      "pending": []
+    },
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "whispercpp",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "af_heart",
+      "tts_speed": 1.3,
+      "max_turn_s": 120,
+      "source": "saved",
+      "missing": [
+        "recognition",
+        "voice"
+      ],
+      "pending": [
+        "Systran/faster-whisper-medium"
+      ]
+    }
+  ],
+  "DownloadProgress": [
+    {
+      "done_bytes": 0,
+      "total_bytes": null
+    },
+    {
+      "done_bytes": 104857600,
+      "total_bytes": 565240320
+    }
+  ],
+  "SpeechModel": [
+    {
+      "key": "whisper-small-en",
+      "kind": "recognition",
+      "engine": "openai",
+      "model_id": "Systran/faster-distil-whisper-small.en",
+      "label": "Small (English)",
+      "hint": "Fast on any computer.",
+      "approx_mb": 486,
+      "english_only": true,
+      "state": "installed",
+      "download": null,
+      "default": true,
+      "selected": true,
+      "from_configuration": false,
+      "ms_per_audio_s": 182.5
+    },
+    {
+      "key": "ggml-medium",
+      "kind": "recognition",
+      "engine": "whispercpp",
+      "model_id": "ggerganov/whisper.cpp/ggml-medium-q5_0.bin",
+      "label": "Medium (multilingual)",
+      "hint": "Needs a GPU.",
+      "approx_mb": 539,
+      "english_only": false,
+      "state": "downloading",
+      "download": {
+        "done_bytes": 104857600,
+        "total_bytes": 565240320
+      },
+      "default": false,
+      "selected": false,
+      "from_configuration": false,
+      "ms_per_audio_s": null
+    },
+    {
+      "key": "kokoro",
+      "kind": "voice",
+      "engine": "openai",
+      "model_id": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "label": "Kokoro",
+      "hint": "",
+      "approx_mb": 326,
+      "english_only": true,
+      "state": "available",
+      "download": null,
+      "default": true,
+      "selected": false,
+      "from_configuration": true,
+      "ms_per_audio_s": null
+    }
+  ],
+  "SpeechEngineState": [
+    {
+      "engine": "openai",
+      "running": true,
+      "manageable": true
+    },
+    {
+      "engine": "whispercpp",
+      "running": false,
+      "manageable": false
+    }
+  ],
+  "SpeechModels": [
+    {
+      "models": [
+        {
+          "key": "whisper-small-en",
+          "kind": "recognition",
+          "engine": "openai",
+          "model_id": "Systran/faster-distil-whisper-small.en",
+          "label": "Small (English)",
+          "hint": "Fast on any computer.",
+          "approx_mb": 486,
+          "english_only": true,
+          "state": "installed",
+          "download": null,
+          "default": true,
+          "selected": true,
+          "from_configuration": false,
+          "ms_per_audio_s": 182.5
+        },
+        {
+          "key": "ggml-medium",
+          "kind": "recognition",
+          "engine": "whispercpp",
+          "model_id": "ggerganov/whisper.cpp/ggml-medium-q5_0.bin",
+          "label": "Medium (multilingual)",
+          "hint": "Needs a GPU.",
+          "approx_mb": 539,
+          "english_only": false,
+          "state": "downloading",
+          "download": {
+            "done_bytes": 104857600,
+            "total_bytes": 565240320
+          },
+          "default": false,
+          "selected": false,
+          "from_configuration": false,
+          "ms_per_audio_s": null
+        },
+        {
+          "key": "kokoro",
+          "kind": "voice",
+          "engine": "openai",
+          "model_id": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+          "label": "Kokoro",
+          "hint": "",
+          "approx_mb": 326,
+          "english_only": true,
+          "state": "available",
+          "download": null,
+          "default": true,
+          "selected": false,
+          "from_configuration": true,
+          "ms_per_audio_s": null
+        }
+      ],
+      "recognition_manageable": true,
+      "voice_manageable": false,
+      "engines": [
+        {
+          "engine": "openai",
+          "running": true,
+          "manageable": true
+        },
+        {
+          "engine": "whispercpp",
+          "running": false,
+          "manageable": false
+        }
+      ],
+      "last_error": null,
+      "mode": "services"
+    },
+    {
+      "models": [],
+      "recognition_manageable": true,
+      "voice_manageable": true,
+      "engines": [
+        {
+          "engine": "whispercpp",
+          "running": true,
+          "manageable": true
+        }
+      ],
+      "last_error": "The download of ggml-medium failed: the disk is full.",
+      "mode": "local"
+    }
+  ],
+  "Voice": [
+    {
+      "id": "af_heart",
+      "name": "Heart",
+      "accent": "american",
+      "gender": "female"
+    },
+    {
+      "id": "bm_george",
+      "name": "George",
+      "accent": "british",
+      "gender": "male"
+    },
+    {
+      "id": "custom",
+      "name": "Custom",
+      "accent": null,
+      "gender": null
+    }
+  ],
+  "DownloadRequest": [
+    {
+      "activate": false
+    },
+    {
+      "activate": true
+    }
+  ],
+  "VoicePreview": [
+    {
+      "model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "voice": "af_heart",
+      "speed": 0.95
+    },
+    {
+      "model": "kokoro",
+      "voice": "bf_emma",
+      "speed": 1.3
+    }
+  ],
+  "EngineStatus": [
+    {
+      "engine": "recognition",
+      "state": "stopped",
+      "message": null
+    },
+    {
+      "engine": "router",
+      "state": "starting",
+      "message": null
+    },
+    {
+      "engine": "recognition",
+      "state": "running",
+      "message": null
+    },
+    {
+      "engine": "router",
+      "state": "failed",
+      "message": "llama-server exited with code 1: see /home/learner/.local/share/voice-tutor/logs/router.log"
+    }
+  ],
+  "GpuInfo": [
+    {
+      "name": "NVIDIA GeForce RTX 4060",
+      "total_mb": 8188,
+      "free_mb": 7612,
+      "integrated": false
+    },
+    {
+      "name": "Intel(R) Arc(TM) 140V GPU",
+      "total_mb": 16384,
+      "free_mb": 15000,
+      "integrated": true
+    }
+  ],
+  "ChatRecommendation": [
+    {
+      "choice": "local",
+      "tier": "medium"
+    },
+    {
+      "choice": "api",
+      "tier": "small"
+    },
+    {
+      "choice": "local",
+      "tier": "large"
+    }
+  ],
+  "SystemReport": [
+    {
+      "gpus": [
+        {
+          "name": "NVIDIA GeForce RTX 4060",
+          "total_mb": 8188,
+          "free_mb": 7612,
+          "integrated": false
+        },
+        {
+          "name": "Intel(R) Arc(TM) 140V GPU",
+          "total_mb": 16384,
+          "free_mb": 15000,
+          "integrated": true
+        }
+      ],
+      "ram_total_mb": 31744,
+      "ram_available_mb": 20480,
+      "disk_free_mb": 120000,
+      "recommendation": {
+        "choice": "local",
+        "tier": "medium"
+      },
+      "engines": [
+        {
+          "engine": "recognition",
+          "state": "running",
+          "message": null
+        },
+        {
+          "engine": "router",
+          "state": "failed",
+          "message": "llama-server exited with code 1: see /home/learner/.local/share/voice-tutor/logs/router.log"
+        }
+      ]
+    },
+    {
+      "gpus": [],
+      "ram_total_mb": 8192,
+      "ram_available_mb": 2048,
+      "disk_free_mb": 5000,
+      "recommendation": {
+        "choice": "api",
+        "tier": "small"
+      },
+      "engines": []
+    }
+  ],
+  "SetupItem": [
+    {
+      "key": "whisper-small-en",
+      "label": "Speech recognition",
+      "approx_mb": 264,
+      "state": "done",
+      "done_bytes": 0,
+      "total_bytes": null,
+      "error": null
+    },
+    {
+      "key": "kokoro",
+      "label": "Voice",
+      "approx_mb": 330,
+      "state": "downloading",
+      "done_bytes": 52428800,
+      "total_bytes": 346030080,
+      "error": null
+    },
+    {
+      "key": "chat-medium",
+      "label": "Chat model",
+      "approx_mb": 2490,
+      "state": "waiting",
+      "done_bytes": 0,
+      "total_bytes": null,
+      "error": null
+    },
+    {
+      "key": "chat-large",
+      "label": "Chat model",
+      "approx_mb": 4920,
+      "state": "needed",
+      "done_bytes": 0,
+      "total_bytes": null,
+      "error": null
+    },
+    {
+      "key": "chat-small",
+      "label": "Chat model",
+      "approx_mb": 1020,
+      "state": "failed",
+      "done_bytes": 1024,
+      "total_bytes": null,
+      "error": "The download stopped: no connection to huggingface.co."
+    }
+  ],
+  "SetupState": [
+    {
+      "voice_ready": false,
+      "chat_ready": false,
+      "ready": false,
+      "running": true,
+      "items": [
+        {
+          "key": "whisper-small-en",
+          "label": "Speech recognition",
+          "approx_mb": 264,
+          "state": "done",
+          "done_bytes": 0,
+          "total_bytes": null,
+          "error": null
+        },
+        {
+          "key": "kokoro",
+          "label": "Voice",
+          "approx_mb": 330,
+          "state": "downloading",
+          "done_bytes": 52428800,
+          "total_bytes": 346030080,
+          "error": null
+        },
+        {
+          "key": "chat-medium",
+          "label": "Chat model",
+          "approx_mb": 2490,
+          "state": "waiting",
+          "done_bytes": 0,
+          "total_bytes": null,
+          "error": null
+        },
+        {
+          "key": "chat-large",
+          "label": "Chat model",
+          "approx_mb": 4920,
+          "state": "needed",
+          "done_bytes": 0,
+          "total_bytes": null,
+          "error": null
+        },
+        {
+          "key": "chat-small",
+          "label": "Chat model",
+          "approx_mb": 1020,
+          "state": "failed",
+          "done_bytes": 1024,
+          "total_bytes": null,
+          "error": "The download stopped: no connection to huggingface.co."
+        }
+      ]
+    },
+    {
+      "voice_ready": true,
+      "chat_ready": true,
+      "ready": true,
+      "running": false,
+      "items": []
+    }
+  ],
+  "SetupChoice": [
+    {
+      "chat": "local",
+      "tier": "small"
+    },
+    {
+      "chat": "api",
+      "tier": null
+    }
+  ],
+  "LocalChatModel": [
+    {
+      "key": "qwen3-4b",
+      "tier": "small",
+      "label": "Small",
+      "alias": "local-small",
+      "approx_mb": 2500,
+      "state": "installed",
+      "done_bytes": null,
+      "total_bytes": null,
+      "in_use_by": [
+        "conversation",
+        "corrections"
+      ]
+    },
+    {
+      "key": "qwen3-8b",
+      "tier": "medium",
+      "label": "Medium",
+      "alias": "local-medium",
+      "approx_mb": 5000,
+      "state": "downloading",
+      "done_bytes": 1048576,
+      "total_bytes": 5242880000,
+      "in_use_by": []
+    },
+    {
+      "key": "qwen3-14b",
+      "tier": "large",
+      "label": "Large",
+      "alias": "local-large",
+      "approx_mb": 9000,
+      "state": "available",
+      "done_bytes": null,
+      "total_bytes": null,
+      "in_use_by": []
+    }
+  ],
+  "LocalChatModels": [
+    {
+      "models": [
+        {
+          "key": "qwen3-4b",
+          "tier": "small",
+          "label": "Small",
+          "alias": "local-small",
+          "approx_mb": 2500,
+          "state": "installed",
+          "done_bytes": null,
+          "total_bytes": null,
+          "in_use_by": [
+            "notes",
+            "material"
+          ]
+        }
+      ],
+      "last_error": null
+    },
+    {
+      "models": [],
+      "last_error": "The download stopped: the disk is full."
+    }
+  ],
+  "NotebookSettings": [
+    {
+      "folder": null,
+      "auto_material": false
+    },
+    {
+      "folder": "/home/learner/Notas de inglés/ñ",
+      "auto_material": true
+    }
+  ],
+  "FailedRequestView": [
+    {
+      "id": "r-1",
+      "text": "Exercises on phrasal verbs",
+      "error": "No reply."
+    }
+  ],
+  "NotebookView": [
+    {
+      "folder": "/data/notes",
+      "folder_source": "environment",
+      "auto_material": false,
+      "pending_notes": 0,
+      "pending_requests": 0,
+      "failed_requests": [],
+      "last_error": null,
+      "state_rebuilt": false
+    },
+    {
+      "folder": "C:\\Users\\Learner\\Documents\\Notas",
+      "folder_source": "saved",
+      "auto_material": true,
+      "pending_notes": 2,
+      "pending_requests": 1,
+      "failed_requests": [
+        {
+          "id": "r-1",
+          "text": "Exercises on phrasal verbs",
+          "error": "No reply."
+        },
+        {
+          "id": "r-2",
+          "text": "A guide to articles",
+          "error": "Timeout."
+        }
+      ],
+      "last_error": "The folder cannot be written: permission denied.",
+      "state_rebuilt": true
+    }
+  ],
+  "MaterialRequest": [
+    {
+      "text": "Exercises on the present perfect, please"
+    }
+  ],
+  "Protection": [
+    {
+      "rename": null,
+      "delete": null
+    },
+    {
+      "rename": "The note-taker finds its exercises by this name.",
+      "delete": "The note-taker keeps your goals here."
+    },
+    {
+      "rename": "Protected.",
+      "delete": null
+    }
+  ],
+  "TreeEntry": [
+    {
+      "path": "sessions",
+      "kind": "folder",
+      "modified": null,
+      "protection": {
+        "rename": "The note-taker finds its exercises by this name.",
+        "delete": "The note-taker keeps your goals here."
+      }
+    },
+    {
+      "path": "sessions/2026-12-10 14-24.md",
+      "kind": "file",
+      "modified": "2026-12-10T14:24:00.123456Z",
+      "protection": {
+        "rename": null,
+        "delete": null
+      }
+    },
+    {
+      "path": "progress.md",
+      "kind": "file",
+      "modified": "2026-12-10T14:24:00Z",
+      "protection": {
+        "rename": "The note-taker finds its exercises by this name.",
+        "delete": "The note-taker keeps your goals here."
+      }
+    },
+    {
+      "path": "Mis notas/día 1.md",
+      "kind": "file",
+      "modified": "2026-12-09T08:05:07.000500+01:00",
+      "protection": {
+        "rename": null,
+        "delete": null
+      }
+    }
+  ],
+  "LibraryTree": [
+    {
+      "entries": [
+        {
+          "path": "exercises",
+          "kind": "folder",
+          "modified": null,
+          "protection": {
+            "rename": "The note-taker finds its exercises by this name.",
+            "delete": "The note-taker keeps your goals here."
+          }
+        },
+        {
+          "path": "exercises/past-simple.md",
+          "kind": "file",
+          "modified": "2026-11-30T23:59:59.120000Z",
+          "protection": {
+            "rename": "The note-taker finds its exercises by this name.",
+            "delete": "The note-taker keeps your goals here."
+          }
+        }
+      ]
+    },
+    {
+      "entries": []
+    }
+  ],
+  "ExerciseItemView": [
+    {
+      "id": "past-simple-1-1",
+      "set": 1,
+      "number": 1,
+      "verdict": "right"
+    },
+    {
+      "id": "past-simple-1-2",
+      "set": 1,
+      "number": 2,
+      "verdict": "wrong"
+    },
+    {
+      "id": "past-simple-2-1",
+      "set": 2,
+      "number": 1,
+      "verdict": null
+    }
+  ],
+  "LibraryFile": [
+    {
+      "path": "exercises/past-simple.md",
+      "text": "---\ntitle: Past simple\n---\n\n1. Yesterday I ___ (go) to the park.\n",
+      "version": "1733840640123456789-512",
+      "title": "Past simple",
+      "kind": "exercises",
+      "properties": {
+        "title": "Past simple",
+        "tags": [
+          "grammar",
+          "verbs"
+        ],
+        "created": "2026-12-01",
+        "sessions": 3,
+        "score": 0.75,
+        "weight": 2.0,
+        "delta": -2,
+        "done": false,
+        "reviewed": null,
+        "nested": {
+          "zeta": 1,
+          "alpha": [
+            1,
+            2.5,
+            "x",
+            null,
+            true,
+            {
+              "k": "v"
+            }
+          ],
+          "empty": {}
+        },
+        "ñandú": "über"
+      },
+      "properties_error": null,
+      "items": [
+        {
+          "id": "past-simple-1-1",
+          "set": 1,
+          "number": 1,
+          "verdict": "right"
+        },
+        {
+          "id": "past-simple-1-2",
+          "set": 1,
+          "number": 2,
+          "verdict": "wrong"
+        },
+        {
+          "id": "past-simple-2-1",
+          "set": 2,
+          "number": 1,
+          "verdict": null
+        }
+      ],
+      "checkable": 1,
+      "checking": true,
+      "check_error": null,
+      "notes_pending": false,
+      "protection": {
+        "rename": "The note-taker finds its exercises by this name.",
+        "delete": "The note-taker keeps your goals here."
+      }
+    },
+    {
+      "path": "Mis notas/día 1.md",
+      "text": "---\ntitle: [unclosed\n---\nHola\n",
+      "version": "1733840640000000000-31",
+      "title": "día 1",
+      "kind": "note",
+      "properties": null,
+      "properties_error": "The properties cannot be read: line 1, a list is not closed.",
+      "items": [],
+      "checkable": 0,
+      "checking": false,
+      "check_error": "The Notes model did not answer.",
+      "notes_pending": true,
+      "protection": {
+        "rename": null,
+        "delete": null
+      }
+    },
+    {
+      "path": "sessions/2026-12-10 14-24.md",
+      "text": "",
+      "version": "0-0",
+      "title": "2026-12-10 14:24",
+      "kind": "session",
+      "properties": {},
+      "properties_error": null,
+      "items": [],
+      "checkable": 0,
+      "checking": false,
+      "check_error": null,
+      "notes_pending": true,
+      "protection": {
+        "rename": "The note-taker finds its exercises by this name.",
+        "delete": "The note-taker keeps your goals here."
+      }
+    }
+  ],
+  "FileWrite": [
+    {
+      "path": "notes/new.md",
+      "text": "# New\n",
+      "version": null
+    },
+    {
+      "path": "exercises/past-simple.md",
+      "text": "",
+      "version": "1733840640123456789-512"
+    }
+  ],
+  "LibraryConflict": [
+    {
+      "current": null
+    },
+    {
+      "current": {
+        "path": "exercises/past-simple.md",
+        "text": "---\ntitle: Past simple\n---\n\n1. Yesterday I ___ (go) to the park.\n",
+        "version": "1733840640123456789-512",
+        "title": "Past simple",
+        "kind": "exercises",
+        "properties": {
+          "title": "Past simple",
+          "tags": [
+            "grammar",
+            "verbs"
+          ],
+          "created": "2026-12-01",
+          "sessions": 3,
+          "score": 0.75,
+          "weight": 2.0,
+          "delta": -2,
+          "done": false,
+          "reviewed": null,
+          "nested": {
+            "zeta": 1,
+            "alpha": [
+              1,
+              2.5,
+              "x",
+              null,
+              true,
+              {
+                "k": "v"
+              }
+            ],
+            "empty": {}
+          },
+          "ñandú": "über"
+        },
+        "properties_error": null,
+        "items": [
+          {
+            "id": "past-simple-1-1",
+            "set": 1,
+            "number": 1,
+            "verdict": "right"
+          },
+          {
+            "id": "past-simple-1-2",
+            "set": 1,
+            "number": 2,
+            "verdict": "wrong"
+          },
+          {
+            "id": "past-simple-2-1",
+            "set": 2,
+            "number": 1,
+            "verdict": null
+          }
+        ],
+        "checkable": 1,
+        "checking": true,
+        "check_error": null,
+        "notes_pending": false,
+        "protection": {
+          "rename": "The note-taker finds its exercises by this name.",
+          "delete": "The note-taker keeps your goals here."
+        }
+      }
+    }
+  ],
+  "NewFolder": [
+    {
+      "path": "Mis notas/Gramática"
+    }
+  ],
+  "MoveRequest": [
+    {
+      "source": "notes/old.md",
+      "target": "notes/new name.md"
+    }
+  ],
+  "MoveResult": [
+    {
+      "path": "notes/new name.md"
+    }
+  ],
+  "TrashResult": [
+    {
+      "trashed_to": ".trash/2026-12-10T14-24-00/old.md"
+    }
+  ],
+  "SearchSnippet": [
+    {
+      "before": "Yesterday I ",
+      "match": "went",
+      "after": " to the park."
+    },
+    {
+      "before": "",
+      "match": "Went",
+      "after": ""
+    }
+  ],
+  "SearchResult": [
+    {
+      "path": "sessions/2026-12-10 14-24.md",
+      "title": "2026-12-10 14:24",
+      "name_match": false,
+      "snippets": [
+        {
+          "before": "Yesterday I ",
+          "match": "went",
+          "after": " to the park."
+        }
+      ]
+    },
+    {
+      "path": "went.md",
+      "title": "went",
+      "name_match": true,
+      "snippets": []
+    }
+  ],
+  "SearchResults": [
+    {
+      "results": [
+        {
+          "path": "went.md",
+          "title": "went",
+          "name_match": true,
+          "snippets": []
+        }
+      ]
+    },
+    {
+      "results": []
+    }
+  ],
+  "ExerciseStats": [
+    {
+      "judged": 12,
+      "right": 9,
+      "to_do": 3
+    },
+    {
+      "judged": 0,
+      "right": 0,
+      "to_do": 0
+    }
+  ],
+  "GoalView": [
+    {
+      "id": "g1",
+      "title": "Order food in a restaurant"
+    },
+    {
+      "id": null,
+      "title": "Travel"
+    }
+  ],
+  "MistakeView": [
+    {
+      "key": "past-simple",
+      "label": "Past simple of irregular verbs",
+      "sessions": 3,
+      "exercises_path": "exercises/past-simple.md"
+    },
+    {
+      "key": "articles",
+      "label": "Articles",
+      "sessions": 1,
+      "exercises_path": null
+    }
+  ],
+  "RecentNote": [
+    {
+      "path": "sessions/a.md",
+      "kind": "session",
+      "title": "a",
+      "modified": "2026-12-10T14:24:00.123456Z"
+    },
+    {
+      "path": "exercises/b.md",
+      "kind": "exercises",
+      "title": "b",
+      "modified": "2026-03-01T09:05:07-03:30"
+    },
+    {
+      "path": "guides/c.md",
+      "kind": "guide",
+      "title": "c",
+      "modified": "2026-06-15T00:00:00.999999+05:45"
+    },
+    {
+      "path": "progress.md",
+      "kind": "progress",
+      "title": "Progress",
+      "modified": "2026-01-01T00:00:00Z"
+    },
+    {
+      "path": "d.md",
+      "kind": "note",
+      "title": "d",
+      "modified": "2026-11-30T23:59:59.120000Z"
+    },
+    {
+      "path": "t0.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "2026-01-01T00:00:00.000001-00:30"
+    },
+    {
+      "path": "t1.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "2026-01-01T00:00:00-09:30"
+    },
+    {
+      "path": "t2.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "2026-01-01T00:00:00+14:00"
+    },
+    {
+      "path": "t3.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "2026-01-01T00:00:00-12:00"
+    },
+    {
+      "path": "t4.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "2026-01-01T00:00:00.000010Z"
+    },
+    {
+      "path": "t5.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "0999-01-01T00:00:00Z"
+    },
+    {
+      "path": "t6.md",
+      "kind": "note",
+      "title": "t",
+      "modified": "2024-02-29T23:59:59.999999+00:01"
+    }
+  ],
+  "Dashboard": [
+    {
+      "streak_days": 4,
+      "practised_today": true,
+      "week_sessions": 5,
+      "week_minutes": 73,
+      "exercises": {
+        "judged": 12,
+        "right": 9,
+        "to_do": 3
+      },
+      "goals": [
+        {
+          "id": "g1",
+          "title": "Order food in a restaurant"
+        }
+      ],
+      "goals_error": null,
+      "mistakes": [
+        {
+          "key": "articles",
+          "label": "Articles",
+          "sessions": 1,
+          "exercises_path": null
+        }
+      ],
+      "recent": [
+        {
+          "path": "sessions/a.md",
+          "kind": "session",
+          "title": "a",
+          "modified": "2026-12-09T08:05:07.000500+01:00"
+        }
+      ]
+    },
+    {
+      "streak_days": 0,
+      "practised_today": false,
+      "week_sessions": 0,
+      "week_minutes": 0,
+      "exercises": {
+        "judged": 0,
+        "right": 0,
+        "to_do": 0
+      },
+      "goals": [],
+      "goals_error": "progress.md cannot be read: the goals table has no header.",
+      "mistakes": [],
+      "recent": []
+    }
+  ],
+  "CheckRequest": [
+    {
+      "path": "exercises/past-simple.md"
+    }
+  ],
+  "FolderListing": [
+    {
+      "path": "/",
+      "parent": null,
+      "folders": [
+        "home",
+        "data"
+      ]
+    },
+    {
+      "path": "/home/learner/Notas de inglés",
+      "parent": "/home/learner",
+      "folders": []
+    }
+  ],
+  "SessionStart": [
+    {
+      "v": 1,
+      "type": "session.start",
+      "topic": null,
+      "speak": false
+    },
+    {
+      "v": 1,
+      "type": "session.start",
+      "topic": "Travel plans ✈",
+      "speak": true
+    }
+  ],
+  "SessionUpdate": [
+    {
+      "v": 1,
+      "type": "session.update",
+      "speak": true
+    },
+    {
+      "v": 1,
+      "type": "session.update",
+      "speak": false
+    }
+  ],
+  "InputText": [
+    {
+      "v": 1,
+      "type": "input.text",
+      "text": "I goed to the park yesterday."
+    },
+    {
+      "v": 1,
+      "type": "input.text",
+      "text": "¿Qué?"
+    }
+  ],
+  "InputCommit": [
+    {
+      "v": 1,
+      "type": "input.commit"
+    }
+  ],
+  "InputInterrupt": [
+    {
+      "v": 1,
+      "type": "input.interrupt"
+    }
+  ],
+  "SessionEnd": [
+    {
+      "v": 1,
+      "type": "session.end"
+    }
+  ],
+  "SessionReady": [
+    {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud",
+      "model": "gpt-oss:120b"
+    }
+  ],
+  "TranscriptFinal": [
+    {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I goed to the park.",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+    },
+    {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "hello",
+      "source": "voice",
+      "stt_ms": 412,
+      "cut": true
+    }
+  ],
+  "AssistantTextDelta": [
+    {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Oh, "
+    }
+  ],
+  "AssistantTextDone": [
+    {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Oh, nice! Which park?",
+      "interrupted": false
+    },
+    {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Oh,",
+      "interrupted": true
+    }
+  ],
+  "AssistantAudioStarted": [
+    {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+    }
+  ],
+  "AssistantAudioDone": [
+    {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+    },
+    {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t2",
+      "interrupted": true
+    }
+  ],
+  "CorrectionItem": [
+    {
+      "original": "I goed",
+      "suggestion": "I went",
+      "kind": "grammar",
+      "explanation": "«go» is irregular: its past simple is «went»."
+    },
+    {
+      "original": "park",
+      "suggestion": "the park",
+      "kind": "vocabulary",
+      "explanation": ""
+    },
+    {
+      "original": "recieve",
+      "suggestion": "receive",
+      "kind": "spelling",
+      "explanation": "i before e."
+    },
+    {
+      "original": "I am agree",
+      "suggestion": "I agree",
+      "kind": "naturalness",
+      "explanation": "«agree» is a verb."
+    }
+  ],
+  "Correction": [
+    {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the park.",
+      "items": [
+        {
+          "original": "I goed",
+          "suggestion": "I went",
+          "kind": "grammar",
+          "explanation": "«go» is irregular: its past simple is «went»."
+        },
+        {
+          "original": "park",
+          "suggestion": "the park",
+          "kind": "vocabulary",
+          "explanation": ""
+        }
+      ],
+      "latency_ms": 950
+    },
+    {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "hello",
+      "items": [],
+      "latency_ms": 0
+    }
+  ],
+  "TurnMetrics": [
+    {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": null,
+      "reply_ms": 12,
+      "first_audio_ms": null
+    },
+    {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 310,
+      "reply_ms": 1800,
+      "first_audio_ms": 640
+    }
+  ],
+  "ErrorEvent": [
+    {
+      "v": 1,
+      "type": "error",
+      "code": "bad_event",
+      "message": "Unknown event type.",
+      "retryable": false
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "not_started",
+      "message": "Send session.start first.",
+      "retryable": false
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "llm_failed",
+      "message": "Error code: 429",
+      "retryable": true
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "stt_failed",
+      "message": "Speech recognition failed.",
+      "retryable": true
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The voice failed.",
+      "retryable": true
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "no_speech",
+      "message": "No speech heard.",
+      "retryable": true
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "audio_too_short",
+      "message": "Too short.",
+      "retryable": true
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "speech_model_missing",
+      "message": "Download it.",
+      "retryable": false
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "speech_engine_unavailable",
+      "message": "Not running.",
+      "retryable": false
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "corrections_failed",
+      "message": "No corrections.",
+      "retryable": true
+    }
+  ],
+  "ClientEvent": [
+    {
+      "v": 1,
+      "type": "session.start",
+      "topic": null,
+      "speak": false
+    },
+    {
+      "v": 1,
+      "type": "session.update",
+      "speak": true
+    },
+    {
+      "v": 1,
+      "type": "input.text",
+      "text": "I goed to the park yesterday."
+    },
+    {
+      "v": 1,
+      "type": "input.commit"
+    },
+    {
+      "v": 1,
+      "type": "input.interrupt"
+    },
+    {
+      "v": 1,
+      "type": "session.end"
+    }
+  ],
+  "ServerEvent": [
+    {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud",
+      "model": "gpt-oss:120b"
+    },
+    {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I goed to the park.",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+    },
+    {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Oh, "
+    },
+    {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Oh, nice! Which park?",
+      "interrupted": false
+    },
+    {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+    },
+    {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+    },
+    {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the park.",
+      "items": [
+        {
+          "original": "I goed",
+          "suggestion": "I went",
+          "kind": "grammar",
+          "explanation": "«go» is irregular: its past simple is «went»."
+        },
+        {
+          "original": "park",
+          "suggestion": "the park",
+          "kind": "vocabulary",
+          "explanation": ""
+        }
+      ],
+      "latency_ms": 950
+    },
+    {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": null,
+      "reply_ms": 12,
+      "first_audio_ms": null
+    },
+    {
+      "v": 1,
+      "type": "error",
+      "code": "bad_event",
+      "message": "Unknown event type.",
+      "retryable": false
+    }
+  ],
+  "CefrLevel": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C1",
+    "C2"
+  ],
+  "ExplanationLanguage": [
+    "english",
+    "native"
+  ],
+  "ProviderKind": [
+    "ollama",
+    "ollama_cloud",
+    "openai",
+    "anthropic",
+    "gemini",
+    "openai_compatible",
+    "anthropic_compatible"
+  ],
+  "WireProtocol": [
+    "openai",
+    "ollama",
+    "anthropic"
+  ],
+  "ApiKeyPolicy": [
+    "required",
+    "optional"
+  ],
+  "LlmTask": [
+    "conversation",
+    "corrections",
+    "notes",
+    "material"
+  ],
+  "SpeechKind": [
+    "recognition",
+    "voice"
+  ],
+  "SttEngine": [
+    "openai",
+    "whispercpp"
+  ],
+  "ModelState": [
+    "installed",
+    "downloading",
+    "available"
+  ],
+  "LocalTier": [
+    "small",
+    "medium",
+    "large"
+  ],
+  "EntryKind": [
+    "file",
+    "folder"
+  ],
+  "NoteKind": [
+    "session",
+    "exercises",
+    "guide",
+    "progress",
+    "note"
+  ],
+  "CorrectionKind": [
+    "grammar",
+    "vocabulary",
+    "spelling",
+    "naturalness"
+  ],
+  "ErrorCode": [
+    "bad_event",
+    "not_started",
+    "llm_failed",
+    "stt_failed",
+    "tts_failed",
+    "no_speech",
+    "audio_too_short",
+    "speech_model_missing",
+    "speech_engine_unavailable",
+    "corrections_failed"
+  ]
+}
