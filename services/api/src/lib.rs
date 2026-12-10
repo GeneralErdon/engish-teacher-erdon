@@ -1,1 +1,7 @@
-//! The voice-tutor api: conversation, corrections, speech, the learning folder and local mode.
+//! The voice-tutor api in Rust (docs/superpowers/specs/2026-12-10-rust-api-design.md).
+//!
+//! The layers are the Python api's: `domain` is pure, `ports` are traits, `adapters` reach the
+//! outside world, `services` hold the use cases, and `http` serves them.
+
+pub mod config;
+pub mod secret;
