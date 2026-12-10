@@ -1,0 +1,26 @@
+[package]
+name = "vt-api"
+description = "The voice-tutor api: conversation, corrections, speech, the learning folder and local mode."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vt_api"
+path = "src/lib.rs"
+
+[dependencies]
+vt-contracts = { path = "../../packages/contracts" }
+dotenvy = "=0.15.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.154"
+url = "=2.5.9"
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "vt-contracts"
+description = "Typed messages between the voice-tutor api and the UI: the HTTP bodies and the WebSocket protocol, with request validation that reports problems as pydantic does."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+chrono = { version = "=0.4.45", default-features = false, features = ["serde", "std"] }
+url = "=2.5.9"
+
+[dev-dependencies]
+jsonschema = { version = "=0.63.2", default-features = false }
+
+[lints]
+workspace = true
