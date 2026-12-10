@@ -8,3 +8,4 @@ pub mod config;
 pub mod domain;
 pub mod ports;
 pub mod secret;
+pub mod services;

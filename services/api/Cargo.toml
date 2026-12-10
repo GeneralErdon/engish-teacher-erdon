@@ -33,6 +33,7 @@ tokio = { version = "=1.54.1", features = ["rt", "sync", "time"] }
 tracing = "=0.1.44"
 unicase = "=2.10.0"
 url = "=2.5.9"
+uuid = { version = "=1.29.3", features = ["v4"] }
 webpki-roots = "=1.0.12"
 
 # The OS keyring: the Secret Service over D-Bus (pure Rust) on Linux, the Credential Manager on
