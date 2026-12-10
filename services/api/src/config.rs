@@ -562,7 +562,7 @@ fn http_url(text: &str) -> Result<Url, String> {
 }
 
 /// A path as Python's `Path` writes it: no `.` parts, no trailing or repeated separators.
-fn python_path(text: &str) -> PathBuf {
+pub(crate) fn python_path(text: &str) -> PathBuf {
     let path: PathBuf = Path::new(text)
         .components()
         .filter(|part| *part != Component::CurDir)
