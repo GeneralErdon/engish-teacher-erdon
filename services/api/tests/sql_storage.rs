@@ -17,6 +17,8 @@
 //! Every test works on a real file in a temporary folder, never `:memory:`. Logs are captured on
 //! the calling thread (`capture`), where the repositories and `open_database` emit them.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -473,6 +475,7 @@ fn capture<T>(body: impl FnOnce() -> T) -> (T, Logs) {
         .with_ansi(false)
         .without_time()
         .finish();
+    support::keep_callsites_interested();
     let result = tracing::subscriber::with_default(subscriber, body);
     (result, logs)
 }

@@ -9,7 +9,7 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -507,8 +507,60 @@ impl std::io::Write for LogWriter {
     }
 }
 
+/// A subscriber that wants every callsite `sometimes` (so each event asks the thread's own
+/// default) and records nothing.
+struct Interested;
+
+impl tracing::Subscriber for Interested {
+    fn register_callsite(
+        &self,
+        _: &'static tracing::Metadata<'static>,
+    ) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
+
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        false
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, _: &tracing::Event<'_>) {}
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// Two [`Interested`] dispatchers that live as long as the process.
+///
+/// `tracing` caches whether a callsite is wanted when it is first reached. While a single
+/// dispatcher has been made, it asks only the default of the thread that reached it
+/// (`tracing-core`'s `Rebuilder::JustOne`): a test with no subscriber, on another thread, would
+/// cache `never`, and a capture running at that moment would miss the callsite's events
+/// (`tests/log_capture.rs`). With two made, every dispatcher alive is asked, and these answer
+/// `sometimes`.
+static INTERESTED: LazyLock<[tracing::Dispatch; 2]> = LazyLock::new(|| {
+    [
+        tracing::Dispatch::new(Interested),
+        tracing::Dispatch::new(Interested),
+    ]
+});
+
+/// Call before making a dispatcher to capture logs with (see [`INTERESTED`]).
+pub fn keep_callsites_interested() {
+    LazyLock::force(&INTERESTED);
+}
+
 /// Runs `future` with every event it emits, `TRACE` included, written to `logs`.
 pub async fn capture_into<F: Future>(logs: &Logs, future: F) -> F::Output {
+    keep_callsites_interested();
     let buffer = Arc::clone(&logs.0);
     let subscriber = tracing_subscriber::fmt()
         .with_writer(move || LogWriter(Arc::clone(&buffer)))

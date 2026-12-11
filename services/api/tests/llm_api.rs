@@ -28,8 +28,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_support::{
-    Reply, SERVING_TARGET, TestApp, learner_environment, response_schema, settings_in, spawn_app,
-    validator_for,
+    Reply, SERVING_TARGET, TestApp, container_of, learner_environment, response_schema,
+    settings_in, spawn_app, validator_for,
 };
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
@@ -490,10 +490,7 @@ fn client_with_providers(providers: FakeProviders) -> Api {
         learner_environment(),
         "es".to_owned(),
     );
-    let container = Arc::new(Container {
-        llm: Arc::new(llm),
-        learner: Arc::new(learner),
-    });
+    let container = Arc::new(container_of(Arc::new(llm), Arc::new(learner)));
     Api {
         app: spawn_app(&Settings::defaults(), Arc::clone(&container)),
         providers,

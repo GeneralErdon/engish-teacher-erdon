@@ -24,6 +24,8 @@ use vt_api::http::openapi::DOCUMENT;
 use vt_api::secret::Secret;
 use vt_api::services::learner::LearnerService;
 use vt_api::services::llm::{LlmDeps, LlmService};
+use vt_api::services::provider_gate::ProviderGate;
+use vt_api::services::session_notebook::GateOnlyNotebook;
 use vt_contracts::learner::{CefrLevel, ExplanationLanguage, LearnerProfile};
 use vt_contracts::llm::ProviderKind;
 
@@ -443,11 +445,29 @@ pub struct FakeContainer {
     pub factory: Arc<ScriptedFactory>,
     pub llm_settings: Arc<MemoryRepository>,
     pub learner_profile: Arc<MemoryLearnerRepository>,
+    /// The container's provider gate, shared with its notebook.
+    pub gate: Arc<ProviderGate>,
+    /// The container's notebook: milestone 2's stand-in, whose saved records are kept.
+    pub notebook: Arc<GateOnlyNotebook>,
+}
+
+/// A container of `llm` and `learner`, with a provider gate of its own and milestone 2's
+/// notebook on that gate ([`GateOnlyNotebook`]).
+pub fn container_of(llm: Arc<LlmService>, learner: Arc<LearnerService>) -> Container {
+    let gate = Arc::new(ProviderGate::new());
+    let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
+    Container {
+        llm,
+        learner,
+        gate,
+        notebook,
+    }
 }
 
 /// The LLM service over a [`MemoryRepository`] and a [`ScriptedFactory`] (the environment's
 /// provider: [`FAKE_ENV_URL`], [`FAKE_ENV_MODEL`], no key; ids `p1`, `p2`…), the learner service
-/// over a [`MemoryLearnerRepository`] ([`learner_environment`], [`NATIVE_LANGUAGE`]).
+/// over a [`MemoryLearnerRepository`] ([`learner_environment`], [`NATIVE_LANGUAGE`]), and a
+/// [`GateOnlyNotebook`] on the container's gate.
 pub fn fake_container() -> FakeContainer {
     let factory = ScriptedFactory::new();
     let llm_settings = MemoryRepository::new();
@@ -470,14 +490,20 @@ pub fn fake_container() -> FakeContainer {
         learner_environment(),
         NATIVE_LANGUAGE.to_owned(),
     );
+    let gate = Arc::new(ProviderGate::new());
+    let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
     FakeContainer {
         container: Arc::new(Container {
             llm: Arc::new(llm),
             learner: Arc::new(learner),
+            gate: Arc::clone(&gate),
+            notebook: notebook.clone(),
         }),
         factory,
         llm_settings,
         learner_profile,
+        gate,
+        notebook,
     }
 }
 
@@ -501,10 +527,7 @@ pub fn broken_container() -> Arc<Container> {
         learner_environment(),
         NATIVE_LANGUAGE.to_owned(),
     );
-    Arc::new(Container {
-        llm: Arc::new(llm),
-        learner: Arc::new(learner),
-    })
+    Arc::new(container_of(Arc::new(llm), Arc::new(learner)))
 }
 
 /// `build_container(settings)`, run on a runtime of its own whose every thread logs into the

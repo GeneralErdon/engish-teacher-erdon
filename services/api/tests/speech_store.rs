@@ -18,6 +18,8 @@
 //! Every test works on a real file in a temporary folder, never `:memory:`. Logs are captured on
 //! the calling thread (`capture`), where the repository warns about a row it cannot read.
 
+mod support;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -418,6 +420,7 @@ fn capture<T>(body: impl FnOnce() -> T) -> (T, Logs) {
         .with_ansi(false)
         .without_time()
         .finish();
+    support::keep_callsites_interested();
     let result = tracing::subscriber::with_default(subscriber, body);
     (result, logs)
 }

@@ -10,14 +10,13 @@ mod support;
 
 use std::sync::Arc;
 
-use http_support::{TestApp, fake_container, learner_environment, spawn_app};
+use http_support::{TestApp, container_of, fake_container, learner_environment, spawn_app};
 use serde_json::json;
 use tempfile::TempDir;
 use vt_api::adapters::secret_key::{KeySource, MasterKey};
 use vt_api::adapters::sql::database::{Database, open_database};
 use vt_api::adapters::sql::learner_profile::SqlLearnerProfileRepository;
 use vt_api::config::Settings;
-use vt_api::container::Container;
 use vt_api::services::learner::LearnerService;
 use vt_contracts::learner::{CefrLevel, ExplanationLanguage, LearnerProfileView, Source};
 
@@ -46,10 +45,10 @@ fn client() -> Fixture {
         learner_environment(),
         "es".to_owned(),
     );
-    let container = Arc::new(Container {
-        llm: Arc::clone(&fake_container().container.llm),
-        learner: Arc::new(learner),
-    });
+    let container = Arc::new(container_of(
+        Arc::clone(&fake_container().container.llm),
+        Arc::new(learner),
+    ));
     Fixture {
         app: spawn_app(&Settings::defaults(), container),
         database,

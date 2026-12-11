@@ -22,8 +22,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use http_support::{
-    Reply, TestApp, broken_container, build_container_logged, fake_container, settings_in,
-    spawn_app, spawn_app_with,
+    Reply, TestApp, broken_container, build_container_logged, container_of, fake_container,
+    settings_in, spawn_app, spawn_app_with,
 };
 use serde_json::{Value, json};
 use support::{MemoryRepository, sequential_ids};
@@ -594,10 +594,10 @@ async fn a_handler_that_panics_is_a_bare_500_and_the_api_keeps_serving() {
         new_id: sequential_ids(),
         warm_up: None,
     });
-    let container = Arc::new(Container {
-        llm: Arc::new(llm),
-        learner: Arc::clone(&fake_container().container.learner),
-    });
+    let container = Arc::new(container_of(
+        Arc::new(llm),
+        Arc::clone(&fake_container().container.learner),
+    ));
     let app = spawn_app(&Settings::defaults(), container);
     let golden = golden();
     let python = cases(&golden, "/internal")
