@@ -63,7 +63,9 @@ use vt_contracts::learner::{CefrLevel, ExplanationLanguage, LearnerProfile};
 use vt_contracts::library::Verdict;
 use vt_contracts::llm::{ENVIRONMENT_PROVIDER_ID, LlmTask, ProviderKind};
 
-use crate::notebook_support::{Behaviour, Call, Double, put, text_on_disk};
+use crate::notebook_support::{
+    Behaviour, Call, Double, FailingStore, RecordingStore, put, text_on_disk,
+};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("a double's lock")
@@ -793,6 +795,21 @@ impl HoldsAfter {
         }))
     }
 
+    /// Holds after each write of `path`, guarded or not (`state.json`'s, say).
+    pub fn writes_of(path: &str) -> Self {
+        let path = path.to_owned();
+        Self(Arc::new(HoldState {
+            picks: Box::new(move |call| match call {
+                Call::Write(written) | Call::WriteIfUnchanged(written, _) => {
+                    written.as_str() == path
+                }
+                _ => false,
+            }),
+            reached: Event::default(),
+            released: Event::default(),
+        }))
+    }
+
     /// The local folder at `root`, held after the picked calls.
     pub fn store(&self, root: &Path) -> Arc<dyn FolderStore> {
         Arc::new(Double::over(
@@ -844,6 +861,82 @@ pub type StoreMaker = Arc<dyn Fn(&Path) -> Arc<dyn FolderStore> + Send + Sync>;
 /// The local folder.
 pub fn local_stores() -> StoreMaker {
     Arc::new(|root: &Path| Arc::new(LocalFolderStore::new(root.to_path_buf())))
+}
+
+/// The local folder at each root, recorded, with `hook(root, call)` run right before each call
+/// reaches it (on the caller's task, so it may touch the disk directly).
+pub fn hooked_stores(hook: impl Fn(&Path, &Call) + Send + Sync + 'static) -> StoreMaker {
+    let hook = Arc::new(hook);
+    Arc::new(move |root: &Path| {
+        let store = RecordingStore::new(root);
+        let (hook, root) = (Arc::clone(&hook), root.to_path_buf());
+        store.set_before(move |call| hook(&root, call));
+        Arc::new(store)
+    })
+}
+
+/// Python's `AlwaysSaving`: the learner's editor (or a sync tool that rewrites what it syncs)
+/// saves the files `watched` picks again, a line break longer, right before every guarded write
+/// of them: the worker never finds one as it read it.
+pub fn always_saving(watched: impl Fn(&RelPath) -> bool + Send + Sync + 'static) -> StoreMaker {
+    hooked_stores(move |root, call| {
+        if let Call::WriteIfUnchanged(path, _) = call
+            && watched(path)
+        {
+            let file = root.join(path.as_str());
+            if let Ok(text) = fs::read_to_string(&file) {
+                fs::write(&file, text + "\n").expect("saved again");
+            }
+        }
+    })
+}
+
+/// Python's `EditOnFirstWrite`: the learner saves `edit(text)` to `path` right before the
+/// worker's first guarded write of it, so the write finds the file changed since it was read.
+/// `edited` is set once that happened.
+pub fn edit_on_first_write(
+    path: &str,
+    edit: impl Fn(&str) -> String + Send + Sync + 'static,
+    edited: Arc<AtomicBool>,
+) -> StoreMaker {
+    let path = path.to_owned();
+    hooked_stores(move |root, call| {
+        if call.is_guarded_write_of(&path) && !edited.swap(true, Ordering::SeqCst) {
+            let file = root.join(&path);
+            let current = fs::read_to_string(&file).expect("the file, to edit");
+            fs::write(&file, edit(&current)).expect("edited");
+        }
+    })
+}
+
+/// Python's `GoneOnFirstRead`: the learner deletes `path` in the instant between the worker
+/// listing the folder and reading the file.
+pub fn gone_on_first_read(path: &str) -> StoreMaker {
+    let path = path.to_owned();
+    hooked_stores(move |root, call| {
+        if call.is_read_of(&path) {
+            let _ = fs::remove_file(root.join(&path));
+        }
+    })
+}
+
+/// Python's `Unreadable`, for the folders named `name`: every read fails as a drive gone away
+/// does ("Input/output error"); the other folders are the local folder.
+pub fn unreadable_folders_named(name: &str) -> StoreMaker {
+    let name = name.to_owned();
+    Arc::new(move |root: &Path| -> Arc<dyn FolderStore> {
+        if root.file_name().is_some_and(|file| file == name.as_str()) {
+            Arc::new(FailingStore::when(root, |call| {
+                matches!(call, Call::Read(_)).then(|| FolderError::Unavailable {
+                    message: "The learning folder could not be read: Input/output error."
+                        .to_owned(),
+                    reason: "Input/output error".to_owned(),
+                })
+            }))
+        } else {
+            Arc::new(LocalFolderStore::new(root.to_path_buf()))
+        }
+    })
 }
 
 /// How a lab is made (`make_lab`'s keywords).
