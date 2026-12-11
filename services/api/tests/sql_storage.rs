@@ -14,6 +14,17 @@
 //! the rows the Python repositories write), and cover what is new: the v0.2 file moved aside,
 //! modes, `PRAGMA`s, concurrent saves, closing.
 //!
+//! The notebook settings' tests (milestone 3) translate `test_sql_storage.py`'s notebook cases
+//! (`test_notebook_settings_round_trip`, `test_the_notebook_settings_table`,
+//! `test_a_notebook_settings_row_without_automatic_material_reads_it_as_off`,
+//! `test_unreadable_notebook_settings_fall_back`, and the `notebook_settings` case of
+//! `test_a_save_that_another_commits_under_waits_instead_of_failing`). Their stored-values test
+//! pins what Python's repository read from a row changed past it, checked with Python 3.14 and
+//! `SQLAlchemy`: `bool()` of what SQLite holds after its column affinity for `auto_material`
+//! (`'0'` is stored as the integer 0, `'false'` stays text and is true, `x'00'` is true), and
+//! `NotebookSettings`' rules for `folder` (a blob is read as UTF-8 text, a number column value
+//! as its text). Python's 0004→0005 upgrade test does not translate: there is one migration.
+//!
 //! Every test works on a real file in a temporary folder, never `:memory:`. Logs are captured on
 //! the calling thread (`capture`), where the repositories and `open_database` emit them.
 
@@ -41,13 +52,16 @@ use vt_api::adapters::sql::database::{
 use vt_api::adapters::sql::learner_profile::SqlLearnerProfileRepository;
 use vt_api::adapters::sql::llm_config::{SqlLlmConfigRepository, key_context};
 use vt_api::adapters::sql::migrations::migrations;
+use vt_api::adapters::sql::notebook_settings::SqlNotebookSettingsRepository;
 use vt_api::domain::llm::{RegisteredProvider, SavedLlmSettings, TaskAssignment};
 use vt_api::ports::StorageError;
 use vt_api::ports::learner::LearnerProfileRepository;
 use vt_api::ports::llm::LlmConfigRepository;
+use vt_api::ports::notebook::NotebookSettingsRepository;
 use vt_api::secret::Secret;
 use vt_contracts::learner::{CefrLevel, ExplanationLanguage, LearnerProfile};
 use vt_contracts::llm::{LlmTask, ProviderKind};
+use vt_contracts::notebook::NotebookSettings;
 
 const GOLDEN: &str = include_str!("golden/sql.json");
 
@@ -197,6 +211,10 @@ impl Fixture {
 
     fn learner(&self) -> SqlLearnerProfileRepository {
         SqlLearnerProfileRepository::new(Arc::clone(&self.database))
+    }
+
+    fn notebook(&self) -> SqlNotebookSettingsRepository {
+        SqlNotebookSettingsRepository::new(Arc::clone(&self.database))
     }
 
     /// Another connection on the file, to look at it or change it past the repositories.
@@ -2411,6 +2429,276 @@ async fn a_save_that_another_commits_under_waits_instead_of_failing() {
     assert_eq!(
         learner.load().await.expect("loads"),
         Some(profile(CefrLevel::B2, ExplanationLanguage::Native))
+    );
+}
+
+// ---------------------------------------------------------------- notebook settings
+
+/// What the repository logs, with a warning, for a row it cannot read (Python's text).
+const UNREADABLE_NOTEBOOK: &str = "Ignoring unreadable saved notebook settings";
+
+fn notebook_settings(folder: Option<&str>, auto_material: bool) -> NotebookSettings {
+    NotebookSettings {
+        folder: folder.map(str::to_owned),
+        auto_material,
+    }
+}
+
+#[tokio::test]
+async fn notebook_settings_round_trip() {
+    // Nothing saved: `None`, and `VT_NOTES_DIR` applies. Every save updates the single row, a
+    // folder of `None` included (back to `VT_NOTES_DIR`), and the longest folder, 1024 characters
+    // of two bytes and more, round-trips.
+    let fixture = Fixture::new();
+    let repository = fixture.notebook();
+    assert_eq!(repository.load().await.expect("loads"), None);
+
+    let first = notebook_settings(Some("/x"), true);
+    repository.save(&first).await.expect("saves");
+    assert_eq!(repository.load().await.expect("loads"), Some(first));
+
+    let back = notebook_settings(None, false);
+    repository.save(&back).await.expect("saves");
+    assert_eq!(repository.load().await.expect("loads"), Some(back));
+
+    let parent = "/home/learner/Inglés/";
+    let longest = format!("{parent}{}", "ñ".repeat(1024 - parent.chars().count()));
+    let longest = notebook_settings(Some(&longest), true);
+    repository.save(&longest).await.expect("saves");
+    assert_eq!(repository.load().await.expect("loads"), Some(longest));
+
+    let ids = rows_as_json(&fixture.inspect(), "SELECT id FROM notebook_settings");
+    assert_eq!(ids, [json!([1])]);
+}
+
+#[test]
+fn the_notebook_settings_table() {
+    // A single row (`id = 1`): the folder (`NULL` for `VT_NOTES_DIR`, at most 1024 characters) and
+    // Automatic material, off unless saved on.
+    let fixture = Fixture::new();
+    let connection = fixture.inspect();
+    let columns = rows_as_json(
+        &connection,
+        "SELECT name, type, \"notnull\" FROM pragma_table_info('notebook_settings')",
+    );
+
+    assert_eq!(
+        columns,
+        [
+            json!(["id", "INTEGER", 1]),
+            json!(["folder", "VARCHAR(1024)", 0]),
+            json!(["auto_material", "BOOLEAN", 1]),
+            json!(["updated_at", "DATETIME", 1]),
+        ]
+    );
+    let refused = connection.execute(
+        "INSERT INTO notebook_settings (id, auto_material) VALUES (2, 1)",
+        [],
+    );
+    assert!(refused.is_err(), "a second row is refused");
+}
+
+#[tokio::test]
+async fn a_notebook_settings_row_without_automatic_material_reads_it_as_off() {
+    // `auto_material` defaults to false in the database itself, so a row written without it (by
+    // hand, or by a later revision's downgrade) means "only what you ask for".
+    let fixture = Fixture::new();
+    fixture
+        .inspect()
+        .execute("INSERT INTO notebook_settings (id) VALUES (1)", [])
+        .expect("inserted");
+
+    let saved = fixture.notebook().load().await.expect("loads");
+
+    assert_eq!(saved, Some(notebook_settings(None, false)));
+}
+
+#[test]
+fn unreadable_notebook_settings_fall_back() {
+    // A folder longer than 1024 characters, written past the api (SQLite does not enforce a
+    // `VARCHAR` length): the settings read as not saved, so `VT_NOTES_DIR` applies and Automatic
+    // material is off, with a warning. The next save from Settings repairs the row.
+    let fixture = Fixture::new();
+    let repository = fixture.notebook();
+    block_on(repository.save(&notebook_settings(Some("/home/learner/notes"), true)))
+        .expect("saves");
+    fixture
+        .inspect()
+        .execute(
+            "UPDATE notebook_settings SET folder = ?1",
+            [format!("/{}", "x".repeat(1024))],
+        )
+        .expect("changed");
+
+    let (loaded, logs) = capture(|| block_on(repository.load()));
+
+    assert_eq!(loaded.expect("loads"), None);
+    let warnings = logs.at("WARN");
+    assert_eq!(warnings.len(), 1, "{}", logs.text());
+    assert!(warnings[0].contains(UNREADABLE_NOTEBOOK), "{}", warnings[0]);
+    assert!(
+        warnings[0].contains("vt_api::adapters::sql::notebook_settings"),
+        "{}",
+        warnings[0]
+    );
+    let repaired = notebook_settings(Some("/media/usb/English"), false);
+    block_on(repository.save(&repaired)).expect("saves");
+    assert_eq!(block_on(repository.load()).expect("loads"), Some(repaired));
+}
+
+#[test]
+fn notebook_settings_read_stored_values_as_python_does() {
+    // A row changed past the api, column by column, after a save of `/home/learner/notes` with
+    // Automatic material on: what Python's repository loaded (`None`: unreadable, with a warning).
+    let notes = Some("/home/learner/notes");
+    let cases: [(&str, &str, Option<NotebookSettings>); 22] = [
+        ("folder", "''", Some(notebook_settings(None, true))),
+        ("folder", "'   '", Some(notebook_settings(None, true))),
+        (
+            "folder",
+            "' /x '",
+            Some(notebook_settings(Some("/x"), true)),
+        ),
+        ("folder", "42", Some(notebook_settings(Some("42"), true))),
+        ("folder", "4.5", Some(notebook_settings(Some("4.5"), true))),
+        (
+            "folder",
+            "x'2f78'",
+            Some(notebook_settings(Some("/x"), true)),
+        ),
+        ("folder", "x'ff'", None),
+        ("folder", "NULL", Some(notebook_settings(None, true))),
+        (
+            "folder",
+            "'/' || replace(hex(zeroblob(1023)), '00', 'x')",
+            Some(notebook_settings(
+                Some(&format!("/{}", "x".repeat(1023))),
+                true,
+            )),
+        ),
+        ("auto_material", "0", Some(notebook_settings(notes, false))),
+        ("auto_material", "1", Some(notebook_settings(notes, true))),
+        ("auto_material", "2", Some(notebook_settings(notes, true))),
+        ("auto_material", "-1", Some(notebook_settings(notes, true))),
+        ("auto_material", "0.5", Some(notebook_settings(notes, true))),
+        (
+            "auto_material",
+            "'0'",
+            Some(notebook_settings(notes, false)),
+        ),
+        ("auto_material", "'1'", Some(notebook_settings(notes, true))),
+        (
+            "auto_material",
+            "'true'",
+            Some(notebook_settings(notes, true)),
+        ),
+        ("auto_material", "''", Some(notebook_settings(notes, false))),
+        (
+            "auto_material",
+            "'false'",
+            Some(notebook_settings(notes, true)),
+        ),
+        (
+            "auto_material",
+            "x'00'",
+            Some(notebook_settings(notes, true)),
+        ),
+        (
+            "auto_material",
+            "x''",
+            Some(notebook_settings(notes, false)),
+        ),
+        (
+            "auto_material",
+            "'no'",
+            Some(notebook_settings(notes, true)),
+        ),
+    ];
+    for (column, value, expected) in cases {
+        let fixture = Fixture::new();
+        let repository = fixture.notebook();
+        block_on(repository.save(&notebook_settings(notes, true))).expect("saves");
+        fixture
+            .inspect()
+            .execute(
+                &format!("UPDATE notebook_settings SET {column} = {value}"),
+                [],
+            )
+            .unwrap_or_else(|error| panic!("{column} = {value}: {error}"));
+
+        let (loaded, logs) = capture(|| block_on(repository.load()));
+
+        let unreadable = expected.is_none();
+        assert_eq!(loaded.expect("loads"), expected, "{column} = {value}");
+        assert_eq!(
+            logs.at("WARN").len(),
+            usize::from(unreadable),
+            "{column} = {value}:\n{}",
+            logs.text()
+        );
+    }
+}
+
+#[test]
+fn a_notebook_folder_that_is_not_utf8_text_fails_the_load() {
+    // Text that is not UTF-8 in the folder column: Python's driver failed as it read the row, so
+    // the load fails (it is not "nothing saved").
+    let fixture = Fixture::new();
+    let repository = fixture.notebook();
+    block_on(repository.save(&notebook_settings(Some("/home/learner/notes"), true)))
+        .expect("saves");
+    fixture
+        .inspect()
+        .execute(
+            "UPDATE notebook_settings SET folder = CAST(x'2fff' AS TEXT)",
+            [],
+        )
+        .expect("changed");
+
+    let loaded = block_on(repository.load());
+
+    assert!(loaded.is_err(), "loaded {loaded:?}");
+}
+
+/// Another connection holds the write lock while the notebook settings are saved: the save waits
+/// for it instead of failing with "database is locked", and both writes land.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_notebook_settings_save_that_another_commits_under_waits_instead_of_failing() {
+    let fixture = Fixture::new();
+    let notebook = Arc::new(fixture.notebook());
+    let learner = fixture.learner();
+    notebook
+        .save(&notebook_settings(Some("/home/learner/notes"), false))
+        .await
+        .expect("saves");
+    learner
+        .save(&profile(CefrLevel::A2, ExplanationLanguage::English))
+        .await
+        .expect("saves");
+
+    let mut other = fixture.inspect();
+    let transaction = other
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .expect("the write lock");
+    transaction
+        .execute("UPDATE learner_profile SET level = 'B2'", [])
+        .expect("written");
+    let new_notebook = notebook_settings(Some("/media/usb/English"), true);
+    let saving = tokio::spawn({
+        let (notebook, new_notebook) = (Arc::clone(&notebook), new_notebook.clone());
+        async move { notebook.save(&new_notebook).await }
+    });
+    pause(HOLD).await;
+    transaction.commit().expect("committed");
+    saving
+        .await
+        .expect("not cancelled")
+        .expect("the save waited for the other connection");
+
+    assert_eq!(notebook.load().await.expect("loads"), Some(new_notebook));
+    assert_eq!(
+        learner.load().await.expect("loads"),
+        Some(profile(CefrLevel::B2, ExplanationLanguage::English))
     );
 }
 
