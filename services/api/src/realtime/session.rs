@@ -241,6 +241,32 @@ impl Speaker {
     }
 }
 
+/// A close in progress. Dropped however the close ends, it lets the providers go; dropped
+/// before the second phase began (the close cancelled), it runs that phase first.
+struct Closing<'a> {
+    session: &'a ConversationSession,
+    /// The second phase has begun: the tasks are aborted and the save started.
+    begun: bool,
+    /// The providers the conversation holds.
+    held: Option<Arc<Started>>,
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        if !self.begun {
+            let (record, started) = self.session.stop_everything();
+            if let Some(record) = record {
+                // Never on the closing runtime: it may be gone, or shutting down.
+                save_detached(Arc::clone(&self.session.notebook), record);
+            }
+            self.held = started;
+        }
+        if let Some(started) = self.held.take() {
+            self.session.release(&started);
+        }
+    }
+}
+
 #[derive(Default)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -339,7 +365,7 @@ impl ConversationSession {
             })?;
         let conversation = &models.conversation_task;
         let earlier = self.state().started.clone();
-        let (memory, record, gate_providers) = if let Some(earlier) = earlier {
+        let (memory, record, gate_providers) = if let Some(earlier) = &earlier {
             // Started again: the same conversation, its note and its hold on the provider.
             (
                 earlier.memory.clone(),
@@ -360,11 +386,9 @@ impl ConversationSession {
             if models.corrections_task.provider_id != conversation.provider_id {
                 gate_providers.push(models.corrections_task.provider_id.clone());
             }
-            for provider in &gate_providers {
-                self.notebook.conversation_opened(provider);
-            }
             (memory, Arc::new(Mutex::new(record)), gate_providers)
         };
+        let first = earlier.is_none();
         let started = Arc::new(Started {
             model: Arc::clone(&models.conversation),
             corrections_model: Arc::clone(&models.corrections),
@@ -377,7 +401,17 @@ impl ConversationSession {
             gate_providers,
         });
         {
+            // One step with the close's check: a session that began closing meanwhile opens
+            // nothing and says nothing, and one that did not is closed with what it opened.
             let mut state = self.state();
+            if state.closing {
+                return Ok(());
+            }
+            if first {
+                for provider in &started.gate_providers {
+                    self.notebook.conversation_opened(provider);
+                }
+            }
             state.started = Some(Arc::clone(&started));
             state.recognition = Some(speech.recognition.clone());
         }
@@ -675,6 +709,10 @@ impl ConversationSession {
     /// End the conversation: stop the reply and any transcription, give corrections in flight
     /// [`CLOSE_GRACE`] to finish, then save its note and let the providers go. Safe to call
     /// twice (`session.end`, then the socket).
+    ///
+    /// Its first phase may be cut short. The second always runs: when this future is dropped
+    /// (the api shutting down), its guard aborts every task, starts the save detached and lets
+    /// the providers go at once.
     pub async fn close(&self) {
         {
             let mut state = self.state();
@@ -683,6 +721,11 @@ impl ConversationSession {
             }
             state.closing = true;
         }
+        let mut closing = Closing {
+            session: self,
+            begun: false,
+            held: None,
+        };
         self.interrupt().await;
         // Transcriptions: whatever they hear now is dropped anyway.
         for task in std::mem::take(&mut self.state().transcriptions) {
@@ -690,10 +733,26 @@ impl ConversationSession {
         }
         self.corrections.close();
         let _ = tokio::time::timeout(CLOSE_GRACE, self.corrections.wait()).await;
-        let (reply, corrections, started) = {
+        let (record, started) = self.stop_everything();
+        closing.begun = true;
+        closing.held = started;
+        if let Some(record) = record {
+            let notebook = Arc::clone(&self.notebook);
+            // It runs to the end even if the close is dropped meanwhile.
+            let _ = tokio::spawn(async move { notebook.save_session(record).await }).await;
+        }
+        // The providers go once the note is written.
+        drop(closing);
+    }
+
+    /// The close's second phase, synchronous: every task aborted, and the record to save. The
+    /// session as it is now: a start that finished meanwhile is saved.
+    fn stop_everything(&self) -> (Option<SessionRecord>, Option<Arc<Started>>) {
+        let (reply, transcriptions, corrections, started) = {
             let mut state = self.state();
             (
                 state.reply.take(),
+                std::mem::take(&mut state.transcriptions),
                 std::mem::take(&mut state.corrections),
                 state.started.clone(),
             )
@@ -701,17 +760,18 @@ impl ConversationSession {
         if let Some(reply) = reply {
             reply.task.abort();
         }
-        for task in corrections {
+        for task in transcriptions.into_iter().chain(corrections) {
             task.abort();
         }
-        if let Some(started) = started {
-            let record = locked(&started.record).clone();
-            let notebook = Arc::clone(&self.notebook);
-            // It runs to the end even if this close is cancelled meanwhile.
-            let _ = tokio::spawn(async move { notebook.save_session(record).await }).await;
-            for provider in &started.gate_providers {
-                self.notebook.conversation_closed(provider);
-            }
+        let record = started
+            .as_ref()
+            .map(|started| locked(&started.record).clone());
+        (record, started)
+    }
+
+    fn release(&self, started: &Started) {
+        for provider in &started.gate_providers {
+            self.notebook.conversation_closed(provider);
         }
     }
 
@@ -1088,6 +1148,53 @@ impl ConversationSession {
             ),
         )
         .await
+    }
+}
+
+/// Notes being written after their conversation's close was cut short, each on a thread of its
+/// own (Python's `_SAVING`): the api's exit waits for them.
+static SAVING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// `record` saved on a thread with its own runtime: the note is written even when the runtime
+/// that closed the conversation is gone or shutting down.
+fn save_detached(notebook: Arc<dyn SessionNotebook>, record: SessionRecord) {
+    let spawned = std::thread::Builder::new()
+        .name("vt-save-note".to_owned())
+        .spawn(move || {
+            match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime.block_on(notebook.save_session(record)),
+                Err(error) => {
+                    tracing::error!("A conversation's note could not be saved: {error}");
+                }
+            }
+        });
+    match spawned {
+        Ok(saving) => {
+            let mut saves = locked(&SAVING);
+            saves.retain(|save| !save.is_finished());
+            saves.push(saving);
+        }
+        Err(error) => tracing::error!("A conversation's note could not be saved: {error}"),
+    }
+}
+
+/// Returns once every note a cut-short close is still writing is written, or `timeout` has
+/// passed.
+pub async fn notes_written(timeout: Duration) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let writing = {
+            let mut saves = locked(&SAVING);
+            saves.retain(|save| !save.is_finished());
+            saves.len()
+        };
+        if writing == 0 || tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 
