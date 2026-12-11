@@ -51,6 +51,20 @@ pub fn long_answers(use_proxy: bool, connect: Duration) -> reqwest::Client {
         .expect("a client from a valid TLS configuration")
 }
 
+/// [`long_answers`] that follows no redirect, as the Python api's httpx clients did not (the
+/// local engines).
+///
+/// # Panics
+/// Never: the TLS configuration is built from constants.
+#[must_use]
+pub fn long_answers_without_redirects(use_proxy: bool, connect: Duration) -> reqwest::Client {
+    builder(use_proxy)
+        .connect_timeout(connect)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("a client from a valid TLS configuration")
+}
+
 /// [`client_with`] that follows no redirect: the caller decides where an answer leads.
 ///
 /// # Panics

@@ -22,7 +22,7 @@ use crate::container::Container;
 use crate::http::body::PathParams;
 use crate::http::cors::Cors;
 use crate::http::errors::{ApiError, Unhandled, text_response};
-use crate::http::{health, hosts, learner, llm, openapi, static_ui};
+use crate::http::{health, hosts, learner, llm, openapi, speech, static_ui};
 
 /// What a route does.
 #[derive(Debug, Clone, Copy)]
@@ -41,13 +41,22 @@ enum Handler {
     TestConnection,
     GetLearner,
     SaveLearner,
+    GetSpeechSettings,
+    SaveSpeechSettings,
+    SpeechModels,
+    DownloadModel,
+    CancelDownload,
+    UninstallModel,
+    Voices,
+    PreviewVoice,
+    SpeechStatus,
 }
 
 /// Every route, in the order the Python app registered them (`/openapi.json` first, then the
-/// health, LLM and learner routers), with its methods: the first route whose path matches names
+/// health, LLM, learner and speech routers), with its methods: the first route whose path matches names
 /// the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
 /// `FastAPI`'s own routes answer only their method.
-const TABLE: [(&[Method], &str, Handler); 14] = [
+const TABLE: [(&[Method], &str, Handler); 23] = [
     (
         &[Method::GET, Method::HEAD],
         "/openapi.json",
@@ -82,6 +91,35 @@ const TABLE: [(&[Method], &str, Handler); 14] = [
     (&[Method::POST], "/v1/llm/test", Handler::TestConnection),
     (&[Method::GET], "/v1/learner", Handler::GetLearner),
     (&[Method::PUT], "/v1/learner", Handler::SaveLearner),
+    (
+        &[Method::GET],
+        "/v1/speech/settings",
+        Handler::GetSpeechSettings,
+    ),
+    (
+        &[Method::PUT],
+        "/v1/speech/settings",
+        Handler::SaveSpeechSettings,
+    ),
+    (&[Method::GET], "/v1/speech/models", Handler::SpeechModels),
+    (
+        &[Method::POST],
+        "/v1/speech/models/{key}/download",
+        Handler::DownloadModel,
+    ),
+    (
+        &[Method::DELETE],
+        "/v1/speech/models/{key}/download",
+        Handler::CancelDownload,
+    ),
+    (
+        &[Method::DELETE],
+        "/v1/speech/models/{key}",
+        Handler::UninstallModel,
+    ),
+    (&[Method::GET], "/v1/speech/voices", Handler::Voices),
+    (&[Method::POST], "/v1/speech/preview", Handler::PreviewVoice),
+    (&[Method::GET], "/v1/speech/status", Handler::SpeechStatus),
 ];
 
 struct AppState {
@@ -246,6 +284,15 @@ async fn call(
         Handler::TestConnection => llm::test_connection(container, request).await,
         Handler::GetLearner => learner::get_learner(container).await,
         Handler::SaveLearner => learner::save_learner(container, request).await,
+        Handler::GetSpeechSettings => speech::get_settings(container).await,
+        Handler::SaveSpeechSettings => speech::save_settings(container, request).await,
+        Handler::SpeechModels => speech::get_models(container).await,
+        Handler::DownloadModel => speech::download_model(container, &params, request).await,
+        Handler::CancelDownload => speech::cancel_download(container, &params).await,
+        Handler::UninstallModel => speech::uninstall_model(container, &params).await,
+        Handler::Voices => speech::get_voices(container, request.uri().query()).await,
+        Handler::PreviewVoice => speech::preview_voice(container, request).await,
+        Handler::SpeechStatus => speech::speech_status(container).await,
     }
 }
 

@@ -11,7 +11,7 @@ use super::errors::ApiError;
 use crate::adapters::python_json::{self, Failure, PyValue};
 
 /// The names of the routes' path parameters.
-const PARAM_NAMES: [&str; 2] = ["provider_id", "task"];
+const PARAM_NAMES: [&str; 3] = ["provider_id", "task", "key"];
 
 /// The path parameters the router matched, by name, in the template's order.
 #[derive(Debug, Clone, Default)]

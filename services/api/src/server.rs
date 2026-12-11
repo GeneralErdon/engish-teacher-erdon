@@ -91,6 +91,8 @@ impl RunningApi {
             }
         };
         tracing::info!("Waiting for application shutdown.");
+        // A running download stops, and its files are cleaned up, before the clients close.
+        resources.close().await;
         drop(resources);
         tracing::info!("Application shutdown complete.");
         match served {

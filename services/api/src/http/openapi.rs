@@ -28,6 +28,15 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/v1/llm/models"),
     ("PUT", "/v1/llm/tasks/{task}"),
     ("POST", "/v1/llm/test"),
+    ("GET", "/v1/speech/settings"),
+    ("PUT", "/v1/speech/settings"),
+    ("GET", "/v1/speech/models"),
+    ("POST", "/v1/speech/models/{key}/download"),
+    ("DELETE", "/v1/speech/models/{key}/download"),
+    ("DELETE", "/v1/speech/models/{key}"),
+    ("GET", "/v1/speech/voices"),
+    ("POST", "/v1/speech/preview"),
+    ("GET", "/v1/speech/status"),
 ];
 
 /// The document `GET /openapi.json` answers: the committed one, without [`LOCAL_PATHS`] unless
