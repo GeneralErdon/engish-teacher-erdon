@@ -2,4 +2,5 @@
 
 pub mod conversation;
 pub mod corrections;
+pub mod notebook;
 pub mod prompts;

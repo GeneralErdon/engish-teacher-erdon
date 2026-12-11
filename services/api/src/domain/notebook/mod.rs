@@ -2,6 +2,7 @@
 //! note, and the rest of the folder, arrive in milestone 3.
 
 pub mod answers;
+pub mod exercises;
 pub mod frontmatter;
 pub mod guides;
 pub mod memory;

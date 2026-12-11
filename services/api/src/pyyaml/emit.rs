@@ -25,7 +25,8 @@ pub const MAX_EMIT_TEXT: usize = 16 * 1024 * 1024;
 /// Why a value is not written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmitError {
-    /// A value that holds itself (ruling: Python recursed until it raised).
+    /// A value that holds itself (ruling: Python recursed until it raised), or, in the Notes
+    /// pass's JSON-mode dump, bytes that are not UTF-8.
     Unrepresentable(String),
     /// More than [`MAX_EMIT_NODES`] nodes, or more than [`MAX_EMIT_TEXT`] bytes of scalar text,
     /// aliases expanded (ruling: Python hung).
