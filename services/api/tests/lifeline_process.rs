@@ -1,0 +1,446 @@
+//! The api as a process in local mode, translated from `tests/integration/test_lifeline_process.py`
+//! (anti-goals: "A process outlives the app", "A conversation's note is lost on exit", "Anything on
+//! the computer other than the app can use the local api"). The real binary runs with a pipe on
+//! its stdin, as the desktop app gives it.
+//!
+//! What changed:
+//! - Python ran its entry point on a stand-in app (`local_api.py`) with a WebSocket conversation
+//!   that wrote a "note" after its client left, and a lifespan that recorded its steps. The Rust
+//!   api has no conversation yet: the open work a graceful shutdown must let finish is a
+//!   `POST /v1/llm/test` waiting on a provider, and the container's close shows as the database's
+//!   write-ahead log, which SQLite deletes when the last connection closes.
+//! - `a_shutdown_that_hangs_is_forced_out`: Python's stand-in hung its lifespan forever and
+//!   shortened the forced exit to 1 s. The binary cannot be patched, and nothing after the
+//!   graceful shutdown can be made to hang from outside. A request that never finishes hangs the
+//!   graceful shutdown instead: the api must give up on it after 12 s and still end within the
+//!   app's 15 s. The 20 s forced exit itself is checked in `lifeline.rs`.
+//! - The forced exit's arming (`forced exit armed: 20 s`) cannot be seen from outside.
+
+mod process_support;
+
+use std::fs::{self, File};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use process_support::{
+    APP_EXIT, ApiSetup, BINARY, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop, SHUTTING_DOWN, STARTUP,
+    child_role, clean_environment, finished, record, request, rerun, steps,
+    test_the_provider_in_the_background, wait_for, wal_of,
+};
+use tempfile::TempDir;
+use vt_api::lifeline::watch_stdin;
+use vt_api::server::GRACEFUL_SHUTDOWN;
+
+#[test]
+fn closing_stdin_shuts_the_api_down_gracefully() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let provider = FakeProvider::start();
+    let mut setup = ApiSetup::new(folder.path(), true);
+    setup.set("VT_LLM_BASE_URL", provider.base_url.clone());
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let open = test_the_provider_in_the_background(api.address);
+    assert!(
+        provider.wait_for_requests(1, Duration::from_secs(10)),
+        "{}",
+        api.report()
+    );
+
+    api.close_stdin(); // the desktop app is closing
+    let closed = Instant::now();
+
+    // Shutting down: no new connection is taken, the open request still runs.
+    assert!(
+        wait_for(Duration::from_secs(5), || api
+            .api_log()
+            .contains(SHUTTING_DOWN)),
+        "{}",
+        api.report()
+    );
+    assert!(
+        request(
+            api.address,
+            "GET",
+            "/healthz",
+            &[],
+            None,
+            Duration::from_secs(2)
+        )
+        .is_err(),
+        "a new request was answered during the shutdown"
+    );
+    thread::sleep(Duration::from_millis(500));
+    provider.release();
+    let (answer, _) = open.recv_timeout(APP_EXIT).expect("the open request ended");
+    let reply = answer.expect("the open request got its answer");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["ok"], true, "{}", reply.text());
+    assert_eq!(reply.json()["reply"], FakeProvider::REPLY);
+    let Some(status) = api.wait_exit(APP_EXIT.saturating_sub(closed.elapsed())) else {
+        panic!(
+            "the api still runs {APP_EXIT:?} after its stdin closed:\n{}",
+            api.report()
+        );
+    };
+
+    assert!(status.success(), "{status}:\n{}", api.report());
+    // The container closed (its database too), and the process ended by itself.
+    assert!(
+        !wal_of(&setup.database()).exists(),
+        "the database was closed"
+    );
+    let written = api.api_log();
+    assert!(written.contains(&finished(api.pid())), "{}", api.report());
+    assert!(!written.contains(GRACEFUL_TIMEOUT), "{}", api.report());
+}
+
+/// The app's part in `a_crash_of_the_app_stops_the_api`: start the api with a pipe on its stdin
+/// (its environment is this process's), record its pid, and hold the pipe until killed.
+fn play_the_app() -> ! {
+    let stderr = std::env::var_os("LIFELINE_TEST_API_STDERR").expect("the api's stderr file");
+    let mut api = Command::new(BINARY)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(File::create(stderr).expect("the api's stderr"))
+        .spawn()
+        .expect("the api starts");
+    record(&format!("api {}", api.id()));
+    // Held until this process dies: `Child::wait` would close the pipe first.
+    let _lifeline = api.stdin.take();
+    let _ = api.wait();
+    std::process::exit(0)
+}
+
+/// A process this test did not start itself, killed when dropped if it still runs.
+#[cfg(unix)]
+struct Stray(u32);
+
+#[cfg(unix)]
+impl Stray {
+    fn alive(&self) -> bool {
+        Command::new("kill")
+            .args(["-0", &self.0.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Stray {
+    fn drop(&mut self) {
+        if self.alive() {
+            let _ = Command::new("kill")
+                .args(["-KILL", &self.0.to_string()])
+                .status();
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crash_of_the_app_stops_the_api() {
+    // The app is killed: nothing closes the pipe but the system. The api still stops, and
+    // gracefully.
+    if child_role().is_some() {
+        play_the_app();
+    }
+    let folder = TempDir::new().expect("a temporary folder");
+    let setup = ApiSetup::new(folder.path(), true);
+    let record_file = folder.path().join("record.txt");
+    let api_stderr = folder.path().join("api-stderr.txt");
+    let mut command = rerun("a_crash_of_the_app_stops_the_api", "app", &record_file);
+    clean_environment(&mut command);
+    command
+        .envs(setup.env())
+        .env("LIFELINE_TEST_API_STDERR", &api_stderr)
+        .current_dir(&setup.cwd)
+        .stdin(Stdio::null());
+    let mut app = KillOnDrop(command.spawn().expect("the app starts"));
+    let mut pid = None;
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            pid = steps(&record_file)
+                .iter()
+                .find_map(|step| step.strip_prefix("api ")?.parse().ok());
+            pid.is_some()
+        }),
+        "the app never started the api"
+    );
+    let api = Stray(pid.expect("the api's pid"));
+    // The app waits on the api: the app gone means the api is too.
+    let mut app_gone = false;
+    let up = wait_for(STARTUP, || {
+        app_gone = !matches!(app.0.try_wait(), Ok(None));
+        app_gone
+            || request(
+                setup.address(),
+                "GET",
+                "/healthz",
+                &[],
+                None,
+                Duration::from_secs(1),
+            )
+            .is_ok_and(|reply| reply.status == 200)
+    });
+    assert!(
+        up && !app_gone,
+        "the api did not answer:\n{}",
+        fs::read_to_string(&api_stderr).unwrap_or_default()
+    );
+
+    app.0.kill().expect("the app is killed");
+    let _ = app.0.wait();
+
+    assert!(
+        wait_for(APP_EXIT, || setup.api_log().contains(&finished(api.0))),
+        "the api did not stop gracefully:\n{}\n{}",
+        fs::read_to_string(&api_stderr).unwrap_or_default(),
+        setup.api_log()
+    );
+    assert!(
+        wait_for(Duration::from_secs(5), || !api.alive()),
+        "the api outlived the app"
+    );
+    assert!(
+        !wal_of(&setup.database()).exists(),
+        "the database was closed"
+    );
+}
+
+#[test]
+fn a_shutdown_that_hangs_is_forced_out() {
+    // The app is gone, its 15 s kill with it, and the graceful shutdown hangs on a request that
+    // never finishes. The api waits for it for the graceful shutdown's 12 s, not less, then gives
+    // up on it, closes the container and exits, within the app's 15 s.
+    let folder = TempDir::new().expect("a temporary folder");
+    let provider = FakeProvider::start(); // never released
+    let mut setup = ApiSetup::new(folder.path(), true);
+    setup.set("VT_LLM_BASE_URL", provider.base_url.clone());
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let open = test_the_provider_in_the_background(api.address);
+    assert!(
+        provider.wait_for_requests(1, Duration::from_secs(10)),
+        "{}",
+        api.report()
+    );
+
+    api.close_stdin(); // the app is gone
+    let closed = Instant::now();
+    let Some(status) = api.wait_exit(APP_EXIT) else {
+        panic!(
+            "the api still runs {APP_EXIT:?} after its stdin closed:\n{}",
+            api.report()
+        );
+    };
+    let took = closed.elapsed();
+
+    let not_before = GRACEFUL_SHUTDOWN.saturating_sub(Duration::from_millis(500));
+    assert!(took >= not_before, "it gave up after {took:?}");
+    assert!(status.success(), "{status}:\n{}", api.report());
+    let (answer, ended) = open
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the open request ended with the api");
+    // Cancelled, it is answered as uvicorn answered a cancelled task: a bare 500, logged.
+    let reply = answer.expect("the cancelled request is answered");
+    assert_eq!(reply.status, 500, "{}", reply.text());
+    assert!(
+        api.api_log().contains(&format!(
+            "{} - \"POST /v1/llm/test HTTP/1.1\" 500",
+            reply.client
+        )),
+        "{}",
+        api.report()
+    );
+    assert!(
+        ended.duration_since(closed) >= not_before,
+        "the open request was cut before the graceful shutdown's end"
+    );
+    let written = api.api_log();
+    assert!(
+        written
+            .lines()
+            .any(|line| line.contains(" ERROR ") && line.contains(GRACEFUL_TIMEOUT)),
+        "{}",
+        api.report()
+    );
+    assert!(written.contains(&finished(api.pid())), "{}", api.report());
+    assert!(
+        !wal_of(&setup.database()).exists(),
+        "the database was closed"
+    );
+}
+
+#[test]
+fn a_stdin_closed_during_startup_still_shuts_down_gracefully() {
+    // The app closed (or crashed) while the api was starting: the api does not run on, and what
+    // it opened is still closed.
+    let folder = TempDir::new().expect("a temporary folder");
+    let setup = ApiSetup::new(folder.path(), true);
+    let mut api = setup.spawn(Stdio::null());
+
+    let status = api.exits_within(STARTUP);
+
+    assert!(status.success(), "{status}:\n{}", api.report());
+    assert!(setup.database().exists(), "the api started");
+    assert!(
+        !wal_of(&setup.database()).exists(),
+        "the database was closed"
+    );
+    assert!(
+        api.api_log().contains(&finished(api.pid())),
+        "{}",
+        api.report()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn docker_mode_runs_on_without_a_stdin() {
+    // In Docker the api's stdin is `/dev/null` (no `-i`): it must keep serving.
+    let folder = TempDir::new().expect("a temporary folder");
+    let setup = ApiSetup::new(folder.path(), false);
+    let mut api = setup.spawn(Stdio::null());
+    api.wait_until_up();
+
+    thread::sleep(Duration::from_secs(1));
+
+    assert!(api.running(), "{}", api.report());
+    let other_name = request(
+        api.address,
+        "GET",
+        "/healthz",
+        &[("Host", "voice-tutor.lan")],
+        None,
+        Duration::from_secs(5),
+    )
+    .expect("an answer");
+    assert_eq!(other_name.status, 200);
+    api.signal("TERM"); // `docker stop`
+    let status = api.exits_within(APP_EXIT);
+    // Gracefully: the shutdown's lines, the database closed.
+    assert!(status.success(), "{status}:\n{}", api.report());
+    let written = api.api_log();
+    assert!(written.contains(SHUTTING_DOWN), "{}", api.report());
+    assert!(written.contains(&finished(api.pid())), "{}", api.report());
+    assert!(
+        !wal_of(&setup.database()).exists(),
+        "the database was closed"
+    );
+}
+
+#[test]
+fn local_mode_refuses_other_hosts_over_the_network() {
+    // Through the real server: a page whose name was rebound to 127.0.0.1 reaches the api's port,
+    // but sends its own name.
+    let folder = TempDir::new().expect("a temporary folder");
+    let setup = ApiSetup::new(folder.path(), true);
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let rebound = format!("evil.example:{}", setup.port);
+    let ask = |path: &str, headers: &[(&str, &str)]| {
+        request(
+            api.address,
+            "GET",
+            path,
+            headers,
+            None,
+            Duration::from_secs(5),
+        )
+        .expect("an answer")
+    };
+
+    let refused = ask("/healthz", &[("Host", &rebound)]);
+    assert_eq!(refused.status, 400);
+    assert_eq!(refused.text(), "Invalid host header");
+    assert_eq!(ask("/healthz", &[]).status, 200);
+    // A WebSocket handshake is refused the same way, before any route.
+    let handshake = ask(
+        "/test/conversation",
+        &[
+            ("Host", &rebound),
+            ("Upgrade", "websocket"),
+            ("Connection", "Upgrade"),
+            ("Sec-WebSocket-Key", "AAAAAAAAAAAAAAAAAAAAAA=="),
+            ("Sec-WebSocket-Version", "13"),
+        ],
+    );
+    assert_eq!(handshake.status, 400);
+
+    api.close_stdin();
+    let status = api.exits_within(APP_EXIT);
+    assert!(status.success(), "{status}:\n{}", api.report());
+}
+
+// ---------------------------------------------------------------- an exit with stdin still open
+
+/// The status the child below exits with. Not 3: on Windows an abort exits with 3.
+const OWN_STATUS: i32 = 5;
+
+/// The lifeline armed as the api arms it, over the stdin the test holds open. Once its watcher
+/// waits in its read, the process exits by itself, as the api does when its start fails. It never
+/// asks its watcher to stop.
+fn exit_while_the_watcher_waits() -> ! {
+    let _watcher = watch_stdin(None, || record("ended"));
+    thread::sleep(Duration::from_millis(300));
+    record("waiting");
+    std::process::exit(OWN_STATUS)
+}
+
+#[test]
+fn exiting_while_the_lifeline_waits_is_a_clean_exit() {
+    // The maintainer's AppImage: the api exits for a reason of its own while the app still holds
+    // its stdin. Its watcher, waiting in its read, must not turn that exit into an abort or a hang.
+    if child_role().is_some() {
+        exit_while_the_watcher_waits();
+    }
+    let folder = TempDir::new().expect("a temporary folder");
+    let record_file = folder.path().join("record.txt");
+    let mut child = KillOnDrop(
+        rerun(
+            "exiting_while_the_lifeline_waits_is_a_clean_exit",
+            "exit",
+            &record_file,
+        )
+        .stdin(Stdio::piped()) // held open until the child is gone
+        .spawn()
+        .expect("the child starts"),
+    );
+
+    let mut status = None;
+    let exited = wait_for(APP_EXIT, || {
+        status = child.0.try_wait().expect("the child's status");
+        status.is_some()
+    });
+
+    assert!(exited, "the child still runs {APP_EXIT:?} on");
+    // Its own status, never a signal; it exited while the watcher waited, and an open stdin was
+    // never taken for its end.
+    assert_eq!(status.and_then(|status| status.code()), Some(OWN_STATUS));
+    assert_eq!(steps(&record_file), ["waiting"]);
+}
+
+#[test]
+fn a_failed_startup_exits_by_itself_while_the_app_holds_stdin() {
+    // The real binary in local mode, as the maintainer's AppImage ran it: the start fails (here,
+    // a broken key file) while the app still holds the api's stdin, waiting for it to answer. The
+    // api exits by itself, with a status the app can read, and no abort.
+    let folder = TempDir::new().expect("a temporary folder");
+    let mut setup = ApiSetup::new(folder.path(), true);
+    setup.unset("VT_LOG_DIR"); // the console, as the app's console log has it
+    fs::write(setup.key_file(), "not a key\n").expect("a broken key file");
+    let mut api = setup.spawn(Stdio::piped()); // held open until the api is gone
+
+    let status = api.exits_within(STARTUP);
+
+    let errors = api.stderr();
+    assert_eq!(status.code(), Some(1), "{status}:\n{errors}"); // never a signal
+    assert!(
+        errors.contains(&setup.key_file().display().to_string())
+            && errors.contains("must be 32 random bytes in base64"),
+        "the failure meant:\n{errors}"
+    );
+    assert!(!errors.contains("panicked"), "{errors}");
+}
