@@ -577,12 +577,15 @@ pub fn not_started() -> ErrorEvent {
 /// - [`Socket::hold`] makes the next send of an event of one type wait for [`Socket::release`]:
 ///   the frame is on its way when something else happens ([`Socket::held`] is set meanwhile).
 /// - [`Socket::frames`] keeps events and audio in the one order they were sent in.
+/// - [`Socket::set_audio_delay`] makes each audio chunk take longer to send than an event, as a
+///   chunk of the voice is bigger than an event.
 pub struct Socket {
     events: Mutex<Vec<ServerEvent>>,
     refused: Mutex<Vec<ServerEvent>>,
     audio: Mutex<Vec<Bytes>>,
     frames: Mutex<Vec<Frame>>,
     yields: AtomicBool,
+    audio_delay: AtomicUsize,
     gone: AtomicBool,
     hold: Mutex<Option<&'static str>>,
     held: Mutex<Signal>,
@@ -599,6 +602,7 @@ impl Socket {
             audio: Mutex::new(Vec::new()),
             frames: Mutex::new(Vec::new()),
             yields: AtomicBool::new(false),
+            audio_delay: AtomicUsize::new(0),
             gone: AtomicBool::new(false),
             hold: Mutex::new(None),
             held: Mutex::new(Signal::new()),
@@ -609,6 +613,11 @@ impl Socket {
 
     pub fn set_yields(&self, yields: bool) {
         self.yields.store(yields, Ordering::SeqCst);
+    }
+
+    /// Each audio chunk lets other tasks run `yields` more times before it lands.
+    pub fn set_audio_delay(&self, yields: usize) {
+        self.audio_delay.store(yields, Ordering::SeqCst);
     }
 
     pub fn set_gone(&self, gone: bool) {
@@ -650,6 +659,9 @@ impl Socket {
                 let socket = Arc::clone(&socket);
                 async move {
                     if socket.yields.load(Ordering::SeqCst) {
+                        tokio::task::yield_now().await;
+                    }
+                    for _ in 0..socket.audio_delay.load(Ordering::SeqCst) {
                         tokio::task::yield_now().await;
                     }
                     let result = if socket.gone.load(Ordering::SeqCst) {

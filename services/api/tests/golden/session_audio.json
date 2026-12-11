@@ -1,0 +1,3918 @@
+{
+ "scenarios": [
+  {
+   "name": "a sentence is spoken while the next is written",
+   "chat": {
+    "reply": [
+     "Nice! ",
+     "What did you do?"
+    ]
+   },
+   "chat_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice! "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 400
+     }
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "audio": "did"
+    },
+    {
+     "audio": "you"
+    },
+    {
+     "audio": "do?"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 300,
+      "first_audio_ms": 200
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "two sentences spoken after the text",
+   "chat": {
+    "reply": [
+     "Hello there. ",
+     "How are you?"
+    ]
+   },
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Hello there. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "How are you?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Hello there. How are you?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hello"
+    },
+    {
+     "audio": "there."
+    },
+    {
+     "audio": "How"
+    },
+    {
+     "audio": "are"
+    },
+    {
+     "audio": "you?"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": 400
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Hello there.",
+    "How are you?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Hello there. How are you?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "interrupting stops the voice",
+   "tts_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "interrupt"
+    ],
+    [
+     "release_tts"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": true
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "interrupting while writing stops the voice too",
+   "chat": {
+    "reply": [
+     "Nice! ",
+     "What did you do?"
+    ]
+   },
+   "chat_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "interrupt"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice! "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! ",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! ",
+     "interrupted": true
+    }
+   ]
+  },
+  {
+   "name": "interrupting before the voice starts",
+   "chat_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "interrupt"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 200
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice",
+     "interrupted": true
+    }
+   ]
+  },
+  {
+   "name": "the voice fails on its first word",
+   "chat": {
+    "reply": [
+     "Nice to meet you!"
+    ]
+   },
+   "tts_fail_after": 0,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice to meet you!"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice to meet you!",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice to meet you!"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice to meet you!",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the voice fails on its second word",
+   "chat": {
+    "reply": [
+     "Nice to meet you!"
+    ]
+   },
+   "tts_fail_after": 1,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice to meet you!"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice to meet you!",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": 400
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice to meet you!"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice to meet you!",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the voice fails while the reply is still written",
+   "chat": {
+    "reply": [
+     "Nice! ",
+     "What did you do?"
+    ]
+   },
+   "chat_hold": true,
+   "tts_fail_after": 0,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice! "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the voice fails on the reply's last sentence",
+   "chat": {
+    "reply": [
+     "Hi. ",
+     "What did you do?"
+    ]
+   },
+   "tts_fail_after": 1,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Hi. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Hi. What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hi."
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": 400
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Hi.",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Hi. What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "a reply that fails once its voice began",
+   "chat": {
+    "reply": [
+     "Nice! ",
+     "What did you do?"
+    ],
+    "fail_after": 2
+   },
+   "chat_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice! "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "llm_failed",
+      "message": "The connection dropped.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": true
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the voice fails, then its reply is interrupted",
+   "chat": {
+    "reply": [
+     "Hello there. ",
+     "How are you?"
+    ]
+   },
+   "chat_hold": true,
+   "tts_fail_after": 1,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "interrupt"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Hello there. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hello"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Hello there. ",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Hello there."
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Hello there. ",
+     "interrupted": true
+    }
+   ]
+  },
+  {
+   "name": "the voice fails, then its reply fails",
+   "chat": {
+    "reply": [
+     "Hello there. ",
+     "How are you?"
+    ],
+    "fail_after": 2
+   },
+   "chat_hold": true,
+   "tts_fail_after": 1,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Hello there. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hello"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "How are you?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "llm_failed",
+      "message": "The connection dropped.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Hello there."
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the voice fails, then a new message comes",
+   "chat": {
+    "reply": [
+     "Hello there. ",
+     "How are you?"
+    ]
+   },
+   "chat_hold": true,
+   "tts_fail_after": 1,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Wait"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Hello there. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hello"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Hello there. ",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "Wait",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Hello there. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "How are you?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Hello there. How are you?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 700
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t2",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hello"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "tts_failed",
+      "message": "The tutor's voice failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t2",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": 500
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Hello there.",
+    "Hello there."
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Hello there. ",
+     "interrupted": true
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Wait",
+     "tutor": "Hello there. How are you?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the client goes away while the tutor speaks and writes",
+   "chat": {
+    "reply": [
+     "Hello there friend. ",
+     "How are you?"
+    ]
+   },
+   "chat_hold": true,
+   "tts_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "gone"
+    ],
+    [
+     "release_tts"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_chat"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Hello there friend. "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Hello"
+    }
+   ],
+   "refused": [
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "How are you?"
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "said": [
+    "Hello there friend."
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Hello there friend. How are you?",
+     "interrupted": true
+    }
+   ]
+  },
+  {
+   "name": "the client goes away while the tutor speaks the rest",
+   "tts_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "gone"
+    ],
+    [
+     "release_tts"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    }
+   ],
+   "refused": [
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t1",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": 400
+    }
+   ],
+   "said": [
+    "Nice!",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "a new message while the tutor speaks",
+   "tts_hold": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Wait, one more thing"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_tts"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "Wait, one more thing",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t2",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "audio": "did"
+    },
+    {
+     "audio": "you"
+    },
+    {
+     "audio": "do?"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t2",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": 400
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!",
+    "What did you do?",
+    "Nice!",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Wait, one more thing",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "a new message while the tutor speaks, on a socket that yields",
+   "tts_hold": true,
+   "send_yields": true,
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Wait, one more thing"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release_tts"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 200
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t1",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t1",
+      "interrupted": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "Wait, one more thing",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 200
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t2",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "audio": "did"
+    },
+    {
+     "audio": "you"
+    },
+    {
+     "audio": "do?"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t2",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 300,
+      "first_audio_ms": 400
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!",
+    "What did you do?",
+    "Nice!",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Wait, one more thing",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the voice switched on, then off",
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "update",
+     true
+    ],
+    [
+     "text",
+     "Hello again"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "update",
+     false
+    ],
+    [
+     "text",
+     "Bye"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "Hello",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "Hello again",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.started",
+      "turn_id": "t2",
+      "sample_rate": 24000
+     }
+    },
+    {
+     "audio": "Nice!"
+    },
+    {
+     "audio": "What"
+    },
+    {
+     "audio": "did"
+    },
+    {
+     "audio": "you"
+    },
+    {
+     "audio": "do?"
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.audio.done",
+      "turn_id": "t2",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": 400
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t3",
+      "text": "Bye",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t3",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t3",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t3",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t3",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t3",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [
+    "Nice!",
+    "What did you do?"
+   ],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Hello again",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t3",
+     "source": "text",
+     "learner": "Bye",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "a reply with nothing to say",
+   "chat": {
+    "reply": [
+     "🙂 ",
+     "**…**"
+    ]
+   },
+   "steps": [
+    [
+     "start",
+     true
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "text",
+      "stt_ms": null,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "🙂 "
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "**…**"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "🙂 **…**",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "🙂 **…**",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "two spoken turns",
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    },
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    }
+   ],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t2",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "speech recognition fails, then answers",
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "stt",
+     "fail"
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "stt",
+     "ok"
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "stt_failed",
+      "message": "Speech recognition failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    },
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    }
+   ],
+   "gpu_asked": [],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "a turn on the GPU",
+   "on_gpu": true,
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have gone to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [],
+   "gpu_asked": [
+    "models--ggerganov--whisper.cpp/snapshots/0123/ggml-small.en-q8_0.bin"
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "voice",
+     "learner": "I have gone to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the GPU stops answering mid-conversation",
+   "on_gpu": true,
+   "gpu_unreachable": true,
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "speech_engine_unavailable",
+      "message": "whisper.cpp (GPU) stopped answering: Speaches transcribes the rest of this conversation.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    },
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    }
+   ],
+   "gpu_asked": [
+    "models--ggerganov--whisper.cpp/snapshots/0123/ggml-small.en-q8_0.bin"
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t2",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the GPU stops answering, and Speaches fails too",
+   "on_gpu": true,
+   "gpu_unreachable": true,
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "stt",
+     "fail"
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "stt",
+     "ok"
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "speech_engine_unavailable",
+      "message": "whisper.cpp (GPU) stopped answering: Speaches transcribes the rest of this conversation.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "stt_failed",
+      "message": "Speech recognition failed. Could not connect to http://localhost:8000/v1.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    },
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    }
+   ],
+   "gpu_asked": [
+    "models--ggerganov--whisper.cpp/snapshots/0123/ggml-small.en-q8_0.bin"
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  },
+  {
+   "name": "the GPU stops answering, and the conversation starts again",
+   "on_gpu": true,
+   "gpu_unreachable": true,
+   "steps": [
+    [
+     "start",
+     false
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "start",
+     false
+    ],
+    [
+     "say"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "frames": [
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "speech_engine_unavailable",
+      "message": "whisper.cpp (GPU) stopped answering: Speaches transcribes the rest of this conversation.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t1",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t1",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t1",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t1",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t1",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "session.ready",
+      "level": "B1",
+      "provider": "Ollama Cloud (environment)",
+      "model": "gpt-oss:120b"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "error",
+      "code": "speech_engine_unavailable",
+      "message": "whisper.cpp (GPU) stopped answering: Speaches transcribes the rest of this conversation.",
+      "retryable": true
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "transcript.final",
+      "turn_id": "t2",
+      "text": "I have went to the beach",
+      "source": "voice",
+      "stt_ms": 100,
+      "cut": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "Nice"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.delta",
+      "turn_id": "t2",
+      "text": "! What did you do?"
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "assistant.text.done",
+      "turn_id": "t2",
+      "text": "Nice! What did you do?",
+      "interrupted": false
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "turn.metrics",
+      "turn_id": "t2",
+      "first_token_ms": 100,
+      "reply_ms": 200,
+      "first_audio_ms": null
+     }
+    },
+    {
+     "event": {
+      "v": 1,
+      "type": "correction",
+      "turn_id": "t2",
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ],
+      "latency_ms": 300
+     }
+    }
+   ],
+   "refused": [],
+   "said": [],
+   "heard": [
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    },
+    {
+     "model": "whisper",
+     "wav_bytes": 16044,
+     "timeout_s": 31.5
+    }
+   ],
+   "gpu_asked": [
+    "models--ggerganov--whisper.cpp/snapshots/0123/ggml-small.en-q8_0.bin",
+    "models--ggerganov--whisper.cpp/snapshots/0123/ggml-small.en-q8_0.bin"
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "turn_id": "t2",
+     "source": "voice",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false
+    }
+   ]
+  }
+ ]
+}
