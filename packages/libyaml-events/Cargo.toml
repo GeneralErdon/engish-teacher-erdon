@@ -1,0 +1,20 @@
+[package]
+name = "vt-libyaml-events"
+description = "libyaml 0.2.5's event stream for the voice-tutor api, as PyYAML's CParser reads a str: the one place that calls unsafe-libyaml's C-style API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+unsafe-libyaml = { path = "../unsafe-libyaml", version = "=0.2.11" }
+
+# The workspace's lints, with unsafe code denied (not forbidden) so that the one FFI module can
+# allow it: unsafe-libyaml's API is `unsafe fn` throughout.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

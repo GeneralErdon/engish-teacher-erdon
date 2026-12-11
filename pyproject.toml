@@ -1,11 +1,12 @@
 # uv workspace root (virtual: it is not a package itself).
 # Members: shared contracts + the two Python services. One lockfile (uv.lock) for all of them.
+# Listed by name: `packages/` also holds Rust crates, which have no pyproject.toml.
 
 [tool.uv]
 required-version = ">=0.13"
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
+members = ["packages/contracts", "services/api", "services/pron"]
 
 # PEP 735 dependency groups. `uv sync` installs the `dev` group by default.
 [dependency-groups]

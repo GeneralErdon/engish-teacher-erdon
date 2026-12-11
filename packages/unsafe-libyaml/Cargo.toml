@@ -1,0 +1,20 @@
+# unsafe-libyaml 0.2.11 (https://github.com/dtolnay/unsafe-libyaml, MIT), vendored with the patch
+# PATCHES.md describes: libyaml 0.2.5's marks and messages, as PyYAML's CParser reports them.
+[package]
+edition = "2021"
+rust-version = "1.56"
+name = "unsafe-libyaml"
+version = "0.2.11"
+authors = ["David Tolnay <dtolnay@gmail.com>"]
+description = "libyaml transpiled to rust by c2rust"
+license = "MIT"
+repository = "https://github.com/dtolnay/unsafe-libyaml"
+publish = false
+
+[lib]
+doc-scrape-examples = false
+
+# c2rust's code assigns values it then overwrites; newer compilers warn about each one. A crate
+# from the registry has its lints capped, a path crate does not.
+[lints.rust]
+unused_assignments = "allow"

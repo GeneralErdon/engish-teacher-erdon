@@ -14,6 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 vt-contracts = { path = "../../packages/contracts" }
+vt-libyaml-events = { path = "../../packages/libyaml-events" }
 aes-gcm = "=0.11.1"
 async-trait = "=0.1.92"
 axum = { version = "=0.8.9", features = ["ws"] }

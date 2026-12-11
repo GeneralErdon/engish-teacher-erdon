@@ -1,0 +1,2 @@
+# Names clippy's doc_markdown would want in backticks; ".." keeps its default list.
+doc-valid-idents = ["PyYAML", "CPython", ".."]

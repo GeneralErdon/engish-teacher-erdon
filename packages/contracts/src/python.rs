@@ -117,8 +117,22 @@ pub fn float_repr(float: f64) -> String {
     if float.is_infinite() {
         return if float > 0.0 { "inf" } else { "-inf" }.to_owned();
     }
-    // `{:e}` gives the shortest digits that read back: `-1.5e-5`.
-    let scientific = format!("{float:e}");
+    // `{:e}` gives the shortest digits that read back: `-1.5e-5`. When two such strings are
+    // equally near, it takes the one above, where Python takes the even one; Rust's exact
+    // formatting rounds halves to even, so the same number of digits from it is Python's when it
+    // reads back too.
+    let mut scientific = format!("{float:e}");
+    let length = scientific.split('e').next().map_or(1, |mantissa| {
+        mantissa.chars().filter(char::is_ascii_digit).count()
+    });
+    let nearest = format!("{float:.*e}", length.saturating_sub(1));
+    if nearest != scientific
+        && nearest
+            .parse::<f64>()
+            .is_ok_and(|read| read.to_bits() == float.to_bits())
+    {
+        scientific = nearest;
+    }
     let (mantissa, exponent) = scientific
         .split_once('e')
         .unwrap_or((scientific.as_str(), "0"));
