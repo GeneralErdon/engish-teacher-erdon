@@ -183,3 +183,84 @@ pub struct VoicePreview {
     pub voice: String,
     pub speed: f64,
 }
+
+mod validation {
+    use serde_json::Value;
+
+    use super::{DownloadRequest, SpeechSettings, VoicePreview};
+    use crate::validate::{
+        Fields, FromJson, Issue, Loc, boolean, float_between, int_between, literal, string,
+    };
+
+    /// `tts_speed` and `speed`: `Field(ge=0.7, le=1.3)`.
+    fn speed(value: &Value, loc: Vec<Loc>) -> Result<f64, Issue> {
+        float_between(value, loc, 0.7, 1.3)
+    }
+
+    /// `max_turn_s`: `Field(ge=30, le=300)`.
+    fn max_turn_s(value: &Value, loc: Vec<Loc>) -> Result<i64, Issue> {
+        int_between(value, loc, 30, 300)
+    }
+
+    fn done<T>(fields: Fields<'_>, build: impl FnOnce() -> T) -> Result<T, Vec<Issue>> {
+        fields.finish()?;
+        Ok(build())
+    }
+
+    impl FromJson for SpeechSettings {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(
+                value,
+                &[
+                    "stt_model",
+                    "stt_engine",
+                    "stt_gpu_model",
+                    "tts_model",
+                    "tts_voice",
+                    "tts_speed",
+                    "max_turn_s",
+                ],
+            )?;
+            let stt_model = fields.required("stt_model", string);
+            let stt_engine = fields.required("stt_engine", literal);
+            let stt_gpu_model = fields.required("stt_gpu_model", string);
+            let tts_model = fields.required("tts_model", string);
+            let tts_voice = fields.required("tts_voice", string);
+            let tts_speed = fields.required("tts_speed", speed);
+            let max_turn_s = fields.required("max_turn_s", max_turn_s);
+            done(fields, || Self {
+                stt_model: stt_model.expect("checked"),
+                stt_engine: stt_engine.expect("checked"),
+                stt_gpu_model: stt_gpu_model.expect("checked"),
+                tts_model: tts_model.expect("checked"),
+                tts_voice: tts_voice.expect("checked"),
+                tts_speed: tts_speed.expect("checked"),
+                max_turn_s: max_turn_s.expect("checked"),
+            })
+        }
+    }
+
+    impl FromJson for DownloadRequest {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["activate"])?;
+            let activate = fields.optional("activate", false, boolean);
+            done(fields, || Self {
+                activate: activate.expect("checked"),
+            })
+        }
+    }
+
+    impl FromJson for VoicePreview {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["model", "voice", "speed"])?;
+            let model = fields.required("model", string);
+            let voice = fields.required("voice", string);
+            let speed = fields.required("speed", speed);
+            done(fields, || Self {
+                model: model.expect("checked"),
+                voice: voice.expect("checked"),
+                speed: speed.expect("checked"),
+            })
+        }
+    }
+}

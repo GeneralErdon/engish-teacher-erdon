@@ -3,8 +3,14 @@
 //!
 //! Locations are relative to the body; the HTTP layer puts `"body"` in front.
 
+use std::cmp::Ordering;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use jiter::{JsonErrorType, NumberInt};
+
+use crate::python::float_repr;
 
 /// One step of a location: a field name or a list index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,4 +365,252 @@ pub fn http_url(text: &str, loc: Vec<Loc>) -> Result<String, Issue> {
         ));
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+// ---------------------------------------------------------------- numbers
+
+/// `Field(ge=…, le=…)` on a float, read as pydantic reads a `float` in lax mode: a boolean, any
+/// number, or a string `float()` would read once trimmed (single underscores between characters
+/// allowed, as in `"1_0"`). `le` is checked first, so NaN fails it.
+///
+/// # Errors
+/// `float_type`, `float_parsing`, `less_than_equal` or `greater_than_equal`.
+pub fn float_between(value: &Value, loc: Vec<Loc>, ge: f64, le: f64) -> Result<f64, Issue> {
+    let number = match value {
+        Value::Bool(flag) => f64::from(u8::from(*flag)),
+        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
+        Value::String(text) => match text_as_float(text) {
+            Some(number) => number,
+            None => {
+                return Err(Issue::new(
+                    loc,
+                    "float_parsing",
+                    "Input should be a valid number, unable to parse string as a number",
+                ));
+            }
+        },
+        _ => {
+            return Err(Issue::new(
+                loc,
+                "float_type",
+                "Input should be a valid number",
+            ));
+        }
+    };
+    if !matches!(
+        number.partial_cmp(&le),
+        Some(Ordering::Less | Ordering::Equal)
+    ) {
+        return Err(less_than_equal(loc, &float_repr(le)));
+    }
+    if !matches!(
+        number.partial_cmp(&ge),
+        Some(Ordering::Greater | Ordering::Equal)
+    ) {
+        return Err(greater_than_equal(loc, &float_repr(ge)));
+    }
+    Ok(number)
+}
+
+/// `Field(ge=…, le=…)` on an int, read as pydantic reads an `int` in lax mode: a boolean, an
+/// integer, a float with no fraction, or a string of digits once trimmed (`"+0030"`, `"3_0"`,
+/// `"30.00"`). Integers of any size compare with the bounds.
+///
+/// # Errors
+/// `int_type`, `int_parsing`, `int_parsing_size`, `int_from_float`, `less_than_equal` or
+/// `greater_than_equal`.
+pub fn int_between(value: &Value, loc: Vec<Loc>, ge: i64, le: i64) -> Result<i64, Issue> {
+    let parsing_size = |loc| {
+        Issue::new(
+            loc,
+            "int_parsing_size",
+            "Unable to parse input string as an integer, exceeded maximum size",
+        )
+    };
+    let whole = match value {
+        Value::Bool(flag) => Whole::Fits(i64::from(*flag)),
+        Value::Number(number) => match (number.as_i64(), number.as_u64(), number.as_f64()) {
+            (Some(int), _, _) => Whole::Fits(int),
+            (None, Some(_), _) => Whole::Above,
+            (None, None, Some(float)) => {
+                if float.fract() != 0.0 {
+                    return Err(Issue::new(
+                        loc,
+                        "int_from_float",
+                        "Input should be a valid integer, got a number with a fractional part",
+                    ));
+                }
+                if !within_i64(float) {
+                    return Err(parsing_size(loc));
+                }
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "a whole float strictly inside the i64 range"
+                )]
+                Whole::Fits(float as i64)
+            }
+            (None, None, None) => return Err(parsing_size(loc)),
+        },
+        Value::String(text) => match text_as_int(text) {
+            Ok(whole) => whole,
+            Err(TooLong) => return Err(parsing_size(loc)),
+            Err(NotAnInt) => {
+                return Err(Issue::new(
+                    loc,
+                    "int_parsing",
+                    "Input should be a valid integer, unable to parse string as an integer",
+                ));
+            }
+        },
+        _ => {
+            return Err(Issue::new(
+                loc,
+                "int_type",
+                "Input should be a valid integer",
+            ));
+        }
+    };
+    match whole {
+        Whole::Above => Err(less_than_equal(loc, &le.to_string())),
+        Whole::Below => Err(greater_than_equal(loc, &ge.to_string())),
+        Whole::Fits(int) if int > le => Err(less_than_equal(loc, &le.to_string())),
+        Whole::Fits(int) if int < ge => Err(greater_than_equal(loc, &ge.to_string())),
+        Whole::Fits(int) => Ok(int),
+    }
+}
+
+fn less_than_equal(loc: Vec<Loc>, bound: &str) -> Issue {
+    Issue::new(
+        loc,
+        "less_than_equal",
+        format!("Input should be less than or equal to {bound}"),
+    )
+}
+
+fn greater_than_equal(loc: Vec<Loc>, bound: &str) -> Issue {
+    Issue::new(
+        loc,
+        "greater_than_equal",
+        format!("Input should be greater than or equal to {bound}"),
+    )
+}
+
+/// A whole float pydantic takes as an i64: strictly between -2^63 and 2^63.
+fn within_i64(float: f64) -> bool {
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0; // 2^63
+    float > -LIMIT && float < LIMIT
+}
+
+/// An integer read from text: an i64, or one jiter reads as a big integer (19 digits or more),
+/// which is past any bound the contracts use.
+enum Whole {
+    Fits(i64),
+    Above,
+    Below,
+}
+
+/// Why a string is not an integer.
+enum NotInt {
+    /// More than 4300 characters, Python's limit (`int_parsing_size`).
+    TooLong,
+    NotAnInt,
+}
+use NotInt::{NotAnInt, TooLong};
+
+/// pydantic-core's `str_as_float`: the trimmed text as Rust reads a float (`inf`, `nan`, `1.`,
+/// `.5` included), else the untrimmed text without its underscores.
+fn text_as_float(text: &str) -> Option<f64> {
+    text.trim()
+        .parse()
+        .ok()
+        .or_else(|| without_underscores(text)?.parse().ok())
+}
+
+/// pydantic-core's `str_as_int`: the text as jiter reads an integer (which refuses one of more than
+/// 4300 characters, sign included), else the text [`cleaned_int`] as jiter reads it.
+fn text_as_int(text: &str) -> Result<Whole, NotInt> {
+    match NumberInt::try_from(text.as_bytes()) {
+        Ok(int) => return Ok(whole(&int, text)),
+        Err(error) if error.error_type == JsonErrorType::NumberOutOfRange => return Err(TooLong),
+        Err(_) => {}
+    }
+    let cleaned = cleaned_int(text).ok_or(NotAnInt)?;
+    NumberInt::try_from(cleaned.as_bytes())
+        .map(|int| whole(&int, &cleaned))
+        .map_err(|_| NotAnInt)
+}
+
+fn whole(int: &NumberInt, text: &str) -> Whole {
+    match int {
+        NumberInt::Int(int) => Whole::Fits(*int),
+        NumberInt::BigInt(_) if text.starts_with('-') => Whole::Below,
+        NumberInt::BigInt(_) => Whole::Above,
+    }
+}
+
+/// pydantic-core's `clean_int_str`: trimmed, without a `+`, leading zeros, a fraction of zeros
+/// (`30.00`) or underscores between digits; `None` when nothing was taken away or the text cannot
+/// be an integer.
+fn cleaned_int(text: &str) -> Option<String> {
+    let length_before = text.len();
+    let mut text = text.trim();
+    if let Some(rest) = text.strip_prefix('+') {
+        if rest.starts_with('-') {
+            return None;
+        }
+        text = rest;
+    }
+    let mut negative = false;
+    if let Some(rest) = text.strip_prefix('-') {
+        if rest.starts_with('-') || rest.starts_with('+') {
+            return None;
+        }
+        negative = true;
+        text = rest;
+    }
+    text = without_leading_zeros(text)?;
+    if let Some(point) = text.find('.') {
+        let fraction = &text[point + 1..];
+        if !fraction.is_empty() && fraction.bytes().all(|byte| byte == b'0') {
+            text = &text[..point];
+        }
+    }
+    let sign = if negative { "-" } else { "" };
+    if let Some(stripped) = without_underscores(text) {
+        return Some(format!("{sign}{stripped}"));
+    }
+    if length_before == text.len() {
+        return None;
+    }
+    Some(format!("{sign}{text}"))
+}
+
+/// pydantic-core's `strip_leading_zeros`: `000` is `0`, `00.0` is `0.0`, and underscores among
+/// the leading zeros go too (`0_030` is `30`). Its quirk is kept: a `-` after the zeros starts
+/// the number (`0-30` is `-30`).
+fn without_leading_zeros(text: &str) -> Option<&str> {
+    let mut chars = text.char_indices();
+    match chars.next() {
+        Some((_, '0')) => {}
+        Some((_, c)) if c.is_ascii_digit() || c == '-' => return Some(text),
+        _ => return None,
+    }
+    for (at, c) in chars {
+        match c {
+            '0' | '_' => {}
+            '1'..='9' | '-' => return Some(&text[at..]),
+            '.' => return Some(&text[at - 1..]),
+            _ => return None,
+        }
+    }
+    Some(&text[text.len() - 1..])
+}
+
+/// pydantic-core's `strip_underscores`: the text without its underscores, if it has some and
+/// each sits between two other characters.
+fn without_underscores(text: &str) -> Option<String> {
+    if text.starts_with('_') || text.ends_with('_') || !text.contains('_') || text.contains("__") {
+        return None;
+    }
+    Some(text.replace('_', ""))
 }

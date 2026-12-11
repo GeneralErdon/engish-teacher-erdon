@@ -16,6 +16,7 @@ pub mod library;
 pub mod llm;
 pub mod local;
 pub mod notebook;
+pub mod python;
 pub mod speech;
 pub mod validate;
 pub mod ws;
