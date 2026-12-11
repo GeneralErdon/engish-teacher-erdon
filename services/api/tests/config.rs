@@ -915,3 +915,27 @@ fn a_secret_shows_only_stars() {
     assert_eq!(secret.clone(), secret);
     assert_ne!(secret, Secret::new("sk-live-456".to_owned()));
 }
+
+/// Paths are spelled as `PurePosixPath` spells them, pinned from Python 3.14.10's `Settings`
+/// (`str(Settings().notes_dir)`): `.` parts and a trailing or repeated `/` dropped, a leading
+/// `//` (exactly two) and `..` kept.
+#[cfg(unix)]
+#[test]
+fn paths_are_spelled_as_pure_posix_path_spells_them() {
+    for (given, expected) in [
+        ("///x", "/x"),
+        ("//", "//"),
+        ("/", "/"),
+        (".", "."),
+        ("./", "."),
+        ("a/./b/", "a/b"),
+        ("~", "~"),
+        ("//a//b/", "//a/b"),
+        ("/a/../b", "/a/../b"),
+    ] {
+        let settings = Settings::from_sources(&environment(&[("VT_NOTES_DIR", given)]), None)
+            .unwrap_or_else(|error| panic!("{given}: {error}"));
+
+        assert_eq!(text(&settings.notes_dir), expected, "{given}");
+    }
+}

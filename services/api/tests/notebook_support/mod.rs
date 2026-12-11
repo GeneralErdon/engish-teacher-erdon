@@ -13,6 +13,8 @@
 
 #![allow(dead_code, reason = "each test target uses part of the doubles")]
 
+pub mod folders;
+
 use std::collections::BTreeMap;
 use std::fs::{self, FileTimes};
 use std::path::{Path, PathBuf};
