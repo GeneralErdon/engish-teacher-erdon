@@ -63,25 +63,36 @@ impl fmt::Debug for Hub {
 }
 
 impl Hub {
-    /// `HF_ENDPOINT` without its final slashes (default [`DEFAULT_ENDPOINT`]), and `HF_TOKEN`
-    /// without line breaks and outer white space (`_clean_token`); an empty token is none.
+    /// `HF_ENDPOINT` without its final slashes (default [`DEFAULT_ENDPOINT`] when unset or
+    /// empty), and `HF_TOKEN` without line breaks and outer white space (`_clean_token`); an
+    /// empty token is none.
+    ///
+    /// # Errors
+    /// `HF_ENDPOINT` is not an `http://` or `https://` URL with a host. Python started and failed
+    /// each download; the api refuses to start rather than send the learner's downloads to
+    /// huggingface.co when another host was meant.
     ///
     /// # Panics
     /// Never: the default endpoint is a valid URL.
-    #[must_use]
-    pub fn from_env() -> Self {
-        let endpoint = std::env::var("HF_ENDPOINT")
-            .ok()
-            .map(|endpoint| endpoint.trim_end_matches('/').to_owned())
-            .filter(|endpoint| !endpoint.is_empty())
-            .and_then(|endpoint| Url::parse(&endpoint).ok())
-            .unwrap_or_else(|| Url::parse(DEFAULT_ENDPOINT).expect("a valid default endpoint"));
+    pub fn from_env() -> Result<Self, String> {
+        let set = std::env::var("HF_ENDPOINT").unwrap_or_default();
+        let trimmed = set.trim_end_matches('/');
+        let endpoint = if set.is_empty() {
+            Url::parse(DEFAULT_ENDPOINT).expect("a valid default endpoint")
+        } else {
+            Url::parse(trimmed)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+                .ok_or_else(|| {
+                    format!("HF_ENDPOINT must be an http:// or https:// URL: '{set}'.")
+                })?
+        };
         let token = std::env::var("HF_TOKEN")
             .ok()
             .map(|token| token.replace(['\r', '\n'], "").trim().to_owned())
             .filter(|token| !token.is_empty())
             .map(Secret::new);
-        Self { endpoint, token }
+        Ok(Self { endpoint, token })
     }
 
     /// The endpoint as URLs start with it: without its final slashes.
@@ -417,8 +428,10 @@ fn header(response: &Response, name: &str) -> Option<String> {
 }
 
 fn metadata_of(response: &Response, url: &Url, redirect: bool) -> Result<Metadata, DownloadError> {
-    let etag = header(response, "x-linked-etag")
-        .or_else(|| header(response, "etag"))
+    // Python's `or`: an empty value counts as none.
+    let given = |name: &str| header(response, name).filter(|value| !value.is_empty());
+    let etag = given("x-linked-etag")
+        .or_else(|| given("etag"))
         .map(|etag| {
             // `_normalize_etag`: `lstrip("W/")` takes any leading `W` and `/`.
             etag.trim_start_matches(['W', '/'])
@@ -426,10 +439,16 @@ fn metadata_of(response: &Response, url: &Url, redirect: bool) -> Result<Metadat
                 .to_owned()
         })
         .ok_or_else(|| DownloadError::Failed(format!("Hugging Face sent no ETag for {url}.")))?;
-    let size = header(response, "x-linked-size")
+    // It names the blob's file: nothing may be written outside `blobs/`.
+    if !plain_name(&etag) {
+        return Err(DownloadError::Failed(format!(
+            "Hugging Face sent an ETag that cannot name a file for {url}."
+        )));
+    }
+    let size = given("x-linked-size")
         .or_else(|| {
             (!redirect)
-                .then(|| header(response, CONTENT_LENGTH.as_str()))
+                .then(|| given(CONTENT_LENGTH.as_str()))
                 .flatten()
         })
         .and_then(|size| size.trim().parse().ok());
@@ -487,8 +506,11 @@ impl Fetch<'_> {
                 Ok(Ok(response)) => {
                     let status = response.status();
                     if matches!(status.as_u16(), 408 | 429) && status_retries < STATUS_RETRIES {
-                        let wait =
-                            retry_after(&response).unwrap_or_else(|| backoff(status_retries));
+                        let wait = (status == StatusCode::TOO_MANY_REQUESTS)
+                            .then(|| rate_limit_reset(&response))
+                            .flatten()
+                            .or_else(|| retry_after(&response))
+                            .unwrap_or_else(|| backoff(status_retries));
                         status_retries += 1;
                         cancellable(self.cancel, tokio::time::sleep(wait)).await?;
                         continue;
@@ -519,6 +541,8 @@ impl Fetch<'_> {
                         return Err(error);
                     }
                     resumes -= 1;
+                    // Each resume was a new `http_get`, with its own status retries.
+                    status_retries = 0;
                     cancellable(self.cancel, tokio::time::sleep(Duration::from_secs(1))).await?;
                 }
             }
@@ -571,13 +595,30 @@ impl Fetch<'_> {
     }
 }
 
-/// `Retry-After: N` (seconds) waits a second more.
+/// `Retry-After: N` (seconds, digits only) waits a second more.
 fn retry_after(response: &Response) -> Option<Duration> {
-    let seconds: u64 = header(response, RETRY_AFTER.as_str())?
-        .trim()
-        .parse()
-        .ok()?;
-    Some(Duration::from_secs(seconds + 1))
+    let value = header(response, RETRY_AFTER.as_str())?;
+    let value = value.trim();
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let seconds: u64 = value.parse().ok()?;
+    Some(Duration::from_secs(seconds.saturating_add(1)))
+}
+
+/// `"<resource>";r=<remaining>;t=<reset>`, anywhere in a `RateLimit` header.
+static RATE_LIMIT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#""\w+"\s*;\s*r\s*=\s*(\d+)\s*;\s*t\s*=\s*(\d+)"#).expect("a valid pattern")
+});
+
+/// A 429's spent rate limit (`r=0`) waits its reset and a second more
+/// (`parse_ratelimit_headers`).
+fn rate_limit_reset(response: &Response) -> Option<Duration> {
+    let value = header(response, "ratelimit").filter(|value| !value.is_empty())?;
+    let found = RATE_LIMIT.captures(&value)?;
+    let remaining: u64 = found[1].parse().ok()?;
+    let reset: u64 = found[2].parse().ok()?;
+    (remaining == 0).then(|| Duration::from_secs(reset.saturating_add(1)))
 }
 
 /// 1, 2, 4, 8, 8 s.
