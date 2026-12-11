@@ -1,6 +1,7 @@
 //! The use cases: what the HTTP routes call. They hold the rules' order and the ports, not the
 //! wire formats.
 
+pub mod downloads;
 pub mod learner;
 pub mod llm;
 pub mod provider_gate;

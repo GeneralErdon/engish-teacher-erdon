@@ -2,8 +2,10 @@
 
 pub mod anthropic_chat;
 pub mod chat_factory;
+pub mod hf_download;
 pub mod http_client;
 pub mod llama_router;
+pub mod model_files;
 pub mod openai_chat;
 pub mod openai_models;
 pub mod openai_stt;

@@ -51,6 +51,20 @@ pub fn long_answers(use_proxy: bool, connect: Duration) -> reqwest::Client {
         .expect("a client from a valid TLS configuration")
 }
 
+/// [`client_with`] that follows no redirect: the caller decides where an answer leads.
+///
+/// # Panics
+/// Never: the TLS configuration is built from constants.
+#[must_use]
+pub fn without_redirects(use_proxy: bool, timeout: Duration) -> reqwest::Client {
+    builder(use_proxy)
+        .connect_timeout(timeout)
+        .read_timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("a client from a valid TLS configuration")
+}
+
 /// rustls with ring and the Mozilla roots, `voice-tutor/<version>` as the user agent, no
 /// `Referer`, and the proxy variables only with `use_proxy`.
 fn builder(use_proxy: bool) -> reqwest::ClientBuilder {
