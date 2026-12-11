@@ -1,0 +1,1016 @@
+//! YAML read as the Python api's `frontmatter._safe_load` reads it
+//! (`vt_api::pyyaml::load::safe_load`): `yaml.load(text, Loader=yaml.CSafeLoader)` first, and
+//! where it raises a `YAMLError`, `yaml.safe_load(text)`, PyYAML 6.0.3's pure-Python reader,
+//! scanner and parser (`vt_api::pyyaml::pure`), whose value or exception is the answer. An
+//! exception that is not a `YAMLError` escapes at once, from either reader.
+//!
+//! `tests/golden/pyyaml_load.json` is recorded by `tests/golden/record_pyyaml.py` with the real
+//! `_safe_load`, over Task 2's corpus (whose texts, and answers where libyaml answers, are
+//! `pyyaml_libyaml.json`'s, read from there), Task 3's (`record_pyyaml_scanner.py`'s own, but its
+//! texts past 600 characters), and Task 4's: a BOM inside values, `%YAML` and `%TAG` directives,
+//! one text for each of the 83 `ParserError`s a search over short texts found, and texts the two
+//! readers part on, both ways. Each case records:
+//! - which reader answered (`path`), and the value or the exception, compared as
+//!   `pyyaml_libyaml.rs` compares them: values by structure, a `YAMLError` as `ErrorKind::Yaml`
+//!   with its problem, context and both marks exactly, any other exception as `ErrorKind::Escape`
+//!   with its `str()`, at the line of the node that raised it where a node did (an exception
+//!   raised while reading has no node, and its line is not pinned);
+//! - what `yaml.load(text, Loader=yaml.SafeLoader)` answers, for `pure::load`, where it differs.
+//!
+//! The audit added `parser_edges` (the parser's look-ahead against the scanner's errors,
+//! indentless sequences under keys and in values, empty values everywhere, `!` against `!!` and
+//! `!<!>`, anchors on empty nodes, `%TAG` handles across documents, tags that are not UTF-8 or
+//! hold a NUL, directives between documents) and `anchor_before_bad_tag`: `CParser` checks a
+//! duplicate anchor before it decodes the node's tag, so its `ComposerError` sends `_safe_load`
+//! to pure `PyYAML`, whose scanner refuses the tag with a `YAMLError`, not an escape.
+//!
+//! The golden's `parse` holds `yaml.parse(text, Loader=yaml.SafeLoader)`'s events for Task 4's
+//! texts and Task 2's documents: every event before the error, then the error. Events compare as
+//! `pyyaml_libyaml.rs` compares libyaml's, with the scalar's style too (PyYAML's `None` is
+//! `ScalarStyle::Plain`).
+//!
+//! Python's behaviours worth knowing, pinned by the golden:
+//! - libyaml reads a tag as a C string: `!%00 x` is the non-specific `!`, so `'x'`, and `!a%00b`
+//!   is `!a`; PyYAML keeps the NUL. A tag that is not UTF-8 (`!%C0%80 x`) makes the Cython
+//!   composer raise `UnicodeDecodeError` ("'utf-8' codec can't decode byte 0xc0 in position 1:
+//!   invalid start byte", the position within the whole tag), which escapes.
+//! - libyaml skips a BOM at the start of any line, PyYAML at index 0 only; libyaml reads
+//!   `%YAML` 1.1 and 1.2 only, PyYAML any 1.x, and PyYAML skips unknown directives.
+//! - A lone surrogate PyYAML reads (`"\ud800"`) is U+FFFD (ruling, as in Task 3: a Rust `String`
+//!   holds none).
+//!
+//! Recursion, as Python counts frames under the constructor's model (`CALLER_FRAMES = 11`: the
+//! api's frames down to `_safe_load`), measured with `_safe_load` called from exactly that depth:
+//! - pure PyYAML's composer recurses, two frames per level: through the pure reader, 480 levels
+//!   load and 500, 1000 and 10,000 raise `RecursionError`, which escapes. (The exact limit lies
+//!   between 487 and 490 levels, by construct; it is not pinned.)
+//! - `yaml.safe_load` is one frame more than `yaml.load`: a chain of merges loads up to 982
+//!   links through the pure reader (983 through libyaml), and of `=` keys up to 978 (979).
+//! - Nesting deeper than `MAX_DEPTH` that libyaml reads is "the YAML is nested too deeply", with
+//!   no fallback to the pure reader (Task 2's ruling): Python loaded it.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde_json::Value as Json;
+use vt_api::pydatetime::PyDateTime;
+use vt_api::pyyaml::event::{Event, EventKind};
+use vt_api::pyyaml::load::safe_load;
+use vt_api::pyyaml::pure::parser::Parser;
+use vt_api::pyyaml::pure::reader::Reader;
+use vt_api::pyyaml::pure::scanner::Scanner;
+use vt_api::pyyaml::{ErrorKind, Value, YamlError, pure};
+use vt_contracts::python::float_repr;
+
+const LOAD_TEXT: &str = include_str!("golden/pyyaml_load.json");
+const LIBYAML_TEXT: &str = include_str!("golden/pyyaml_libyaml.json");
+
+/// Each bounded test's budget.
+const BUDGET: Duration = Duration::from_secs(1);
+
+/// The budget of a text 10,000 levels deep: libyaml's simple keys and PyYAML's pure scanner are
+/// both quadratic in the flow depth (Python's pure path takes 0.6 s on 10,000 `[`), and the tests
+/// run unoptimised, side by side.
+const DEEP_BUDGET: Duration = Duration::from_secs(3);
+
+/// Python's `str()` of a `RecursionError`.
+const RECURSION: &str = "maximum recursion depth exceeded";
+
+/// The refusal of nesting deeper than `MAX_DEPTH`.
+const TOO_DEEP: &str = "the YAML is nested too deeply";
+
+/// A document libyaml refuses and PyYAML reads: what follows is read by the pure reader.
+const PURE_ONLY: &str = "%YAML 1.3\n---\n";
+
+// ---------------------------------------------------------------- the goldens
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoadGolden {
+    versions: Versions,
+    safe_load: BTreeMap<String, Vec<LoadCase>>,
+    parse: Vec<ParseCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Versions {
+    pyyaml: String,
+    libyaml: String,
+    python: String,
+}
+
+/// A text and what `_safe_load` answered.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoadCase {
+    name: String,
+    /// Left out for Task 2's cases: `pyyaml_libyaml.json`'s.
+    text: Option<String>,
+    /// `libyaml` or `pure`: the reader that answered.
+    path: String,
+    /// Left out for Task 2's cases libyaml answered: `pyyaml_libyaml.json`'s.
+    value: Option<Json>,
+    error: Option<Raised>,
+    /// `yaml.load(text, Loader=yaml.SafeLoader)`, where it answers otherwise.
+    pure: Option<Outcome>,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct Outcome {
+    value: Option<Json>,
+    error: Option<Raised>,
+}
+
+/// What Python raised.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct Raised {
+    class: String,
+    /// Whether it is a `YAMLError`.
+    yaml_error: bool,
+    /// For any other exception, its `str()`.
+    problem: Option<String>,
+    /// `[index, line, column]`, 0-based.
+    problem_mark: Option<[u64; 3]>,
+    context: Option<String>,
+    context_mark: Option<[u64; 3]>,
+    /// For an exception that is not a `YAMLError`, raised while constructing a node: its line.
+    node_line: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParseCase {
+    name: String,
+    text: String,
+    events: Vec<RecordedEvent>,
+    error: Option<Raised>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordedEvent {
+    kind: String,
+    start: [u64; 3],
+    end: [u64; 3],
+    explicit: Option<bool>,
+    version: Option<(u32, u32)>,
+    anchor: Option<String>,
+    tag: Option<String>,
+    implicit: Option<Json>,
+    value: Option<String>,
+    flow: Option<bool>,
+    /// `None` for plain, else `'`, `"`, `|` or `>`.
+    style: Option<String>,
+}
+
+/// `pyyaml_libyaml.json`, read for Task 2's texts and libyaml's answers.
+#[derive(Deserialize)]
+struct LibyamlGolden {
+    load: BTreeMap<String, Vec<LibyamlCase>>,
+}
+
+#[derive(Deserialize)]
+struct LibyamlCase {
+    name: String,
+    text: String,
+    value: Option<Json>,
+    error: Option<LibyamlRaised>,
+}
+
+#[derive(Deserialize)]
+struct LibyamlRaised {
+    class: String,
+    yaml_error: bool,
+    #[serde(rename = "str")]
+    shown: String,
+    node_line: Option<u64>,
+}
+
+static LOAD: LazyLock<LoadGolden> =
+    LazyLock::new(|| serde_json::from_str(LOAD_TEXT).expect("pyyaml_load.json reads"));
+
+static LIBYAML: LazyLock<LibyamlGolden> =
+    LazyLock::new(|| serde_json::from_str(LIBYAML_TEXT).expect("pyyaml_libyaml.json reads"));
+
+/// A case's text and the answers expected of `safe_load` and of `pure::load`.
+struct Expected {
+    text: String,
+    answer: Outcome,
+    pure: Outcome,
+}
+
+/// The text and the answers of `section`'s case: for Task 2's (`libyaml …`), read from
+/// `pyyaml_libyaml.json` where it has them.
+fn expected(section: &str, case: &LoadCase) -> Expected {
+    let task2 = section.strip_prefix("libyaml ").map(|name| {
+        let cases = LIBYAML
+            .load
+            .get(name)
+            .unwrap_or_else(|| panic!("pyyaml_libyaml.json has no section {name:?}"));
+        cases
+            .iter()
+            .find(|found| found.name == case.name)
+            .unwrap_or_else(|| panic!("pyyaml_libyaml.json's {name} has no case {:?}", case.name))
+    });
+    let text = match (&case.text, task2) {
+        (Some(text), _) => text.clone(),
+        (None, Some(found)) => found.text.clone(),
+        (None, None) => panic!("{section} {:?} has no text", case.name),
+    };
+    let answer = match (&case.value, &case.error, task2) {
+        (None, None, Some(found)) => {
+            assert_eq!(case.path, "libyaml", "{section} {:?}", case.name);
+            Outcome {
+                value: found.value.clone(),
+                error: found.error.as_ref().map(|error| {
+                    assert!(
+                        !error.yaml_error,
+                        "{section} {:?}: libyaml answered with a YAMLError",
+                        case.name
+                    );
+                    Raised {
+                        class: error.class.clone(),
+                        yaml_error: false,
+                        problem: Some(error.shown.clone()),
+                        problem_mark: None,
+                        context: None,
+                        context_mark: None,
+                        node_line: error.node_line,
+                    }
+                }),
+            }
+        }
+        (value, error, _) => Outcome {
+            value: value.clone(),
+            error: error.clone(),
+        },
+    };
+    let pure = case.pure.clone().unwrap_or_else(|| answer.clone());
+    Expected { text, answer, pure }
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn short(text: &str) -> String {
+    let mut shown: String = text.chars().take(60).collect();
+    if shown.len() < text.len() {
+        shown.push('…');
+    }
+    shown
+}
+
+const fn kind_name(error: &YamlError) -> &'static str {
+    match error.kind {
+        ErrorKind::Yaml => "Yaml",
+        ErrorKind::Escape => "Escape",
+    }
+}
+
+fn marks(mark: Option<&vt_api::pyyaml::Mark>) -> Option<[u64; 3]> {
+    mark.map(|mark| [mark.index, mark.line, mark.column])
+}
+
+fn described_error(error: &YamlError) -> String {
+    format!(
+        "{} problem {:?} at {:?}, context {:?} at {:?}",
+        kind_name(error),
+        error.problem,
+        marks(error.problem_mark.as_ref()),
+        error.context,
+        marks(error.context_mark.as_ref()),
+    )
+}
+
+const fn variant(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "Null",
+        Value::Bool(_) => "Bool",
+        Value::Int(_) => "Int",
+        Value::Float(_) => "Float",
+        Value::Str(_) => "Str",
+        Value::Binary(_) => "Binary",
+        Value::Date(_) => "Date",
+        Value::DateTime(_) => "DateTime",
+        Value::Seq(_) => "Seq",
+        Value::Map(_) => "Map",
+        Value::Set(_) => "Set",
+        Value::Pairs(_) => "Pairs",
+        Value::Recursive => "Recursive",
+    }
+}
+
+fn described(value: &Value) -> String {
+    match value {
+        Value::Seq(items) | Value::Set(items) => format!("{} of {}", variant(value), items.len()),
+        Value::Map(entries) | Value::Pairs(entries) => {
+            format!("{} of {}", variant(value), entries.len())
+        }
+        Value::Recursive => "Recursive".to_owned(),
+        scalar => format!("{} {}", variant(scalar), scalar.py_str()),
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut shown = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(shown, "{byte:02x}");
+    }
+    shown
+}
+
+fn number<T: TryFrom<u64>>(list: &Json, index: usize) -> Option<T> {
+    list.get(index)?.as_u64().and_then(|n| T::try_from(n).ok())
+}
+
+fn date_of(list: &Json) -> Option<NaiveDate> {
+    let year = i32::try_from(list.get(0)?.as_i64()?).ok()?;
+    NaiveDate::from_ymd_opt(year, number(list, 1)?, number(list, 2)?)
+}
+
+// ---------------------------------------------------------------- comparing
+
+/// How `actual` differs from the tagged `expected` (`record_pyyaml.py` describes the tags).
+fn differs(actual: &Value, expected: &Json) -> Option<String> {
+    let Some((tag, inner)) = expected.as_object().and_then(|object| object.iter().next()) else {
+        return Some(format!("the golden holds no tagged value: {expected}"));
+    };
+    let same = match (tag.as_str(), actual) {
+        ("null", Value::Null) | ("recursive", Value::Recursive) => true,
+        ("bool", Value::Bool(flag)) => inner.as_bool() == Some(*flag),
+        ("int", Value::Int(digits)) => inner.as_str() == Some(digits.as_str()),
+        ("float", Value::Float(float)) => inner.as_str() == Some(float_repr(*float).as_str()),
+        ("str", Value::Str(text)) => inner.as_str() == Some(text.as_str()),
+        ("binary", Value::Binary(bytes)) => inner.as_str() == Some(hex(bytes).as_str()),
+        ("date", Value::Date(date)) => date_of(inner) == Some(*date),
+        ("datetime", Value::DateTime(datetime)) => return datetime_differs(datetime, inner),
+        ("seq", Value::Seq(items)) => return items_differ(&items[..], inner),
+        ("set", Value::Set(items)) => return set_differs(&items[..], inner),
+        ("map", Value::Map(entries)) | ("pairs", Value::Pairs(entries)) => {
+            return entries_differ(&entries[..], inner);
+        }
+        _ => false,
+    };
+    (!same).then(|| format!("expected {expected}, found {}", described(actual)))
+}
+
+fn datetime_differs(actual: &PyDateTime, expected: &Json) -> Option<String> {
+    let fields = &expected["naive"];
+    let naive = date_of(fields).and_then(|date| {
+        date.and_hms_micro_opt(
+            number(fields, 3)?,
+            number(fields, 4)?,
+            number(fields, 5)?,
+            number(fields, 6)?,
+        )
+    });
+    let offset = actual
+        .offset
+        .map(|offset| i64::from(offset.local_minus_utc()));
+    let same = naive == Some(actual.naive)
+        && offset == expected["offset"].as_i64()
+        && Some(actual.isoformat('T').as_str()) == expected["iso"].as_str();
+    (!same).then(|| {
+        format!(
+            "datetime {} where Python has {expected}",
+            actual.isoformat('T')
+        )
+    })
+}
+
+fn items_differ(items: &[Value], expected: &Json) -> Option<String> {
+    let Some(expected) = expected.as_array() else {
+        return Some(format!("the golden holds no list: {expected}"));
+    };
+    if items.len() != expected.len() {
+        return Some(format!(
+            "{} items where Python has {}",
+            items.len(),
+            expected.len()
+        ));
+    }
+    items
+        .iter()
+        .zip(expected)
+        .enumerate()
+        .find_map(|(index, (item, want))| {
+            differs(item, want).map(|why| format!("[{index}]: {why}"))
+        })
+}
+
+fn set_differs(items: &[Value], expected: &Json) -> Option<String> {
+    let Some(expected) = expected.as_array() else {
+        return Some(format!("the golden holds no list: {expected}"));
+    };
+    if items.len() != expected.len() {
+        return Some(format!(
+            "{} items where Python's set has {}",
+            items.len(),
+            expected.len()
+        ));
+    }
+    let mut unmatched: Vec<&Value> = items.iter().collect();
+    for want in expected {
+        match unmatched
+            .iter()
+            .position(|item| differs(item, want).is_none())
+        {
+            Some(index) => {
+                unmatched.swap_remove(index);
+            }
+            None => return Some(format!("the set lacks {want}")),
+        }
+    }
+    None
+}
+
+fn entries_differ(entries: &[(Value, Value)], expected: &Json) -> Option<String> {
+    let Some(expected) = expected.as_array() else {
+        return Some(format!("the golden holds no list: {expected}"));
+    };
+    if entries.len() != expected.len() {
+        return Some(format!(
+            "{} entries where Python has {}",
+            entries.len(),
+            expected.len()
+        ));
+    }
+    entries
+        .iter()
+        .zip(expected)
+        .enumerate()
+        .find_map(|(index, ((key, value), want))| {
+            differs(key, &want[0])
+                .map(|why| format!("key {index}: {why}"))
+                .or_else(|| differs(value, &want[1]).map(|why| format!("value {index}: {why}")))
+        })
+}
+
+/// What differs between a Rust refusal and Python's exception.
+fn error_differs(error: &YamlError, raised: &Raised) -> Vec<String> {
+    let mut wrong = Vec::new();
+    if error.problem != raised.problem {
+        wrong.push(format!(
+            "problem {:?} where Python has {:?}",
+            error.problem, raised.problem
+        ));
+    }
+    if raised.yaml_error {
+        if !matches!(error.kind, ErrorKind::Yaml) {
+            wrong.push(format!(
+                "an {} refusal where Python raised the YAMLError {}",
+                kind_name(error),
+                raised.class
+            ));
+        }
+        if error.context != raised.context {
+            wrong.push(format!(
+                "context {:?} where Python has {:?}",
+                error.context, raised.context
+            ));
+        }
+        let (problem_mark, context_mark) = (
+            marks(error.problem_mark.as_ref()),
+            marks(error.context_mark.as_ref()),
+        );
+        if problem_mark != raised.problem_mark {
+            wrong.push(format!(
+                "problem mark {problem_mark:?} where Python has {:?}",
+                raised.problem_mark
+            ));
+        }
+        if context_mark != raised.context_mark {
+            wrong.push(format!(
+                "context mark {context_mark:?} where Python has {:?}",
+                raised.context_mark
+            ));
+        }
+        let line = raised
+            .problem_mark
+            .or(raised.context_mark)
+            .map(|mark| mark[1]);
+        if error.line() != line {
+            wrong.push(format!(
+                "line {:?} where Python's is {line:?}",
+                error.line()
+            ));
+        }
+    } else {
+        if !matches!(error.kind, ErrorKind::Escape) {
+            wrong.push(format!(
+                "a {} refusal where Python let {} escape",
+                kind_name(error),
+                raised.class
+            ));
+        }
+        if raised.node_line.is_some() && error.line() != raised.node_line {
+            wrong.push(format!(
+                "line {:?} where the node is on line {:?}",
+                error.line(),
+                raised.node_line
+            ));
+        }
+    }
+    wrong
+}
+
+fn outcome_differs(outcome: Result<Value, YamlError>, expected: &Outcome) -> Option<String> {
+    match (outcome, &expected.value, &expected.error) {
+        (Ok(value), Some(want), None) => differs(&value, want),
+        (Err(error), None, Some(raised)) => {
+            let wrong = error_differs(&error, raised);
+            (!wrong.is_empty())
+                .then(|| format!("{} ({})", wrong.join("; "), described_error(&error)))
+        }
+        (Ok(value), None, Some(raised)) => Some(format!(
+            "loaded {} where Python raised {}: {:?}",
+            described(&value),
+            raised.class,
+            raised.problem
+        )),
+        (Err(error), Some(_), None) => Some(format!(
+            "refused, {}, where Python loaded it",
+            described_error(&error)
+        )),
+        _ => Some("the golden holds neither one value nor one error".to_owned()),
+    }
+}
+
+/// Checks `read` over the sections named, against `safe_load`'s answers or `pure::load`'s.
+fn check_sections(
+    sections: &[&str],
+    read: fn(&str) -> Result<Value, YamlError>,
+    pure_answers: bool,
+) {
+    let mut checked = 0;
+    let mut wrong = Vec::new();
+    for &section in sections {
+        let cases = LOAD
+            .safe_load
+            .get(section)
+            .unwrap_or_else(|| panic!("the golden has no section {section:?}"));
+        assert!(!cases.is_empty(), "{section} is empty");
+        for case in cases {
+            let expected = expected(section, case);
+            let want = if pure_answers {
+                &expected.pure
+            } else {
+                &expected.answer
+            };
+            checked += 1;
+            if let Some(why) = outcome_differs(read(&expected.text), want) {
+                wrong.push(format!(
+                    "{section} {:?} ({}, {:?}): {why}",
+                    case.name,
+                    case.path,
+                    short(&expected.text)
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {checked} cases differ from Python:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+fn sections_starting(prefix: &str) -> Vec<&'static str> {
+    let names: Vec<&'static str> = LOAD
+        .safe_load
+        .keys()
+        .filter(|name| name.starts_with(prefix))
+        .map(String::as_str)
+        .collect();
+    assert!(!names.is_empty(), "no section starts with {prefix:?}");
+    names
+}
+
+// ---------------------------------------------------------------- `safe_load`
+
+#[test]
+fn the_goldens_are_pyyaml_6_0_3_over_libyaml_0_2_5_on_python_3_14_10() {
+    assert_eq!(LOAD.versions.pyyaml, "6.0.3");
+    assert_eq!(LOAD.versions.libyaml, "0.2.5");
+    assert_eq!(LOAD.versions.python, "3.14.10");
+    let task2 = sections_starting("libyaml ");
+    assert_eq!(
+        task2.len(),
+        LIBYAML.load.len(),
+        "every section of pyyaml_libyaml.json"
+    );
+}
+
+#[test]
+fn task_2_corpus_reads_as_safe_load_reads_it() {
+    check_sections(&sections_starting("libyaml "), safe_load, false);
+}
+
+#[test]
+fn the_scanner_corpus_reads_as_safe_load_reads_it() {
+    check_sections(&sections_starting("scanner "), safe_load, false);
+}
+
+#[test]
+fn a_bom_inside_values_reads_as_safe_load_reads_it() {
+    check_sections(&["bom"], safe_load, false);
+}
+
+#[test]
+fn yaml_and_tag_directives_read_as_safe_load_reads_them() {
+    check_sections(&["directives"], safe_load, false);
+}
+
+#[test]
+fn every_parser_error_reads_as_safe_load_reads_it() {
+    check_sections(&["parser_errors"], safe_load, false);
+}
+
+#[test]
+fn documents_libyaml_refuses_and_pyyaml_reads_and_the_other_way_round() {
+    check_sections(&["both_ways"], safe_load, false);
+}
+
+#[test]
+fn the_parser_s_edges_read_as_safe_load_reads_them() {
+    check_sections(&["parser_edges"], safe_load, false);
+}
+
+#[test]
+fn an_anchor_already_defined_comes_before_a_tag_that_is_not_utf_8() {
+    check_sections(&["anchor_before_bad_tag"], safe_load, false);
+}
+
+#[test]
+fn pure_load_reads_every_text_as_yaml_load_with_safe_loader() {
+    let all: Vec<&str> = LOAD.safe_load.keys().map(String::as_str).collect();
+    check_sections(&all, pure::load, true);
+}
+
+// ---------------------------------------------------------------- the pure parser
+
+/// An event as one line, for both sides: Rust's `Debug` of each field.
+fn event_line(event: &Event) -> String {
+    let what = match &event.kind {
+        EventKind::StreamStart => "StreamStart".to_owned(),
+        EventKind::StreamEnd => "StreamEnd".to_owned(),
+        EventKind::DocumentStart {
+            explicit, version, ..
+        } => format!("DocumentStart explicit={explicit:?} version={version:?}"),
+        EventKind::DocumentEnd => "DocumentEnd".to_owned(),
+        EventKind::Alias { anchor, .. } => format!("Alias anchor={anchor:?}"),
+        EventKind::Scalar {
+            anchor,
+            tag,
+            implicit,
+            value,
+            style,
+        } => format!(
+            "Scalar anchor={anchor:?} tag={tag:?} implicit={implicit:?} value={value:?} style={style:?}"
+        ),
+        EventKind::SequenceStart {
+            anchor,
+            tag,
+            implicit,
+            flow,
+        } => format!(
+            "SequenceStart anchor={anchor:?} tag={tag:?} implicit={implicit:?} flow={flow:?}"
+        ),
+        EventKind::SequenceEnd => "SequenceEnd".to_owned(),
+        EventKind::MappingStart {
+            anchor,
+            tag,
+            implicit,
+            flow,
+        } => format!(
+            "MappingStart anchor={anchor:?} tag={tag:?} implicit={implicit:?} flow={flow:?}"
+        ),
+        EventKind::MappingEnd => "MappingEnd".to_owned(),
+    };
+    let start = [event.start.index, event.start.line, event.start.column];
+    let end = [event.end.index, event.end.line, event.end.column];
+    format!("{what} {start:?}-{end:?}")
+}
+
+/// PyYAML's style as `ScalarStyle`'s `Debug`.
+fn style_name(style: Option<&str>) -> &'static str {
+    match style {
+        None => "Plain",
+        Some("'") => "SingleQuoted",
+        Some("\"") => "DoubleQuoted",
+        Some("|") => "Literal",
+        Some(">") => "Folded",
+        Some(other) => panic!("a style PyYAML does not have: {other:?}"),
+    }
+}
+
+fn recorded_line(event: &RecordedEvent) -> String {
+    let scalar_implicit = event
+        .implicit
+        .as_ref()
+        .and_then(|implicit| Some((implicit.get(0)?.as_bool()?, implicit.get(1)?.as_bool()?)));
+    let collection_implicit = event.implicit.as_ref().and_then(Json::as_bool);
+    let what = match event.kind.as_str() {
+        "DocumentStart" => format!(
+            "DocumentStart explicit={:?} version={:?}",
+            event.explicit.unwrap_or_default(),
+            event.version
+        ),
+        "Alias" => format!(
+            "Alias anchor={:?}",
+            event.anchor.clone().unwrap_or_default()
+        ),
+        "Scalar" => format!(
+            "Scalar anchor={:?} tag={:?} implicit={:?} value={:?} style={}",
+            event.anchor,
+            event.tag,
+            scalar_implicit.unwrap_or_default(),
+            event.value.clone().unwrap_or_default(),
+            style_name(event.style.as_deref())
+        ),
+        "SequenceStart" | "MappingStart" => format!(
+            "{} anchor={:?} tag={:?} implicit={:?} flow={:?}",
+            event.kind,
+            event.anchor,
+            event.tag,
+            collection_implicit.unwrap_or_default(),
+            event.flow.unwrap_or_default()
+        ),
+        other => other.to_owned(),
+    };
+    format!("{what} {:?}-{:?}", event.start, event.end)
+}
+
+/// The events of `text`, as the parser yields them, until its first error.
+fn parsed_lazily(text: &str) -> (Vec<String>, Option<YamlError>) {
+    let reader = match Reader::new(text) {
+        Ok(reader) => reader,
+        Err(error) => return (Vec::new(), Some(error)),
+    };
+    let mut events = Vec::new();
+    for event in Parser::new(Scanner::new(reader)) {
+        match event {
+            Ok(event) => events.push(event_line(&event)),
+            Err(error) => return (events, Some(error)),
+        }
+    }
+    (events, None)
+}
+
+#[test]
+fn pure_parse_yields_the_events_of_yaml_parse() {
+    let cases = &LOAD.parse;
+    assert!(cases.len() > 150, "the golden holds {} cases", cases.len());
+    let mut wrong = Vec::new();
+    for case in cases {
+        let expected: Vec<String> = case.events.iter().map(recorded_line).collect();
+        let why = match (pure::parse(&case.text), &case.error) {
+            (Ok(events), None) => {
+                let found: Vec<String> = events.iter().map(event_line).collect();
+                (found != expected)
+                    .then(|| format!("events\n{found:#?}\nwhere Python's are\n{expected:#?}"))
+            }
+            (Err(error), Some(raised)) => {
+                let wrong = error_differs(&error, raised);
+                (!wrong.is_empty()).then(|| wrong.join("; "))
+            }
+            (Ok(_), Some(raised)) => Some(format!(
+                "parsed where Python raised {}: {:?}",
+                raised.class, raised.problem
+            )),
+            (Err(error), None) => Some(format!(
+                "refused, {}, where Python parsed it",
+                described_error(&error)
+            )),
+        };
+        if let Some(why) = why {
+            wrong.push(format!("{:?} ({:?}): {why}", case.name, short(&case.text)));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn the_parser_yields_each_event_before_its_error() {
+    let mut wrong = Vec::new();
+    for case in &LOAD.parse {
+        let expected: Vec<String> = case.events.iter().map(recorded_line).collect();
+        let (found, error) = parsed_lazily(&case.text);
+        if found != expected {
+            wrong.push(format!(
+                "{:?}: events\n{found:#?}\nwhere Python yielded\n{expected:#?}",
+                case.name
+            ));
+        }
+        match (error, &case.error) {
+            (None, None) => {}
+            (Some(error), Some(raised)) => {
+                let differ = error_differs(&error, raised);
+                if !differ.is_empty() {
+                    wrong.push(format!("{:?}: {}", case.name, differ.join("; ")));
+                }
+            }
+            (Some(error), None) => wrong.push(format!(
+                "{:?}: refused, {}, where Python parsed it",
+                case.name,
+                described_error(&error)
+            )),
+            (None, Some(raised)) => wrong.push(format!(
+                "{:?}: no error where Python raised {}: {:?}",
+                case.name, raised.class, raised.problem
+            )),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// ---------------------------------------------------------------- recursion and depth
+
+fn timed(name: &str, text: &str) -> Result<Value, YamlError> {
+    // The texts of 10,000 levels, and the chains of a thousand links.
+    let budget = if text.len() >= 20_000 {
+        DEEP_BUDGET
+    } else {
+        BUDGET
+    };
+    let started = Instant::now();
+    let outcome = safe_load(text);
+    let elapsed = started.elapsed();
+    assert!(elapsed < budget, "{name}: took {elapsed:?}");
+    outcome
+}
+
+fn loads(name: &str, text: &str) -> Value {
+    match timed(name, text) {
+        Ok(value) => value,
+        Err(error) => panic!("{name}: refused, {}", described_error(&error)),
+    }
+}
+
+fn escapes_as_recursion_error(name: &str, text: &str) {
+    match timed(name, text) {
+        Ok(value) => {
+            // Dropping a value this deep is not what is tested here.
+            std::mem::forget(value);
+            panic!("{name}: loaded where Python raised RecursionError");
+        }
+        Err(error) => {
+            assert!(
+                matches!(error.kind, ErrorKind::Escape),
+                "{name}: {} where Python let RecursionError escape",
+                described_error(&error)
+            );
+            assert_eq!(error.problem.as_deref(), Some(RECURSION), "{name}");
+        }
+    }
+}
+
+/// Nested `levels` deep: flow sequences, flow mappings, block sequences.
+fn nested(levels: usize) -> [(&'static str, String); 3] {
+    [
+        (
+            "flow sequences",
+            format!("{}{}", "[".repeat(levels), "]".repeat(levels)),
+        ),
+        (
+            "flow mappings",
+            format!("{}{}", "{a: ".repeat(levels), "}".repeat(levels)),
+        ),
+        ("block sequences", format!("{}x", "- ".repeat(levels))),
+    ]
+}
+
+/// The collections nested at the first item of each.
+fn depth(value: &Value) -> usize {
+    let mut levels = 0;
+    let mut current = Some(value);
+    while let Some(node) = current {
+        current = match node {
+            Value::Seq(items) => {
+                levels += 1;
+                items.first()
+            }
+            Value::Map(entries) => {
+                levels += 1;
+                entries.first().map(|(_, inner)| inner)
+            }
+            _ => None,
+        };
+    }
+    levels
+}
+
+#[test]
+fn nesting_read_by_pure_pyyaml_escapes_as_its_recursion_error() {
+    for (name, text) in nested(480) {
+        let value = loads(&format!("480 {name}"), &format!("{PURE_ONLY}{text}"));
+        assert_eq!(depth(&value), 480, "480 {name}");
+    }
+    for levels in [500, 1000, 10_000] {
+        for (name, text) in nested(levels) {
+            escapes_as_recursion_error(&format!("{levels} {name}"), &format!("{PURE_ONLY}{text}"));
+        }
+    }
+}
+
+/// A list of `links` mappings, each merging the one before, then a mapping merging the last.
+fn merge_chain(links: usize) -> String {
+    let mut text = String::from("- - &k1 {x: 1}\n");
+    for link in 2..=links {
+        let _ = writeln!(text, "  - &k{link} {{<<: *k{}}}", link - 1);
+    }
+    let _ = writeln!(text, "- {{<<: *k{links}}}");
+    text
+}
+
+/// `links` mappings, each holding the one before under `=`, then `!!str` of the last.
+fn value_chain(links: usize) -> String {
+    let mut text = String::from("- &v1 {=: x}\n");
+    for link in 2..=links {
+        let _ = writeln!(text, "- &v{link} {{=: *v{}}}", link - 1);
+    }
+    let _ = writeln!(text, "- !!str {{=: *v{links}}}");
+    text
+}
+
+#[test]
+fn chains_read_by_pure_pyyaml_take_one_frame_more_than_through_libyaml() {
+    let merges = loads("983 merges through libyaml", &merge_chain(983));
+    assert!(matches!(merges, Value::Seq(_)), "983 merges");
+    escapes_as_recursion_error("984 merges through libyaml", &merge_chain(984));
+    let merges = loads(
+        "982 merges through pure PyYAML",
+        &format!("{PURE_ONLY}{}", merge_chain(982)),
+    );
+    assert!(matches!(merges, Value::Seq(_)), "982 merges");
+    escapes_as_recursion_error(
+        "983 merges through pure PyYAML",
+        &format!("{PURE_ONLY}{}", merge_chain(983)),
+    );
+
+    let values = loads("979 value keys through libyaml", &value_chain(979));
+    assert!(matches!(values, Value::Seq(_)), "979 value keys");
+    escapes_as_recursion_error("980 value keys through libyaml", &value_chain(980));
+    let values = loads(
+        "978 value keys through pure PyYAML",
+        &format!("{PURE_ONLY}{}", value_chain(978)),
+    );
+    let Value::Seq(items) = &values else {
+        panic!("978 value keys do not load as a list");
+    };
+    assert_eq!(
+        items.last().map(Value::py_str).as_deref(),
+        Some("x"),
+        "the last item is !!str of the chain"
+    );
+    escapes_as_recursion_error(
+        "979 value keys through pure PyYAML",
+        &format!("{PURE_ONLY}{}", value_chain(979)),
+    );
+}
+
+#[test]
+fn nesting_past_max_depth_is_refused_without_reading_it_again() {
+    for levels in [1001, 10_000] {
+        for (name, text) in nested(levels) {
+            match timed(&format!("{levels} {name}"), &text) {
+                Ok(value) => {
+                    std::mem::forget(value);
+                    panic!("{levels} {name}: loaded");
+                }
+                Err(error) => {
+                    assert!(
+                        matches!(error.kind, ErrorKind::Yaml),
+                        "{levels} {name}: {}",
+                        described_error(&error)
+                    );
+                    assert_eq!(
+                        error.problem.as_deref(),
+                        Some(TOO_DEEP),
+                        "{levels} {name}: {}",
+                        described_error(&error)
+                    );
+                }
+            }
+        }
+    }
+    // 1000 levels libyaml reads stay a value.
+    let value = loads(
+        "1000 levels",
+        &format!("{}{}", "[".repeat(1000), "]".repeat(1000)),
+    );
+    assert_eq!(depth(&value), 1000);
+}

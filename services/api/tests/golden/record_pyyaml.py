@@ -51,6 +51,7 @@ once walked is written again in full.
 import base64
 import contextlib
 import datetime
+import importlib.util
 import json
 import random
 import sys
@@ -1532,7 +1533,7 @@ class _Tagger:
         if isinstance(value, float):
             return {"float": repr(value)}
         if isinstance(value, str):
-            return {"str": value}
+            return {"str": _without_surrogates(value)}
         if isinstance(value, bytes):
             return {"binary": value.hex()}
         if isinstance(value, datetime.datetime):
@@ -1730,6 +1731,571 @@ def record_events() -> list[dict[str, object]]:
     ]
 
 
+# ---------------------------------------------------------------- `_safe_load` (M3, Task 4)
+
+# `pyyaml_load.json`: what the api's `frontmatter._safe_load` answers, for
+# `services/api/tests/pyyaml_load.rs`. Its own corpus is in private lists, which
+# `record_pyyaml_scanner.py` (reading this file's public upper-case lists) leaves out.
+LOAD_OUTPUT = Path(__file__).with_name("pyyaml_load.json")
+SCANNER_RECORDER = Path(__file__).with_name("record_pyyaml_scanner.py")
+
+# The scanner's texts longer than this are left out, to stay under the hook: its keys of 1024
+# characters and more (`pyyaml_libyaml.json`'s `simple_keys` have them).
+_LONGEST = 600
+
+# A BOM: skipped by libyaml at the start of any line, by PyYAML at index 0 only.
+_LOAD_BOM: list[Case] = [
+    ("at a line start", "a: 1\n\ufeffb: 2"),
+    ("two at the start", "\ufeff\ufeffa: 1"),
+    ("after the document start", "---\n\ufeffa: 1"),
+    ("after indentation", "a:\n  \ufeffb: 2"),
+    ("inside a plain value", "a: x\ufeffy"),
+    ("starting a plain value", "a: \ufeffb"),
+    ("inside quotes", "a: '\ufeff' \nb: \"x\ufeff\""),
+    ("inside a key", "a\ufeffb: 1"),
+    ("alone in a sequence item", "- \ufeff\n- x"),
+    ("in a literal", "a: |\n  x\ufeff\n  \ufeffy\n"),
+    ("in a flow sequence", "[\ufeff, a\ufeff, \ufeffb]"),
+    ("before a directive", "\ufeff%YAML 1.1\n--- x"),
+    ("before a comment then on the next line", "\ufeff# c\n\ufeffa: 1"),
+    ("at a line start then an error", "a: 1\n\ufeffb: ["),
+    ("at a line start in a block sequence", "- a\n\ufeff- b"),
+]
+
+# `%YAML` and `%TAG`: libyaml reads 1.1 and 1.2 only, PyYAML any 1.x.
+_LOAD_DIRECTIVES: list[Case] = [
+    ("yaml 1.1", "%YAML 1.1\n--- x"),
+    ("yaml 1.2", "%YAML 1.2\n--- x"),
+    ("yaml 1.3", "%YAML 1.3\n--- x"),
+    ("yaml 1.0", "%YAML 1.0\n--- x"),
+    ("yaml 1.99", "%YAML 1.99\n--- {a: 1}"),
+    ("yaml 2.0", "%YAML 2.0\n--- x"),
+    ("yaml 0.9", "%YAML 0.9\n--- x"),
+    ("yaml 1.3 with a comment", "%YAML 1.3 # c\n--- x"),
+    ("yaml 1.3 twice", "%YAML 1.3\n%YAML 1.3\n--- x"),
+    ("yaml 1.3 then a body", "%YAML 1.3\n---\na: [1, 2]\nb: !!str 3"),
+    ("yaml 1.3 and a bom at a line start", "%YAML 1.3\n---\na: 1\n\ufeffb: 2"),
+    ("yaml without a document start", "%YAML 1.1\nx"),
+    ("yaml after a document", "a\n%YAML 1.1\n---\nb"),
+    ("tag !", "%TAG ! tag:yaml.org,2002:\n--- !int 5"),
+    ("tag !! redefined", "%TAG !! tag:example.com:\n--- !!int 5"),
+    ("tag named", "%TAG !e! tag:example.com,2000:\n--- !e!foo x"),
+    ("tag named for str", "%TAG !e! tag:yaml.org,2002:\n--- !e!str 12"),
+    ("tag twice", "%TAG !e! a:\n%TAG !e! b:\n--- x"),
+    ("tag undefined handle", "!e!foo x"),
+    (
+        "tag of the first document only",
+        "%TAG !e! tag:yaml.org,2002:\n--- !e!str 1\n...\n--- !e!str 2",
+    ),
+    ("tag prefix with escapes", "%TAG !e! tag:%C3%A9:\n--- !e!x y"),
+    ("tag prefix of bad utf-8", "%TAG !e! tag:%C0%80\n---\n!e!x y"),
+    ("tag prefix local", "%TAG !e! !local-\n--- !e!x y"),
+    ("tag and yaml", "%YAML 1.1\n%TAG !e! tag:yaml.org,2002:\n--- !e!int '7'"),
+    ("unknown directive", "%FOO bar\n--- x"),
+    ("unknown directive with no value", "%FOO\n--- x"),
+    ("unknown directive then yaml 2.0", "%FOO bar\n%YAML 2.0\n--- x"),
+    ("tag with a nul", "!%00 x"),
+    ("tag with a nul inside", "!a%00b x"),
+    ("tag with a nul in flow", "[!%00 x, !%00 [y]]"),
+    ("tag of bad utf-8", "!%C0%80 x"),
+    ("tag of bad utf-8 on a sequence", "!%C0%80 [a]"),
+    ("tag of a cut utf-8 sequence", "!%F0%9F%98 x"),
+    ("tag of an encoded surrogate", "!%ED%A0%80 x"),
+]
+
+# One text for each `ParserError` PyYAML 6.0.3 raises (its problem and context), the shortest a
+# search over short texts found, and a few more.
+_LOAD_PARSER_ERRORS: list[Case] = [
+    (f"{index} {text!r}", text)
+    for index, text in enumerate(
+        [
+            "%TAG !e! x\n%TAG !e! x\n",
+            "*x, ",
+            "[]*x",
+            "[]&x ",
+            "a\n: ",
+            "*x\n- ",
+            "%YAML 1.1\n...",
+            "[]a",
+            "%YAML 1.1\n",
+            "[]!t ",
+            "[][",
+            "*x]",
+            "[]{",
+            "*x}",
+            "%YAML 1.1\n%YAML 1.1\n",
+            "- *x, ",
+            "- a\n: ",
+            "- !t *x",
+            "- &x &x ",
+            "- 'q'a",
+            "- !t !t ",
+            "- a\n? ",
+            "- 'q'[",
+            "- *x]",
+            "- 'q'{",
+            "- *x}",
+            "? *x, ",
+            "? a\n- ",
+            ": ",
+            "!t *x: ",
+            "&x &x : ",
+            "[]b: ",
+            "!t !t : ",
+            "? 'q'[",
+            "? *x]",
+            "? 'q'{",
+            "? *x}",
+            ", ",
+            "- \n: ",
+            "...",
+            "- \n? ",
+            "]",
+            "}",
+            "{!t - ",
+            "{a\n: ",
+            "{!t *x",
+            "{&x &x ",
+            "{'q'a",
+            "{a",
+            "{!t !t ",
+            "{a? ",
+            "{a[",
+            "{a]",
+            "{a{",
+            "[, ",
+            "[- ",
+            "[: ",
+            "[\n%YAML 1.1\n",
+            "[\n...",
+            "[\n---",
+            "[",
+            "[? ? ",
+            "{]",
+            "[}",
+            "[!t - ",
+            "[a\n: ",
+            "[!t *x",
+            "[&x &x ",
+            "['q'a",
+            "[a",
+            "[!t !t ",
+            "[a? ",
+            "[a[",
+            "[a{",
+            "[a}",
+            "!e!t x",
+            "- *x\n  ? ",
+            "- *x\n  - ",
+            "? *x\n  ? ",
+            "? *x\n  - ",
+            "{a\n---\n",
+            "[a\n---\n",
+            "%YAML 2.0\n",
+            "{a\n...",
+            "[a\n...",
+            "{a\n%YAML 1.1\n",
+            "- a\n---\n- b",
+            "a: [1, 2}",
+            "a: {b: 1]",
+            "[a, b}",
+            "{a: b, c]",
+            "- [a\n- b",
+        ]
+    )
+]
+
+# Texts the two readers part on: libyaml refuses and PyYAML reads, and the other way round.
+_LOAD_BOTH_WAYS: list[Case] = [
+    ("explicit key alone in flow", "[? ]"),
+    ("explicit key alone in a flow line", "[\n? ]"),
+    ("explicit key then a value in flow", "[? a : b, ? c]"),
+    ("question mark inside a flow plain", "[a?b]"),
+    ("surrogate escape", '"\\ud800"'),
+    ("surrogate escape in a list", '[a, "\\udc00"]'),
+    ("escape past unicode", '"\\U00110000"'),
+    ("tab after a literal's indentation", "a: |\n  \tx\n  y"),
+    ("tab after colon", "a:\tb"),
+    ("tab inside a plain", "a: b\tc"),
+    ("tab after an alias", "*a\t"),
+    ("flow empty key", "{: x}"),
+    ("tab before a flow value", "{a:\t1}"),
+    ("tab in a flow sequence", "[a,\tb]"),
+    ("colon in a flow plain", "[a:1]"),
+    ("long key of 1024 characters", "k" * 1024 + ": v"),
+    ("long key of 1025 characters", "k" * 1025 + ": v"),
+    ("document marker inside quotes", '"a\n---\nb"'),
+    ("tab in indentation", "\ta: 1"),
+    ("comment after a tag", "!!str #c\nx"),
+]
+
+
+# The audit's edges of the pure parser: a parser error next to a scanner error (which the
+# parser's look-ahead meets first), indentless sequences under `? ` keys and in values, empty
+# values everywhere, `!` alone against `!!` and `!<!>`, anchors on empty nodes, `%TAG` handles
+# across the documents of a stream, tags that are not UTF-8 or hold a NUL on libyaml's path, and
+# directives between documents.
+_LOAD_PARSER_EDGES: list[Case] = [
+    (f"{index} {text!r}", text)
+    for index, text in enumerate(
+        [
+            # look-ahead
+            "[a, b c: d",
+            "{a: b c: d}",
+            "- a\n b: c\n- d",
+            "[a]\n]",
+            "[a] ]",
+            "{a: 1} }",
+            "- a\n- b\n  - c\n: d",
+            "a: b\n  c: d\n'e",
+            "[a, ?b]",
+            "[a\n- b]",
+            "a: [b, c]: d",
+            "a: {b: c}: d",
+            "- - a\n- b: c\n  d",
+            "? a\n? b\n: c\n: d",
+            "a:\n- b\n- c\nd",
+            "a:\n  - b\n - c",
+            "[,",
+            "[a,,",
+            "{a:,",
+            "{,}",
+            "[-]",
+            "[- a]",
+            "a: 'b\n'c",
+            "- 'x'y",
+            'a: "b" c',
+            "a: |\n x\n y\n z: w",
+            "a: >\n x\n- y",
+            "%YAML 1.1\n%FOO\n--- [",
+            "--- a\n--- [\n",
+            "a\n---\n]",
+            "!t\n- a",
+            "&x\n- a",
+            "[a]: b",
+            "- [a]: b",
+            "? [a]\n: b: c",
+            "{? a: b}",
+            "{? : }",
+            "[? a: b, c]",
+            "[a: b: c]",
+            "{a: b: c}",
+            # indentless sequences
+            "? - a\n  - b\n: - c\n  - d",
+            "?\n- a\n- b\n: c",
+            "a:\n- b\n-\n- c",
+            "? a\n:\n- b\n- c",
+            "a:\n- b\nc:\n- d\n-",
+            "a:\n-\nb: 1",
+            "- a:\n  - b\n  c: d",
+            "a: &x\n- b",
+            "a: !!seq\n- b",
+            "a: !!str\n- b",
+            "? &k\n- a\n: v",
+            "a:\n- - b\n  - c\n- d",
+            "a:\n  - b\n-c",
+            "a:\n- b\n  c: d",
+            "a:\n- b\n c",
+            # empty values
+            "? ",
+            ":",
+            ": a",
+            "- ",
+            "-",
+            "-\n-",
+            "- \n- a\n- ",
+            "[a, , b]",
+            "[, a]",
+            "[a, ]",
+            "{a, , b}",
+            "{a: , b: }",
+            "{: }",
+            "{:}",
+            "[:]",
+            "[: a]",
+            "[a: ]",
+            "? \n: \n? \n:",
+            "a:\nb:\n",
+            "? a\n?",
+            "!!null",
+            "!!str",
+            "!!map",
+            "!!seq",
+            "&a",
+            "&a !!str",
+            "!!str &a",
+            "- &a\n- *a",
+            "{&a : b, c: *a}",
+            "[&a , *a]",
+            "? &a\n: *a",
+            "&a [*a, &b , *b]",
+            "- !!str\n- !\n- !!int",
+            "[!!str , ! ]",
+            "{!!str : !!int }",
+            "--- &a\n...",
+            "--- !!str\n",
+            "---\n...",
+            "--- \n--- ",
+            # tags
+            "! a",
+            "!! a",
+            "!<!> a",
+            "!<!!> a",
+            "!<tag:yaml.org,2002:str> 1",
+            "!<!> 12",
+            "! 12",
+            "!!  a",
+            "!<> a",
+            "!a!b c",
+            "!e! x",
+            "%TAG !e! !\n--- !e! x",
+            "%TAG !e! tag:yaml.org,2002:\n--- !e!str 1\n--- !e!str 2",
+            "%TAG !e! tag:yaml.org,2002:\n--- !e!str 1\n...\n%TAG !e! tag:x:\n--- !e!str 2",
+            "%TAG !! tag:x:\n--- !!str 1\n--- !!str 2",
+            "%TAG ! tag:yaml.org,2002:\n--- !str 1\n--- !str 2",
+            "%TAG !e! a\n%TAG !f! b\n--- [!e!x 1, !f!y 2]",
+            "%YAML 1.1\n--- a\n...\n%YAML 1.1\n--- b",
+            "%YAML 1.1\n--- a\n%YAML 1.1\n--- b",
+            "--- a\n...\n%TAG !e! x\n--- b",
+            "a\n...\n%FOO\n--- b",
+            "%YAML 01.1\n--- x",
+            "%YAML 1.01\n--- x",
+            "%YAML 1.1\n--- !!str\n...\n--- !e!x\n",
+            # tags that are not UTF-8, or hold a NUL, on libyaml's path
+            "!%E0%80%80 x",
+            "!%E2%82 x",
+            "!%E2%82%41 x",
+            "!%FF x",
+            "!%80 x",
+            "!%C2 x",
+            "!%F5%80%80%80 x",
+            "!\u00e9%C0%80 x",
+            "!a%C0%80b%C0 x",
+            "!%F0%9F%98%80%C0%80 x",
+            "%TAG !e! a%00b\n--- !e!x y",
+            "%TAG !e! a\n--- !e!%00 y",
+            "!e%00!x y",
+            "!!%00 y",
+            "!<a%00b> y",
+            "!<%C0%80> y",
+            "[*x, !%C0%80 y]",
+            "&a 1\n--- !%C0%80 y",
+            "a: !%C0%80 x\nb: [",
+            "!%C0%80 &a x",
+            "{!%C0%80 a: b}",
+            "- !%C0%80\n- x",
+            "!%C3%A9 x",
+            "!%C0%80 x\n...\n--- y",
+            # directives between documents
+            "%YAML 1.1\n---\na\n%YAML 1.1\n---\nb",
+            "a\n%TAG !e! x\n---\nb",
+            "--- a\n%YAML 1.1",
+            "--- a\n...\n%YAML 1.1",
+            "--- a\n...\n%YAML 1.1\n",
+            "a\n...\n...",
+            "--- a\n...\n...\n",
+            "%YAML 1.3\n--- a\n...\n--- b",
+            "%YAML 1.3\n--- a\n%YAML 1.1\n--- b",
+        ]
+    )
+]
+
+# A node with an anchor already defined and a tag that is not UTF-8: CParser checks the anchor
+# before it decodes the tag, so the `ComposerError` sends `_safe_load` to pure PyYAML, whose
+# scanner refuses the tag (a `YAMLError`, which `_load` reports at its line).
+_LOAD_ANCHOR_BEFORE_BAD_TAG: list[Case] = [
+    ("in a flow sequence", "[&a 1, &a !%C0%80 x]"),
+    ("in a block sequence", "- &a 1\n- &a !%C0%80 x"),
+    ("tag before the anchor", "- &a 1\n- !%C0%80 &a x"),
+    ("on a collection", "- &a 1\n- &a !%C0%80 [b]"),
+    ("inside the anchored node", "&a [&a !%C0%80 x]"),
+]
+
+
+def _without_surrogates(text: str) -> str:
+    """The text, each lone surrogate as U+FFFD (ruling: a Rust `String` holds none)."""
+    return "".join("\ufffd" if 0xD800 <= ord(char) <= 0xDFFF else char for char in text)
+
+
+class _ObservedPure(yaml.SafeLoader):
+    """`SafeLoader`, watching as `_Observed` does."""
+
+    def __init__(self, stream: str) -> None:
+        super().__init__(stream)
+        self.pairs: set[int] = set()
+        self.failed: Node | None = None
+
+    def construct_object(self, node: Node, deep: bool = False) -> Any:
+        try:
+            data = super().construct_object(node, deep)
+        except Exception as error:
+            if not isinstance(error, yaml.YAMLError) and self.failed is None:
+                self.failed = node
+            raise
+        if node.tag in ("tag:yaml.org,2002:omap", "tag:yaml.org,2002:pairs"):
+            self.pairs.add(id(data))
+        return data
+
+
+def _watched(
+    text: str, loader: type[_Observed] | type[_ObservedPure]
+) -> tuple[dict[str, object], object]:
+    """A load's outcome, the tagged `value` or the `error`, and the value itself."""
+    try:
+        # The pure reader refuses a character it cannot print as it is made.
+        watching = loader(text)
+    except yaml.YAMLError as error:
+        return {"error": _load_error(error, None)}, None
+    try:
+        value: object = watching.get_single_data()
+    except Exception as error:
+        return {"error": _load_error(error, watching.failed)}, None
+    finally:
+        watching.dispose()
+    return {"value": _Tagger(watching.pairs).tag(value)}, value
+
+
+def _load_error(error: BaseException, failed: Node | None) -> dict[str, object]:
+    yaml_error = isinstance(error, yaml.YAMLError)
+    problem = getattr(error, "problem", None)
+    return {
+        "class": type(error).__name__,
+        "yaml_error": yaml_error,
+        "problem": problem if yaml_error else str(error),
+        "problem_mark": _mark(error, "problem_mark"),
+        "context": getattr(error, "context", None),
+        "context_mark": _mark(error, "context_mark"),
+        "node_line": None if failed is None or yaml_error else failed.start_mark.line,
+    }
+
+
+def record_safe_load(name: str, text: str, *, task2: bool = False) -> dict[str, object]:
+    """`_safe_load(text)`, which path answered, and `yaml.load(text, Loader=SafeLoader)` (`pure`)
+    when it answers otherwise. For a case of `pyyaml_libyaml.json` (`task2`), the text and a
+    libyaml answer are that golden's, and left out."""
+    from vt_api.domain.notebook.frontmatter import _safe_load
+
+    try:
+        answer: object = _safe_load(text)
+        raised: BaseException | None = None
+    except Exception as error:
+        answer, raised = None, error
+    libyaml, libyaml_value = _watched(text, _Observed)
+    refused = libyaml.get("error")
+    libyaml_refused = isinstance(refused, dict) and bool(refused["yaml_error"])
+    pure, pure_value = _watched(text, _ObservedPure)
+    outcome, value = (pure, pure_value) if libyaml_refused else (libyaml, libyaml_value)
+    if raised is None:
+        assert "value" in outcome, name
+        assert _Tagger(set()).tag(answer) == _Tagger(set()).tag(value), name
+    else:
+        recorded = outcome.get("error")
+        assert isinstance(recorded, dict), (name, raised)
+        assert recorded["class"] == type(raised).__name__, (name, raised)
+    case: dict[str, object] = {"name": name}
+    if not task2:
+        case["text"] = text
+    case["path"] = "pure" if libyaml_refused else "libyaml"
+    if libyaml_refused or not task2:
+        case |= outcome
+    case["pure"] = None if pure == outcome else pure
+    return case
+
+
+def _load_event(event: yaml.Event) -> dict[str, object]:
+    recorded = _event(event)
+    if isinstance(event, yaml.ScalarEvent):
+        recorded["value"] = _without_surrogates(event.value)
+        recorded["style"] = event.style
+    return recorded
+
+
+def record_parse(name: str, text: str) -> dict[str, object]:
+    """`yaml.parse(text, Loader=yaml.SafeLoader)`: the events yielded, then the error if any."""
+    events: list[dict[str, object]] = []
+    error: dict[str, object] | None = None
+    try:
+        for event in yaml.parse(text, Loader=yaml.SafeLoader):
+            events.append(_load_event(event))
+    except Exception as raised:
+        error = _load_error(raised, None)
+    return {"name": name, "text": text, "events": events, "error": error}
+
+
+def _scanner_corpus() -> dict[str, list[Case]]:
+    """`record_pyyaml_scanner.py`'s own corpus (Task 3), read without writing its bytecode."""
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("record_pyyaml_scanner", SCANNER_RECORDER)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    corpus: dict[str, list[Case]] = module.scanner_corpus()
+    for cases in corpus.values():
+        for _, text in cases:
+            assert not any(0xD800 <= ord(char) <= 0xDFFF for char in text)
+    return corpus
+
+
+def record_load_golden(task2: dict[str, list[Case]]) -> None:
+    own = {
+        "bom": _LOAD_BOM,
+        "directives": _LOAD_DIRECTIVES,
+        "parser_errors": _LOAD_PARSER_ERRORS,
+        "both_ways": _LOAD_BOTH_WAYS,
+        "parser_edges": _LOAD_PARSER_EDGES,
+        "anchor_before_bad_tag": _LOAD_ANCHOR_BEFORE_BAD_TAG,
+    }
+    scanner = {
+        f"scanner {name}": [(case, text) for case, text in cases if len(text) <= _LONGEST]
+        for name, cases in _scanner_corpus().items()
+    }
+    parsed: list[Case] = [case for cases in own.values() for case in cases]
+    parsed += [(f"documents {name}", text) for name, text in task2["documents"]]
+    golden = {
+        "versions": {
+            "pyyaml": yaml.__version__,
+            "libyaml": yaml._yaml.get_version_string(),
+            "python": ".".join(str(part) for part in sys.version_info[:3]),
+        },
+        "safe_load": {
+            **{
+                f"libyaml {section}": [
+                    record_safe_load(name, text, task2=True) for name, text in cases
+                ]
+                for section, cases in task2.items()
+            },
+            **{
+                section: [record_safe_load(name, text) for name, text in cases]
+                for section, cases in (scanner | own).items()
+            },
+        },
+        "parse": [record_parse(name, text) for name, text in parsed],
+    }
+    dumped = _dump_load(golden)
+    assert json.loads(dumped) == golden
+    size = len(dumped.encode("utf-8"))
+    assert size < 1000 * 1024, f"pyyaml_load.json would be {size} bytes"
+    LOAD_OUTPUT.write_text(dumped, encoding="utf-8")
+
+
+def _dump_load(golden: dict[str, Any]) -> str:
+    """`pyyaml_load.json`, one case per line."""
+
+    def block(items: list[Any]) -> str:
+        return "[\n" + ",\n".join(json.dumps(item, separators=(",", ":")) for item in items) + "\n]"
+
+    sections = ",\n".join(
+        f"{json.dumps(name)}: {block(cases)}" for name, cases in golden["safe_load"].items()
+    )
+    parts = [
+        f'"versions": {json.dumps(golden["versions"])}',
+        f'"safe_load": {{\n{sections}\n}}',
+        f'"parse": {block(golden["parse"])}',
+    ]
+    return "{\n" + ",\n".join(parts) + "\n}\n"
+
+
 def main() -> None:
     assert yaml.__version__ == "6.0.3", yaml.__version__
     assert yaml.__with_libyaml__
@@ -1769,6 +2335,7 @@ def main() -> None:
         "events": record_events(),
     }
     OUTPUT.write_text(_dump(golden), encoding="utf-8")
+    record_load_golden(sections)
 
 
 def _dump(golden: dict[str, Any]) -> str:
