@@ -1,0 +1,28 @@
+# cargo-deny for the Rust api's workspace (`cargo deny check bans`, in `just test-api-rs`).
+#
+# The api compiles into the Android app: C code needs the NDK's compiler at build time, so only the
+# two crates we accept build C: ring (TLS) and libsqlite3-sys (bundled SQLite; pkg-config and vcpkg
+# are its build dependencies for system SQLite, unused when bundled). Nothing else may reach a C
+# build tool, and no OpenSSL or AWS-LC at all. services/api/tests/c_dependencies.rs checks the same.
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-linux-android",
+]
+# Test-only crates (testcontainers, wiremock…) never ship.
+exclude-dev = true
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    { crate = "cc", wrappers = ["ring", "libsqlite3-sys"] },
+    { crate = "pkg-config", wrappers = ["libsqlite3-sys"] },
+    { crate = "vcpkg", wrappers = ["libsqlite3-sys"] },
+    { crate = "cmake" },
+    { crate = "bindgen" },
+    { crate = "openssl-sys" },
+    { crate = "aws-lc-sys" },
+    { crate = "aws-lc-rs" },
+]

@@ -78,6 +78,12 @@ repos:
         language: system
         files: ^apps/desktop/src-tauri/.*\.rs$
         pass_filenames: false
+      - id: cargo-fmt-api
+        name: cargo fmt (api)
+        entry: cargo fmt --all --check
+        language: system
+        files: ^(services/api|packages/contracts)/.*\.rs$
+        pass_filenames: false
 
       # ---------------------------------------------------------------- commit-msg
       - id: commitlint
@@ -135,5 +141,19 @@ repos:
         entry: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
         language: system
         files: ^apps/desktop/src-tauri/
+        pass_filenames: false
+        stages: [pre-push]
+      - id: clippy-api
+        name: cargo clippy (api)
+        entry: cargo clippy --workspace --all-targets --locked -- -D warnings
+        language: system
+        files: ^(Cargo\.(toml|lock)|services/api/.*\.(rs|toml|sql)|packages/contracts/.*\.(rs|toml))$
+        pass_filenames: false
+        stages: [pre-push]
+      - id: cargo-test-api
+        name: cargo test (api)
+        entry: cargo test --workspace --locked
+        language: system
+        files: ^(Cargo\.(toml|lock)|services/api/|packages/contracts/)
         pass_filenames: false
         stages: [pre-push]

@@ -57,11 +57,11 @@ Run `just` to list them. The Docker profile comes from `VT_PROFILE` in `.env` (d
 
 | Recipe | Does |
 |---|---|
-| `just setup` | `uv sync --all-packages`, `pnpm install`, `pre-commit install` |
+| `just setup` | `uv sync --all-packages`, `pnpm install`, cargo-llvm-cov and cargo-deny, `pre-commit install` |
 | `just fmt` | ruff (fix + format), prettier, cargo fmt |
-| `just check` | ruff, mypy --strict, import-linter, eslint, tsc, prettier --check, cargo fmt --check, clippy (`check-py`, `check-ui`, `check-rust` run each part) |
-| `just test` | pytest, Vitest and cargo test, each **failing under 97 % coverage** (`test-py`, `test-ui`, `test-rust`) |
-| `just test-fast` | The three suites without coverage (what the pre-push hook runs) |
+| `just check` | ruff, mypy --strict, import-linter, eslint, tsc, prettier --check, cargo fmt --check, clippy (`check-py`, `check-ui`, `check-rust`, `check-api-rs` run each part; `check-api-rs` is the Rust api's workspace) |
+| `just test` | pytest, Vitest and cargo test, each **failing under 97 % coverage** (`test-py`, `test-ui`, `test-rust`), and the Rust api's tests failing under 95 % of lines plus `cargo deny check bans`, which keeps C out of the api's graph beyond ring and SQLite (`test-api-rs`) |
+| `just test-fast` | The four suites without coverage (what the pre-push hook runs) |
 | `just security` | `uv audit` + `pnpm audit` + Trivy (CI policy in `trivy.yaml`): known vulnerabilities, secrets, Dockerfiles. Needs [Trivy](https://trivy.dev) installed |
 | `just types` | Regenerate the UI's API types: the api's OpenAPI schema (`vt-api-openapi`, no server needed) → `apps/desktop/openapi.json` → `src/generated/api.d.ts` (openapi-typescript). With the api running, `pnpm --filter @voice-tutor/desktop types:live` reads `/openapi.json` from it instead |
 | `just dev` | `pron` and the profile's model services in Docker; `api` (uvicorn --reload) and the UI (Vite, http://localhost:1420) locally |

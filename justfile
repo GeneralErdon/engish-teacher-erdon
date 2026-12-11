@@ -25,6 +25,10 @@ tauri_manifest := "apps/desktop/src-tauri/Cargo.toml"
 # Coverage floor for every language. Never lower it to make a build pass (docs/development.md#testing).
 COVERAGE_MIN := "97"
 
+# The Rust api's floor, in lines (docs/superpowers/specs/2026-12-10-rust-api-design.md): async I/O
+# error paths cost more to reach in Rust. Raise it once measured; never lower it.
+API_RS_COVERAGE_MIN := "95"
+
 # Rust files that need a real window, webview or process tree: excluded from coverage (see
 # src-tauri/src/shell.rs and src/local/mod.rs).
 rust_cov_ignore := "((main|shell)|local[/\\\\](mod|process))\\.rs$"
@@ -39,6 +43,7 @@ setup:
     uv sync --all-packages
     pnpm install
     cargo install --locked cargo-llvm-cov
+    cargo install --locked cargo-deny@0.20.2
     uv run pre-commit install
 
 # Format Python, TypeScript and Rust
@@ -48,10 +53,11 @@ fmt:
     uv run ruff format .
     pnpm --filter {{ desktop }} format
     cargo fmt --manifest-path {{ tauri_manifest }}
+    cargo fmt --all
 
 # Lint and type-check everything (what CI runs)
 [group('quality')]
-check: check-py check-ui check-rust
+check: check-py check-ui check-rust check-api-rs
 
 # ruff, mypy --strict (per workspace member), import-linter layering contracts
 [group('quality')]
@@ -80,7 +86,7 @@ check-rust:
 
 # Run every test suite, each with its 97% coverage floor (what CI runs)
 [group('quality')]
-test: test-py test-ui test-rust
+test: test-py test-ui test-rust test-api-rs
 
 # pytest (unit + integration); fails under 97% coverage. Writes coverage.xml
 [group('quality')]
@@ -98,6 +104,21 @@ test-rust:
     cargo llvm-cov --manifest-path {{ tauri_manifest }} --all-features --locked --no-report
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --summary-only --fail-under-lines {{ COVERAGE_MIN }} --fail-under-functions {{ COVERAGE_MIN }} --fail-under-regions {{ COVERAGE_MIN }}
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --lcov --output-path apps/desktop/src-tauri/target/lcov.info
+
+# The Rust api and its contracts (the root workspace): cargo fmt + clippy with warnings as errors
+[group('quality')]
+check-api-rs:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# The Rust api's tests under cargo-llvm-cov; fails under 95% of lines. Writes target/lcov.info.
+# Then cargo-deny: no C build tool beyond ring and SQLite, for Linux, Windows and Android
+[group('quality')]
+test-api-rs:
+    cargo llvm-cov --workspace --locked --no-report
+    cargo llvm-cov report --summary-only --fail-under-lines {{ API_RS_COVERAGE_MIN }}
+    cargo llvm-cov report --lcov --output-path target/lcov.info
+    cargo deny --locked check bans
 
 # Integration tests against containers (testcontainers; needs Docker): a recording mock stands in
 # for the chat providers. Not part of `just test`.
@@ -138,6 +159,7 @@ test-fast:
     uv run pytest -q
     pnpm --filter {{ desktop }} test
     cargo test --manifest-path {{ tauri_manifest }} --all-features --locked
+    cargo test --workspace --locked
 
 # Known vulnerabilities in every lockfile, secrets and Dockerfile issues (needs Trivy installed)
 [group('quality')]

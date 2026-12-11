@@ -145,6 +145,56 @@ jobs:
           flags: rust
           fail_ci_if_error: false
 
+  # The Rust api (the root workspace: services/api and packages/contracts). cargo-deny keeps C out
+  # of its graph beyond ring and SQLite, so the library builds for Android with the NDK the runner
+  # image ships. The real Ollama round trip downloads a model: release pull requests and pushes.
+  api-rs:
+    name: API (Rust) · ${{ matrix.os }} · fmt, clippy, cargo test ≥95%, deny, Android build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'master') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write # Codecov upload over OIDC (no token stored)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-just
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: api-rs
+          workspaces: .
+          tauri-libraries: "false"
+      - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          tool: cargo-llvm-cov@0.9.1,cargo-deny@0.20.2
+      - run: just check-api-rs
+      - if: ${{ !cancelled() }}
+        run: just test-api-rs
+      - name: The real Ollama round trip (testcontainers)
+        if: ${{ !cancelled() && runner.os == 'Linux' && (github.event_name != 'pull_request' || github.base_ref == 'master') }}
+        run: cargo test -p vt-api --locked --test containers_ollama -- --ignored
+      - name: The library for Android
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          cargo build --locked -p vt-api --lib --target aarch64-linux-android
+      - name: Upload coverage
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: target/lcov.info
+          flags: api-rs
+          fail_ci_if_error: false
+
   docker:
     name: ${{ (github.event_name != 'pull_request' || github.base_ref == 'master') && 'Docker · compose config, build api and pron' || 'Docker · compose config' }}
     runs-on: ubuntu-latest
@@ -331,6 +381,7 @@ jobs:
         python,
         ui,
         desktop,
+        api-rs,
         docker,
         containers,
         e2e,
