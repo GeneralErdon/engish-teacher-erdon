@@ -174,9 +174,9 @@ jobs:
       - run: just check-api-rs
       - if: ${{ !cancelled() }}
         run: just test-api-rs
-      - name: Each task's provider and model, against a recording mock (testcontainers)
+      - name: Each task's provider and model, and the learning folder, against a recording mock (testcontainers)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: cargo test -p vt-api --locked --test containers_task_routing -- --ignored
+        run: cargo test -p vt-api --locked --test containers_task_routing --test containers_notebook_flow --test containers_library_check -- --ignored
       - name: The real Ollama round trip (testcontainers)
         if: ${{ !cancelled() && runner.os == 'Linux' && (github.event_name != 'pull_request' || github.base_ref == 'master') }}
         run: cargo test -p vt-api --locked --test containers_ollama -- --ignored

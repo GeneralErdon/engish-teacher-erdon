@@ -125,7 +125,7 @@ test-api-rs:
 [group('quality')]
 test-containers:
     uv run pytest -m "containers and not ollama"
-    cargo test -p vt-api --locked --test containers_task_routing -- --ignored
+    cargo test -p vt-api --locked --test containers_task_routing --test containers_notebook_flow --test containers_library_check -- --ignored
 
 # The api against the pinned llama.cpp and whisper.cpp engines (fetched first; downloads small
 # test models the first time). Not part of `just test`.
