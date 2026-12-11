@@ -5,32 +5,43 @@
 //!
 //! What changed:
 //! - Python ran its entry point on a stand-in app (`local_api.py`) with a WebSocket conversation
-//!   that wrote a "note" after its client left, and a lifespan that recorded its steps. The Rust
-//!   api has no conversation yet: the open work a graceful shutdown must let finish is a
-//!   `POST /v1/llm/test` waiting on a provider, and the container's close shows as the database's
-//!   write-ahead log, which SQLite deletes when the last connection closes.
+//!   that wrote a "note" after its client left, and a lifespan that recorded its steps. Here, in
+//!   `closing_stdin_shuts_the_api_down_gracefully`, the open work a graceful shutdown must let
+//!   finish is a `POST /v1/llm/test` waiting on a provider, and the container's close shows as the
+//!   database's write-ahead log, which SQLite deletes when the last connection closes; the
+//!   conversation is the real one, below.
 //! - `a_shutdown_that_hangs_is_forced_out`: Python's stand-in hung its lifespan forever and
 //!   shortened the forced exit to 1 s. The binary cannot be patched, and nothing after the
 //!   graceful shutdown can be made to hang from outside. A request that never finishes hangs the
 //!   graceful shutdown instead: the api must give up on it after 12 s and still end within the
 //!   app's 15 s. The 20 s forced exit itself is checked in `lifeline.rs`.
 //! - The forced exit's arming (`forced exit armed: 20 s`) cannot be seen from outside.
+//! - `closing_stdin_with_a_conversation_open_closes_it_with_1012_and_saves_it` (milestone 2,
+//!   Task 13) is Python's conversation of `test_closing_stdin_shuts_the_api_down_gracefully`
+//!   (lines 123-148) on the real `/ws/session`: its note is milestone 2's record, whose save logs
+//!   at DEBUG.
 
 mod process_support;
+mod ws_support;
 
 use std::fs;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use process_support::{
     APP_EXIT, ApiSetup, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop, SHUTTING_DOWN, STARTUP,
-    child_role, finished, record, request, rerun, steps, test_the_provider_in_the_background,
-    wait_for, wal_of,
+    child_role, finished, free_port, record, request, rerun, steps,
+    test_the_provider_in_the_background, wait_for, wal_of,
 };
 use tempfile::TempDir;
 use vt_api::lifeline::watch_stdin;
+use vt_api::realtime::session::CLOSE_GRACE;
 use vt_api::server::GRACEFUL_SHUTDOWN;
+use ws_support::Frame;
 
 #[test]
 fn closing_stdin_shuts_the_api_down_gracefully() {
@@ -330,6 +341,191 @@ fn docker_mode_runs_on_without_a_stdin() {
         !wal_of(&setup.database()).exists(),
         "the database was closed"
     );
+}
+
+// ---------------------------------------------------------------- a conversation open at shutdown
+
+/// In the corrections task's system prompt, never in the reply's.
+const CORRECTION_MARKER: &str = "corrections as JSON";
+
+/// What `GateOnlyNotebook::save_session` logs at DEBUG: milestone 2's note.
+const SAVED_LINE: &str = "The conversation's note is not written";
+
+/// An OpenAI-compatible chat server that streams a reply at once ("Nice! What did you do?") and
+/// holds every correction (a request whose prompt asks for corrections as JSON) until the api
+/// lets go of it.
+struct CorrectionsHeld {
+    /// `http://127.0.0.1:<port>/v1`.
+    base_url: String,
+    held: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl CorrectionsHeld {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port for the fake provider");
+        let address = listener.local_addr().expect("the fake provider's address");
+        let held = Arc::new((Mutex::new(0), Condvar::new()));
+        let counted = Arc::clone(&held);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let counted = Arc::clone(&counted);
+                thread::spawn(move || answer_or_hold(stream, &counted));
+            }
+        });
+        Self {
+            base_url: format!("http://{address}/v1"),
+            held,
+        }
+    }
+
+    /// Whether `count` corrections are held within `within`.
+    fn holds(&self, count: usize, within: Duration) -> bool {
+        let (held, changed) = &*self.held;
+        let guard = held.lock().unwrap_or_else(PoisonError::into_inner);
+        let (guard, _) = changed
+            .wait_timeout_while(guard, within, |seen| *seen < count)
+            .unwrap_or_else(PoisonError::into_inner);
+        *guard >= count
+    }
+}
+
+fn answer_or_hold(stream: TcpStream, held: &(Mutex<usize>, Condvar)) {
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(stream);
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("content-length")
+        {
+            length = value.trim().parse().unwrap_or(0);
+        }
+    }
+    let mut body = vec![0; length];
+    if reader.read_exact(&mut body).is_err() {
+        return;
+    }
+    if String::from_utf8_lossy(&body).contains(CORRECTION_MARKER) {
+        {
+            let (count, changed) = held;
+            *count.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+            changed.notify_all();
+        }
+        // Held until the api drops the request.
+        let mut rest = [0_u8; 64];
+        while matches!(reader.read(&mut rest), Ok(read) if read > 0) {}
+        return;
+    }
+    let chunk = |text: &str| {
+        let delta = serde_json::json!({"choices": [{"index": 0, "delta": {"content": text}}]});
+        format!("data: {delta}\n\n")
+    };
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{}{}data: [DONE]\n\n",
+        chunk("Nice"),
+        chunk("! What did you do?"),
+    );
+    let _ = writer.write_all(reply.as_bytes());
+    let _ = writer.flush();
+}
+
+#[test]
+fn closing_stdin_with_a_conversation_open_closes_it_with_1012_and_saves_it() {
+    // Review Focus 5 through the binary (test_lifeline_process.py:123-148 with the real socket):
+    // a conversation is open, its correction held at the provider, when the desktop app closes.
+    // The socket is closed at once with 1012, as uvicorn's shutdown closed it; the conversation's
+    // close still gives the correction its grace, then saves the record, before the container
+    // closes; and the process exits 0 within the graceful shutdown's 12 s.
+    let folder = TempDir::new().expect("a temporary folder");
+    let provider = CorrectionsHeld::start();
+    let refused = format!("http://127.0.0.1:{}/v1", free_port());
+    let mut setup = ApiSetup::new(folder.path(), true);
+    setup
+        .set("VT_LLM_BASE_URL", provider.base_url.clone())
+        .set("VT_LOG_LEVEL", "DEBUG")
+        .set("VT_STT_BASE_URL", refused.clone())
+        .set("VT_TTS_BASE_URL", refused.clone())
+        .set("VT_STT_GPU_BASE_URL", refused);
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let client = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the client's runtime");
+    let url = format!("ws://{}/ws/session", api.address);
+    let mut socket = client.block_on(async {
+        let mut socket = ws_support::open(&url, &[]).await;
+        let ready = socket.start().await;
+        assert_eq!(ready.tag(), "session.ready", "{ready:?}");
+        socket.text_turn("I have went to the beach").await;
+        socket
+    });
+    assert!(
+        provider.holds(1, Duration::from_secs(10)),
+        "the correction never reached the provider:\n{}",
+        api.report()
+    );
+
+    api.close_stdin(); // the desktop app is closing
+    let closed = Instant::now();
+    let close = client.block_on(socket.closing());
+    let close_came = closed.elapsed();
+    // The client answers the close, as the app's would.
+    let _ = client.block_on(socket.try_next(Duration::from_millis(200)));
+    let status = api.wait_exit(GRACEFUL_SHUTDOWN.saturating_sub(closed.elapsed()));
+    let took = closed.elapsed();
+
+    assert_eq!(
+        close,
+        Frame::Close(Some(1012), String::new()),
+        "{}",
+        api.report()
+    );
+    assert!(
+        close_came < Duration::from_secs(5),
+        "the 1012 came after {close_came:?}"
+    );
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {GRACEFUL_SHUTDOWN:?} after its stdin closed:\n{}",
+            api.report()
+        );
+    };
+    assert!(status.success(), "{status}:\n{}", api.report());
+    assert!(
+        took >= CLOSE_GRACE.saturating_sub(Duration::from_millis(500)),
+        "the correction did not get its grace: the api exited after {took:?}"
+    );
+    let written = api.api_log();
+    let lines: Vec<&str> = written.lines().collect();
+    let saved = lines
+        .iter()
+        .position(|line| line.contains(" DEBUG ") && line.contains(SAVED_LINE));
+    let waiting = lines
+        .iter()
+        .position(|line| line.contains("Waiting for application shutdown."));
+    assert!(
+        saved.is_some(),
+        "the record was never saved:\n{}",
+        api.report()
+    );
+    assert!(
+        waiting.is_some() && saved < waiting,
+        "the record was saved after the container's close began:\n{}",
+        api.report()
+    );
+    assert!(written.contains(SHUTTING_DOWN), "{}", api.report());
+    assert!(written.contains(&finished(api.pid())), "{}", api.report());
+    assert!(!written.contains(GRACEFUL_TIMEOUT), "{}", api.report());
 }
 
 #[test]
