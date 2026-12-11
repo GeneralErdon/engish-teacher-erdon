@@ -1,0 +1,8 @@
+# gitleaks' default rules, with one documented example allowed.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "RFC 6455's sample nonce (section 1.3): the WebSocket handshake key in the api's tests"
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
