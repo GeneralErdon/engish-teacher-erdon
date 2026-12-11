@@ -46,6 +46,8 @@ const PING_INTERVAL: Duration = Duration::from_secs(20);
 const PING_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a close the server began waits for the client's answer.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the reader's last write (its close frame) may wait for a stalled socket.
+const FINAL_WRITE: Duration = Duration::from_secs(1);
 
 const NORMAL_CLOSURE: u16 = 1000;
 const PROTOCOL_ERROR: u16 = 1002;
@@ -350,6 +352,8 @@ async fn converse(socket: WebSocket, container: Arc<Container>, restart: Cancell
     let sink: Sink = Arc::new(tokio::sync::Mutex::new(Some(sink)));
     let (frames, mut received) = mpsc::channel(1);
     let mut reader = tokio::spawn(read(stream, Arc::clone(&sink), frames, restart));
+    // Dropped (the shutdown's deadline), the conversation takes its reader with it.
+    let _reader = AbortOnDrop(reader.abort_handle());
     let send: SendEvent = {
         let sink = Arc::clone(&sink);
         Arc::new(move |event: ServerEvent| {
@@ -380,6 +384,9 @@ async fn converse(socket: WebSocket, container: Arc<Container>, restart: Cancell
         clock: Arc::new(move || started.elapsed().as_secs_f64()),
         now: Arc::new(|| chrono::Local::now().fixed_offset()),
     });
+    // Dropped before its close began, the conversation still closes: its note saved, its
+    // providers let go, its tasks stopped.
+    let _closes = CloseOnDrop(Arc::clone(&session));
     let outcome = loop {
         let Some(frame) = received.recv().await else {
             break Outcome::Gone;
@@ -424,6 +431,37 @@ async fn converse(socket: WebSocket, container: Arc<Container>, restart: Cancell
     let _ = tokio::time::timeout(CLOSE_TIMEOUT, &mut reader).await;
     reader.abort();
     sink.lock().await.take();
+}
+
+/// Aborts a task when dropped.
+struct AbortOnDrop(AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Closes a session at once when dropped (nothing if its close has begun).
+struct CloseOnDrop(Arc<ConversationSession>);
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        self.0.close_now();
+    }
+}
+
+/// `future`'s output, or `None` once the shutdown asks the socket to close: a client that
+/// stopped reading must not keep the reader from hearing it.
+async fn unless_restarted<T>(
+    restart: &CancellationToken,
+    future: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = restart.cancelled() => None,
+        value = future => Some(value),
+    }
 }
 
 async fn send_message(sink: &Sink, message: Message) -> Result<(), Closed> {
@@ -478,8 +516,12 @@ async fn read(
                     break Some((INTERNAL_ERROR, "keepalive ping timeout".to_owned()));
                 }
                 let payload = Bytes::copy_from_slice(&rand::random::<[u8; 4]>());
-                if send_message(&sink, Message::Ping(payload.clone())).await.is_err() {
-                    break None;
+                match unless_restarted(&restart, send_message(&sink, Message::Ping(payload.clone())))
+                    .await
+                {
+                    None => break Some((SERVICE_RESTART, String::new())),
+                    Some(Err(_)) => break None,
+                    Some(Ok(())) => {}
                 }
                 let now = Instant::now();
                 waiting = Some((payload, now + PING_TIMEOUT));
@@ -495,14 +537,18 @@ async fn read(
                 Some(Err(error)) => break broken(error),
                 Some(Ok(Message::Text(text))) => pending = Some(Frame::Text(text)),
                 Some(Ok(Message::Binary(audio))) => pending = Some(Frame::Binary(audio)),
-                Some(Ok(Message::Ping(_))) => flush(&sink).await,
+                Some(Ok(Message::Ping(_))) => {
+                    if unless_restarted(&restart, flush(&sink)).await.is_none() {
+                        break Some((SERVICE_RESTART, String::new()));
+                    }
+                }
                 Some(Ok(Message::Pong(payload))) => {
                     if waiting.as_ref().is_some_and(|(sent, _)| *sent == payload) {
                         waiting = None;
                     }
                 }
                 Some(Ok(Message::Close(_))) => {
-                    flush(&sink).await;
+                    let _ = unless_restarted(&restart, flush(&sink)).await;
                     break None;
                 }
             },
@@ -510,12 +556,15 @@ async fn read(
     };
     // No more events: the session's loop ends.
     drop(frames);
+    // A client that stopped reading cannot hold these up: each is given a moment.
     if let Some((code, reason)) = closing {
         // The shutdown, a broken limit or a dead peer: the close goes out and the connection
         // ends at once, as uvicorn's shutdown and websockets' `fail` ended it.
-        let _ = close(&sink, code, &reason).await;
+        let _ = tokio::time::timeout(FINAL_WRITE, close(&sink, code, &reason)).await;
     }
-    sink.lock().await.take();
+    if let Ok(mut sink) = tokio::time::timeout(FINAL_WRITE, sink.lock()).await {
+        sink.take();
+    }
 }
 
 /// The close a broken frame calls for: 1009 for a message too big, 1007 for invalid UTF-8, 1002

@@ -178,8 +178,10 @@ fn status_error(status: StatusCode, url: &str) -> DownloadError {
     DownloadError::Failed(format!("{status} for url: {url}"))
 }
 
-fn transport_error(error: &reqwest::Error) -> DownloadError {
-    DownloadError::Failed(error.to_string())
+/// A request that got no answer, in words without its URL: a storage host's URL is signed, and
+/// these words reach the learner and the logs (httpx's transport errors named no URL).
+fn transport_error(error: reqwest::Error) -> DownloadError {
+    DownloadError::Failed(error.without_url().to_string())
 }
 
 /// `future`, or `Cancelled` as soon as `cancel` is.
@@ -304,9 +306,12 @@ pub async fn download(
                 // Longer than the file: no range continues it (416).
                 fs::remove_file(&partial)?;
             }
+            // Written from its end, not in append mode: on Windows append mode cannot truncate,
+            // and a server that ignores the range makes the partial start over.
             let mut out = OpenOptions::new()
                 .create(true)
-                .append(true)
+                .write(true)
+                .truncate(false)
                 .open(&partial)?;
             let start = out.seek(io::SeekFrom::End(0))?;
             progress(done + start);
@@ -355,18 +360,12 @@ async fn revision(
     repo_id: &str,
 ) -> Result<(String, Vec<String>), DownloadError> {
     let request = hub.model_info(http, repo_id, false);
-    let response = request
-        .send()
-        .await
-        .map_err(|error| transport_error(&error))?;
+    let response = request.send().await.map_err(transport_error)?;
     let url = response.url().to_string();
     if !response.status().is_success() {
         return Err(status_error(response.status(), &url));
     }
-    let info: Value = response
-        .json()
-        .await
-        .map_err(|error| transport_error(&error))?;
+    let info: Value = response.json().await.map_err(transport_error)?;
     let Some(commit) = info.get("sha").and_then(Value::as_str) else {
         return Err(DownloadError::Failed(format!(
             "Hugging Face names no commit for {repo_id}."
@@ -407,7 +406,7 @@ async fn file_metadata(
             .authorized(request, &url)
             .send()
             .await
-            .map_err(|error| transport_error(&error))?;
+            .map_err(transport_error)?;
         let status = response.status();
         if status.is_client_error() || status.is_server_error() {
             return Err(status_error(status, url.as_str()));
@@ -511,7 +510,7 @@ impl Fetch<'_> {
             .await?;
             let answer = match sent {
                 Err(_elapsed) => Err(self.unanswered()),
-                Ok(Err(error)) => Err(transport_error(&error)),
+                Ok(Err(error)) => Err(transport_error(error)),
                 Ok(Ok(response)) => {
                     let status = response.status();
                     if matches!(status.as_u16(), 408 | 429) && status_retries < STATUS_RETRIES {
@@ -591,7 +590,7 @@ impl Fetch<'_> {
             match next {
                 Err(_elapsed) => return Err(self.unanswered()),
                 Ok(None) => return Ok(()),
-                Ok(Some(Err(error))) => return Err(transport_error(&error)),
+                Ok(Some(Err(error))) => return Err(transport_error(error)),
                 Ok(Some(Ok(chunk))) if chunk.is_empty() => {}
                 Ok(Some(Ok(chunk))) => {
                     out.write_all(&chunk)?;

@@ -739,10 +739,33 @@ impl ConversationSession {
         if let Some(record) = record {
             let notebook = Arc::clone(&self.notebook);
             // It runs to the end even if the close is dropped meanwhile.
-            let _ = tokio::spawn(async move { notebook.save_session(record).await }).await;
+            let save = tokio::spawn(async move { notebook.save_session(record).await });
+            // Counted until it ends, so the api's exit waits for it if this close is dropped.
+            locked(&SAVES_ON_RUNTIMES).push(save.abort_handle());
+            let _ = save.await;
         }
         // The providers go once the note is written.
         drop(closing);
+    }
+
+    /// Closes at once, synchronously, a conversation dropped before its close began (the
+    /// shutdown's deadline): every task aborted, the note saved on its own thread, the
+    /// providers let go. Nothing once a close has begun: its own guard sees to the rest.
+    pub fn close_now(&self) {
+        {
+            let mut state = self.state();
+            if state.closing {
+                return;
+            }
+            state.closing = true;
+        }
+        let (record, started) = self.stop_everything();
+        if let Some(record) = record {
+            save_detached(Arc::clone(&self.notebook), record);
+        }
+        if let Some(started) = started {
+            self.release(&started);
+        }
     }
 
     /// The close's second phase, synchronous: every task aborted, and the record to save. The
@@ -1155,6 +1178,10 @@ impl ConversationSession {
 /// own (Python's `_SAVING`): the api's exit waits for them.
 static SAVING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 
+/// Notes being written by closes on their runtime: a close dropped while it waits for its note
+/// leaves the save running, and the api's exit waits for it too.
+static SAVES_ON_RUNTIMES: Mutex<Vec<AbortHandle>> = Mutex::new(Vec::new());
+
 /// `record` saved on a thread with its own runtime: the note is written even when the runtime
 /// that closed the conversation is gone or shutting down.
 fn save_detached(notebook: Arc<dyn SessionNotebook>, record: SessionRecord) {
@@ -1188,6 +1215,10 @@ pub async fn notes_written(timeout: Duration) {
     loop {
         let writing = {
             let mut saves = locked(&SAVING);
+            saves.retain(|save| !save.is_finished());
+            saves.len()
+        } + {
+            let mut saves = locked(&SAVES_ON_RUNTIMES);
             saves.retain(|save| !save.is_finished());
             saves.len()
         };

@@ -188,7 +188,7 @@ impl HfModelFiles {
             .model_info(&self.http, &repo_id, true)
             .send()
             .await
-            .map_err(|error| cannot(error.to_string()))?;
+            .map_err(|error| cannot(error.without_url().to_string()))?;
         let status = response.status();
         if !status.is_success() {
             return Err(cannot(format!("{status} for url: {}", response.url())));
@@ -196,7 +196,7 @@ impl HfModelFiles {
         let info: Value = response
             .json()
             .await
-            .map_err(|error| cannot(error.to_string()))?;
+            .map_err(|error| cannot(error.without_url().to_string()))?;
         let siblings: Vec<&Value> = info
             .get("siblings")
             .and_then(Value::as_array)
