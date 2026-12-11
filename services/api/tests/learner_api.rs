@@ -45,9 +45,11 @@ fn client() -> Fixture {
         learner_environment(),
         "es".to_owned(),
     );
+    let fake = fake_container();
     let container = Arc::new(container_of(
-        Arc::clone(&fake_container().container.llm),
+        Arc::clone(&fake.container.llm),
         Arc::new(learner),
+        Arc::clone(&fake.container.speech),
     ));
     Fixture {
         app: spawn_app(&Settings::defaults(), container),

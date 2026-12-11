@@ -28,12 +28,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_support::{
-    Reply, SERVING_TARGET, TestApp, container_of, learner_environment, response_schema,
-    settings_in, spawn_app, validator_for,
+    Reply, SERVING_TARGET, TestApp, container_of, learner_environment, quiet_speech,
+    response_schema, settings_in, spawn_app, validator_for,
 };
 use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
-use support::sequential_ids;
+use support::{MemorySpeechRepository, sequential_ids};
 use tempfile::TempDir;
 use url::Url;
 use vt_api::adapters::chat_factory::HttpChatModelFactory;
@@ -490,7 +490,11 @@ fn client_with_providers(providers: FakeProviders) -> Api {
         learner_environment(),
         "es".to_owned(),
     );
-    let container = Arc::new(container_of(Arc::new(llm), Arc::new(learner)));
+    let container = Arc::new(container_of(
+        Arc::new(llm),
+        Arc::new(learner),
+        quiet_speech(MemorySpeechRepository::new()),
+    ));
     Api {
         app: spawn_app(&Settings::defaults(), Arc::clone(&container)),
         providers,

@@ -1,37 +1,64 @@
-//! The HTTP tests' helpers (`http_app`, `learner_api`, `llm_api`, `contract`): the app on a real
-//! port ([`spawn_app`]), its logs, and containers built from the fakes of `super::support`.
+//! The HTTP tests' helpers (`http_app`, `learner_api`, `llm_api`, `speech_api`, `contract`): the
+//! app on a real port ([`spawn_app`]), its logs, and containers built from the fakes of
+//! `super::support`.
 //!
 //! Every JSON answer of a documented operation is recorded, and checked against the committed
 //! `OpenAPI` document when the app is dropped ([`contract_violations`]).
+//!
+//! The speech routes run on the real speech adapters against fake servers: Speaches on wiremock
+//! ([`FakeSpeaches`]), and the Hugging Face Hub on threads of its own ([`FakeHub`]), whose
+//! downloads run until they are stopped, into a temporary models folder ([`speech_app`]). The
+//! other containers' speech has no server running at all ([`quiet_speech`]).
 
 #![allow(dead_code, reason = "each test target uses part of the helpers")]
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
-use std::path::Path;
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{self, Read as _, Write as _};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
+use tempfile::TempDir;
 use tracing::instrument::WithSubscriber as _;
+use url::Url;
+use vt_api::adapters::hf_download::{Hub, repo_folder_name};
+use vt_api::adapters::http_client;
+use vt_api::adapters::model_files::HfModelFiles;
+use vt_api::adapters::openai_stt::OpenAiSpeechToText;
+use vt_api::adapters::openai_tts::{OpenAiTextToSpeech, TtsOptions};
+use vt_api::adapters::secret_key::{KeySource, MasterKey};
+use vt_api::adapters::speaches::SpeachesServer;
+use vt_api::adapters::sql::database::{Database, open_database};
+use vt_api::adapters::sql::speech_settings::SqlSpeechSettingsRepository;
+use vt_api::adapters::whispercpp::{CONNECT_TIMEOUT_S, WhisperCppSpeechToText};
 use vt_api::app::router;
 use vt_api::config::Settings;
 use vt_api::container::{Container, Resources, StartError, build_container};
 use vt_api::domain::llm::environment_config;
+use vt_api::domain::speech::{DEFAULT_GPU_MODEL, single_file_repos, split_model_id};
 use vt_api::http::openapi::DOCUMENT;
+use vt_api::ports::speech::{ModelFiles, SpeechSettingsRepository};
 use vt_api::secret::Secret;
 use vt_api::services::learner::LearnerService;
 use vt_api::services::llm::{LlmDeps, LlmService};
 use vt_api::services::provider_gate::ProviderGate;
 use vt_api::services::session_notebook::GateOnlyNotebook;
+use vt_api::services::speech::{Clock, SpeechDeps, SpeechService};
 use vt_contracts::learner::{CefrLevel, ExplanationLanguage, LearnerProfile};
 use vt_contracts::llm::ProviderKind;
+use vt_contracts::speech::{SpeechMode, SpeechSettings, SttEngine};
+use wiremock::matchers::any;
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::support::{
-    BrokenStore, Logs, MemoryLearnerRepository, MemoryRepository, ScriptedFactory, capture_into,
-    sequential_ids,
+    BrokenStore, Logs, MemoryLearnerRepository, MemoryRepository, MemorySpeechRepository,
+    ScriptedFactory, capture_into, sequential_ids,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -221,6 +248,21 @@ impl TestApp {
 
     /// Python's `client.request(method, url, json=body)`: no body at all for `None`.
     pub async fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        self.send(self.build(method, path, body)).await
+    }
+
+    /// [`TestApp::request`], its answer not recorded: for answers the document does not describe
+    /// on purpose (`FastAPI`'s document lists no `HTTPException` answer).
+    pub async fn request_unrecorded(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Reply {
+        self.send_unrecorded(self.build(method, path, body)).await
+    }
+
+    fn build(&self, method: &str, path: &str, body: Option<&Value>) -> reqwest::RequestBuilder {
         let method = reqwest::Method::from_bytes(method.as_bytes()).expect("an HTTP method");
         let mut request = self.client.request(method, self.url(path));
         if let Some(body) = body {
@@ -228,7 +270,7 @@ impl TestApp {
                 .header(http::header::CONTENT_TYPE, "application/json")
                 .body(serde_json::to_vec(body).expect("a JSON body"));
         }
-        self.send(request).await
+        request
     }
 
     pub async fn get(&self, path: &str) -> Reply {
@@ -445,20 +487,27 @@ pub struct FakeContainer {
     pub factory: Arc<ScriptedFactory>,
     pub llm_settings: Arc<MemoryRepository>,
     pub learner_profile: Arc<MemoryLearnerRepository>,
+    /// Where the container's speech service keeps its settings.
+    pub speech_settings: Arc<MemorySpeechRepository>,
     /// The container's provider gate, shared with its notebook.
     pub gate: Arc<ProviderGate>,
     /// The container's notebook: milestone 2's stand-in, whose saved records are kept.
     pub notebook: Arc<GateOnlyNotebook>,
 }
 
-/// A container of `llm` and `learner`, with a provider gate of its own and milestone 2's
-/// notebook on that gate ([`GateOnlyNotebook`]).
-pub fn container_of(llm: Arc<LlmService>, learner: Arc<LearnerService>) -> Container {
+/// A container of `llm`, `learner` and `speech`, with a provider gate of its own and milestone
+/// 2's notebook on that gate ([`GateOnlyNotebook`]).
+pub fn container_of(
+    llm: Arc<LlmService>,
+    learner: Arc<LearnerService>,
+    speech: Arc<SpeechService>,
+) -> Container {
     let gate = Arc::new(ProviderGate::new());
     let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
     Container {
         llm,
         learner,
+        speech,
         gate,
         notebook,
     }
@@ -466,7 +515,8 @@ pub fn container_of(llm: Arc<LlmService>, learner: Arc<LearnerService>) -> Conta
 
 /// The LLM service over a [`MemoryRepository`] and a [`ScriptedFactory`] (the environment's
 /// provider: [`FAKE_ENV_URL`], [`FAKE_ENV_MODEL`], no key; ids `p1`, `p2`…), the learner service
-/// over a [`MemoryLearnerRepository`] ([`learner_environment`], [`NATIVE_LANGUAGE`]), and a
+/// over a [`MemoryLearnerRepository`] ([`learner_environment`], [`NATIVE_LANGUAGE`]), the speech
+/// service with no server running over a [`MemorySpeechRepository`] ([`quiet_speech`]), and a
 /// [`GateOnlyNotebook`] on the container's gate.
 pub fn fake_container() -> FakeContainer {
     let factory = ScriptedFactory::new();
@@ -490,24 +540,27 @@ pub fn fake_container() -> FakeContainer {
         learner_environment(),
         NATIVE_LANGUAGE.to_owned(),
     );
+    let speech_settings = MemorySpeechRepository::new();
     let gate = Arc::new(ProviderGate::new());
     let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
     FakeContainer {
         container: Arc::new(Container {
             llm: Arc::new(llm),
             learner: Arc::new(learner),
+            speech: quiet_speech(speech_settings.clone()),
             gate: Arc::clone(&gate),
             notebook: notebook.clone(),
         }),
         factory,
         llm_settings,
         learner_profile,
+        speech_settings,
         gate,
         notebook,
     }
 }
 
-/// A container whose stores always fail ([`BrokenStore`]).
+/// A container whose stores always fail ([`BrokenStore`]), the speech settings' included.
 pub fn broken_container() -> Arc<Container> {
     let llm = LlmService::new(LlmDeps {
         repository: Arc::new(BrokenStore),
@@ -527,7 +580,11 @@ pub fn broken_container() -> Arc<Container> {
         learner_environment(),
         NATIVE_LANGUAGE.to_owned(),
     );
-    Arc::new(container_of(Arc::new(llm), Arc::new(learner)))
+    Arc::new(container_of(
+        Arc::new(llm),
+        Arc::new(learner),
+        quiet_speech(Arc::new(BrokenStore)),
+    ))
 }
 
 /// `build_container(settings)`, run on a runtime of its own whose every thread logs into the
@@ -566,5 +623,529 @@ pub fn settings_in(folder: &Path) -> Settings {
         keyring: false,
         notes_dir: folder.join("notes"),
         ..Settings::defaults()
+    }
+}
+
+// ---------------------------------------------------------------- speech
+
+/// Speaches' recognition default (`VT_STT_MODEL`).
+pub const WHISPER: &str = "Systran/faster-distil-whisper-small.en";
+pub const SMALL: &str = "Systran/faster-whisper-small.en";
+pub const TINY: &str = "Systran/faster-whisper-tiny.en";
+/// The voice default (`VT_TTS_MODEL`).
+pub const KOKORO: &str = "speaches-ai/Kokoro-82M-v1.0-ONNX";
+pub const KOKORO_INT8: &str = "speaches-ai/Kokoro-82M-v1.0-ONNX-int8";
+/// whisper.cpp's default (`VT_STT_GPU_MODEL`), a single file of a repository.
+pub const SMALL_Q8: &str = DEFAULT_GPU_MODEL;
+/// A voice model of the fake registry whose id holds a space, for the query's decoding.
+pub const SPACED_VOICES: &str = "voices/with space";
+/// More voice models of the fake registry, with Heart alone, whose ids only a query decoded as
+/// `parse_qsl` decodes it names: a `+`, a `;`, an `=`, a `%`, a non-ASCII letter, a NUL, and
+/// U+FFFD where bytes are not UTF-8 (three, or one then `a`).
+pub const ODD_VOICES: [&str; 8] = [
+    "voices/a+b",
+    "voices/a;b",
+    "voices/a=b",
+    "voices/100%",
+    "voices/\u{e9}",
+    "voices/a\u{0}b",
+    "voices/\u{fffd}\u{fffd}\u{fffd}",
+    "voices/\u{fffd}a",
+];
+
+/// What Speaches holds in `test_speech_api.py` (`installed`, shared with the models folder,
+/// which also holds [`SMALL_Q8`]): two recognition models and Kokoro's two voice models.
+pub const SPEACHES_INSTALLED: [&str; 4] = [WHISPER, SMALL, KOKORO, KOKORO_INT8];
+
+/// The samples the fake voice server speaks for any text: 100 of them, PCM16 little-endian (the
+/// Python fixture's `_pcm`, `b"\x01\x00" * 100`).
+pub fn pcm() -> Vec<u8> {
+    [1_u8, 0].repeat(100)
+}
+
+/// Heart and Emma, Kokoro's voices as the routes answer them.
+pub fn kokoro_voices() -> Value {
+    json!([
+        {"id": "af_heart", "name": "Heart", "accent": "american", "gender": "female"},
+        {"id": "bf_emma", "name": "Emma", "accent": "british", "gender": "female"},
+    ])
+}
+
+/// The speech settings when nothing is saved (Python's `speech_defaults` fixture), which are
+/// `Settings::defaults()`'s.
+pub fn speech_defaults() -> SpeechSettings {
+    SpeechSettings {
+        stt_model: WHISPER.to_owned(),
+        stt_engine: SttEngine::Openai,
+        stt_gpu_model: DEFAULT_GPU_MODEL.to_owned(),
+        tts_model: KOKORO.to_owned(),
+        tts_voice: "af_heart".to_owned(),
+        tts_speed: 0.95,
+        max_turn_s: 120,
+    }
+}
+
+/// A base URL (`…/v1`) where nothing listens: every connection is refused.
+pub fn refused_base() -> Url {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let address = listener.local_addr().expect("an address");
+    drop(listener);
+    Url::parse(&format!("http://{address}/v1")).expect("a URL")
+}
+
+/// Seconds since it was made (Python's `time.perf_counter`).
+fn perf_counter() -> Clock {
+    let start = Instant::now();
+    Arc::new(move || start.elapsed().as_secs_f64())
+}
+
+/// Services mode's speech service, wired by hand as `container.py`'s `_services` wires it: the
+/// speech clients at `stt` and `tts` (with the key `none`), Speaches at each (recognition at
+/// `stt`, voices at `tts`), whisper.cpp at `gpu` (models root `/models`), and `files`.
+pub fn services_speech(
+    repository: Arc<dyn SpeechSettingsRepository>,
+    stt: &Url,
+    tts: &Url,
+    gpu: &Url,
+    files: Option<Arc<dyn ModelFiles>>,
+) -> Arc<SpeechService> {
+    let http = http_client::client(false);
+    SpeechService::new(SpeechDeps {
+        repository,
+        stt: Arc::new(OpenAiSpeechToText::new(
+            http_client::long_answers(false, http_client::TIMEOUT),
+            stt.clone(),
+        )),
+        tts: Arc::new(OpenAiTextToSpeech::new(
+            http.clone(),
+            tts.clone(),
+            "none".to_owned(),
+            TtsOptions::default(),
+        )),
+        recognition_server: Arc::new(SpeachesServer::new(http.clone(), stt.clone())),
+        voice_server: Arc::new(SpeachesServer::new(http, tts.clone())),
+        files,
+        defaults: speech_defaults(),
+        gpu_stt: Some(Arc::new(WhisperCppSpeechToText::new(
+            http_client::long_answers(false, Duration::from_secs(CONNECT_TIMEOUT_S)),
+            gpu.clone(),
+            "/models".to_owned(),
+        ))),
+        clock: perf_counter(),
+        mode: SpeechMode::Services,
+        models_changed: None,
+    })
+}
+
+/// The speech service of a container whose speech servers are not running: Speaches, the voice
+/// server and whisper.cpp refuse every connection, and there is no models folder
+/// (`VT_SPEECH_MODELS_DIR` unset). Its settings are kept in `repository`.
+pub fn quiet_speech(repository: Arc<dyn SpeechSettingsRepository>) -> Arc<SpeechService> {
+    services_speech(
+        repository,
+        &refused_base(),
+        &refused_base(),
+        &refused_base(),
+        None,
+    )
+}
+
+/// Speaches on wiremock, answering as `test_speech_api.py`'s `FakeServer` and its speech clients
+/// did:
+/// - `GET /v1/models` lists the models it was started with (each kind's `installed`, and the
+///   readiness `status` reports);
+/// - `GET /v1/registry?task=text-to-speech` lists Kokoro's two models with Heart, Emma and a
+///   Spanish voice (not English, so never listed), and [`SPACED_VOICES`] with Heart;
+///   Each of [`ODD_VOICES`] has Heart too;
+/// - `POST /v1/audio/speech` speaks [`pcm`] (after a delay, if it was started with one);
+/// - `DELETE /api/ps/{model}` unloads a model.
+pub struct FakeSpeaches {
+    pub server: MockServer,
+}
+
+struct SpeachesAnswers {
+    installed: Vec<String>,
+    speech_delay: Duration,
+}
+
+impl Respond for SpeachesAnswers {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let voices = json!([
+            {"id": "af_heart", "name": "Heart", "language": "en-us", "gender": "female"},
+            {"id": "bf_emma", "name": "Emma", "language": "en-gb", "gender": "female"},
+            {"id": "ef_dora", "name": "Dora", "language": "es", "gender": "female"},
+        ]);
+        let heart = json!([
+            {"id": "af_heart", "name": "Heart", "language": "en-us", "gender": "female"},
+        ]);
+        let path = request.url.path();
+        match (request.method.as_str(), path) {
+            ("GET", "/v1/models") => {
+                let data: Vec<Value> = self
+                    .installed
+                    .iter()
+                    .map(|id| json!({"id": id, "object": "model", "owned_by": "speaches"}))
+                    .collect();
+                ResponseTemplate::new(200).set_body_json(json!({"object": "list", "data": data}))
+            }
+            ("GET", "/v1/registry") => {
+                let mut data = vec![
+                    json!({"id": KOKORO, "voices": voices}),
+                    json!({"id": KOKORO_INT8, "voices": voices}),
+                    json!({"id": SPACED_VOICES, "voices": heart}),
+                ];
+                data.extend(
+                    ODD_VOICES
+                        .iter()
+                        .map(|id| json!({"id": id, "voices": heart})),
+                );
+                ResponseTemplate::new(200).set_body_json(json!({"object": "list", "data": data}))
+            }
+            ("POST", "/v1/audio/speech") => ResponseTemplate::new(200)
+                .insert_header("content-type", "audio/pcm")
+                .set_body_bytes(pcm())
+                .set_delay(self.speech_delay),
+            ("DELETE", _) if path.starts_with("/api/ps/") => {
+                ResponseTemplate::new(200).set_body_json(json!({"message": "unloaded"}))
+            }
+            _ => ResponseTemplate::new(404).set_body_json(json!({"detail": "Not Found"})),
+        }
+    }
+}
+
+impl FakeSpeaches {
+    /// Holding `installed`.
+    pub async fn start(installed: &[&str]) -> Self {
+        Self::slow_to_speak(installed, Duration::ZERO).await
+    }
+
+    /// Holding `installed`, and answering a request for speech only after `delay`.
+    pub async fn slow_to_speak(installed: &[&str], delay: Duration) -> Self {
+        let server = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(SpeachesAnswers {
+                installed: installed.iter().map(|id| (*id).to_owned()).collect(),
+                speech_delay: delay,
+            })
+            .mount(&server)
+            .await;
+        Self { server }
+    }
+
+    /// `http://127.0.0.1:<port>/v1`, as `VT_STT_BASE_URL` and `VT_TTS_BASE_URL` name it.
+    pub fn base_url(&self) -> Url {
+        Url::parse(&format!("{}/v1", self.server.uri())).expect("a URL")
+    }
+
+    /// The base URL as a model status reports it.
+    pub fn status_url(&self) -> String {
+        format!("{}/v1", self.server.uri())
+    }
+
+    /// `METHOD path` of each request so far, in order.
+    pub async fn requests(&self) -> Vec<String> {
+        self.received()
+            .await
+            .iter()
+            .map(|request| format!("{} {}", request.method, request.url.path()))
+            .collect()
+    }
+
+    /// The JSON bodies of the speech asked for (`POST /v1/audio/speech`), in order.
+    pub async fn speech_asked(&self) -> Vec<Value> {
+        self.received()
+            .await
+            .iter()
+            .filter(|request| request.url.path() == "/v1/audio/speech")
+            .map(|request| serde_json::from_slice(&request.body).expect("a JSON body"))
+            .collect()
+    }
+
+    async fn received(&self) -> Vec<Request> {
+        self.server
+            .received_requests()
+            .await
+            .expect("wiremock records requests")
+    }
+}
+
+/// The main revision of every repository of the [`FakeHub`].
+pub const HUB_REVISION: &str = "c0ffee0000000000000000000000000000000000";
+/// The size of every file of the [`FakeHub`].
+pub const HUB_FILE_SIZE: usize = 1000;
+/// The bytes a `GET` of a file sends before it goes quiet.
+pub const HUB_SENT: usize = 100;
+
+/// whisper.cpp's GGML files (`ggerganov/whisper.cpp`), the GPU catalog's.
+const GGML_FILES: [&str; 6] = [
+    "ggml-base.en.bin",
+    "ggml-small.en-q8_0.bin",
+    "ggml-medium.en-q5_0.bin",
+    "ggml-large-v3-turbo-q5_0.bin",
+    "ggml-large-v3-turbo-q8_0.bin",
+    "ggml-large-v3-turbo.bin",
+];
+
+/// The Hugging Face Hub (`HF_ENDPOINT`) on threads of its own, so a test process and its child
+/// can both reach it. Every repository is at [`HUB_REVISION`] with one file, `model.bin`
+/// (`ggerganov/whisper.cpp` has the GGML files), each of [`HUB_FILE_SIZE`] bytes, kept in git (an
+/// `ETag`, no checksum). A `GET` of a file sends [`HUB_SENT`] bytes, then nothing until the
+/// client goes: a download runs until it is stopped.
+pub struct FakeHub {
+    /// `http://127.0.0.1:<port>`.
+    pub url: String,
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+impl FakeHub {
+    pub fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let url = format!("http://{}", listener.local_addr().expect("an address"));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::clone(&log);
+        std::thread::spawn(move || {
+            for connection in listener.incoming().flatten() {
+                let log = Arc::clone(&shared);
+                std::thread::spawn(move || serve_hub(connection, &log));
+            }
+        });
+        Self { url, log }
+    }
+
+    /// The Hub as `Hub::from_env` reads it with `HF_ENDPOINT` set to [`FakeHub::url`].
+    pub fn hub(&self) -> Hub {
+        Hub {
+            endpoint: Url::parse(&self.url).expect("a URL"),
+            token: None,
+        }
+    }
+
+    /// `METHOD path` of each request so far, in order.
+    pub fn requests(&self) -> Vec<String> {
+        lock(&self.log).clone()
+    }
+}
+
+fn serve_hub(mut connection: TcpStream, log: &Mutex<Vec<String>>) {
+    let _ = connection.set_read_timeout(Some(Duration::from_secs(120)));
+    let Some(head) = read_head(&mut connection) else {
+        return;
+    };
+    let mut lines = head.split("\r\n");
+    let mut start = lines.next().unwrap_or_default().split(' ');
+    let method = start.next().unwrap_or_default().to_owned();
+    let target = start.next().unwrap_or_default();
+    let path = target.split('?').next().unwrap_or_default().to_owned();
+    let range = lines
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("range"))
+        .map(|(_, value)| value.trim().to_owned());
+    lock(log).push(format!("{method} {path}"));
+    // Write errors are the client's leaving: nothing to do.
+    let _ = answer_hub(&mut connection, &method, &path, range.as_deref());
+    let _ = connection.shutdown(Shutdown::Both);
+}
+
+/// The request's head, read byte by byte (the requests have no body).
+fn read_head(connection: &mut TcpStream) -> Option<String> {
+    let mut head = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        match connection.read(&mut byte) {
+            Ok(1) if head.len() < 64 * 1024 => head.push(byte[0]),
+            _ => return None,
+        }
+    }
+    String::from_utf8(head).ok()
+}
+
+/// A 40-digit `ETag` of its own for each file name (a git id's shape: no checksum).
+fn hub_etag(file: &str) -> String {
+    let hash = file.bytes().fold(0_u128, |hash, byte| {
+        hash.wrapping_mul(131).wrapping_add(u128::from(byte))
+    });
+    format!("{hash:040x}")
+}
+
+fn write_head(
+    connection: &mut TcpStream,
+    status: &str,
+    headers: &[(&str, String)],
+    length: usize,
+) -> io::Result<()> {
+    let mut head = format!("HTTP/1.1 {status}\r\n");
+    for (name, value) in headers {
+        write!(head, "{name}: {value}\r\n").expect("a String takes any text");
+    }
+    write!(
+        head,
+        "Content-Length: {length}\r\nConnection: close\r\n\r\n"
+    )
+    .expect("a String takes any text");
+    connection.write_all(head.as_bytes())?;
+    connection.flush()
+}
+
+fn answer_hub(
+    connection: &mut TcpStream,
+    method: &str,
+    path: &str,
+    range: Option<&str>,
+) -> io::Result<()> {
+    if let Some(repo_id) = path.strip_prefix("/api/models/") {
+        let names: Vec<&str> = if repo_id == "ggerganov/whisper.cpp" {
+            GGML_FILES.to_vec()
+        } else {
+            vec!["model.bin"]
+        };
+        let siblings: Vec<Value> = names
+            .iter()
+            .map(|name| json!({"rfilename": name, "size": HUB_FILE_SIZE}))
+            .collect();
+        let body = json!({"id": repo_id, "sha": HUB_REVISION, "siblings": siblings}).to_string();
+        let headers = [("Content-Type", "application/json".to_owned())];
+        write_head(connection, "200 OK", &headers, body.len())?;
+        connection.write_all(body.as_bytes())?;
+        return connection.flush();
+    }
+    let parts: Vec<&str> = path.trim_start_matches('/').splitn(5, '/').collect();
+    let [_org, _name, "resolve", _revision, file] = parts[..] else {
+        return write_head(connection, "404 Not Found", &[], 0);
+    };
+    let mut headers = vec![
+        ("ETag", format!("\"{}\"", hub_etag(file))),
+        ("X-Repo-Commit", HUB_REVISION.to_owned()),
+        ("Accept-Ranges", "bytes".to_owned()),
+    ];
+    if method == "HEAD" {
+        return write_head(connection, "200 OK", &headers, HUB_FILE_SIZE);
+    }
+    let start = range
+        .and_then(|range| range.strip_prefix("bytes="))
+        .and_then(|range| range.strip_suffix('-'))
+        .and_then(|start| start.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(HUB_FILE_SIZE);
+    let status = if start > 0 {
+        headers.push((
+            "Content-Range",
+            format!("bytes {start}-{}/{HUB_FILE_SIZE}", HUB_FILE_SIZE - 1),
+        ));
+        "206 Partial Content"
+    } else {
+        "200 OK"
+    };
+    write_head(connection, status, &headers, HUB_FILE_SIZE - start)?;
+    connection.write_all(&vec![0x5a; HUB_SENT.min(HUB_FILE_SIZE - start)])?;
+    connection.flush()?;
+    // Nothing more until the client goes.
+    let mut rest = [0_u8; 64];
+    while matches!(connection.read(&mut rest), Ok(read) if read > 0) {}
+    Ok(())
+}
+
+/// The folder of `model_id`'s repository in the models folder `cache`.
+pub fn repo_folder(cache: &Path, model_id: &str) -> PathBuf {
+    let (repo_id, _file) = split_model_id(model_id).expect("a model id");
+    cache.join(repo_folder_name(&repo_id))
+}
+
+/// `model_id` complete in the models folder `cache`, as a finished download leaves it (its file
+/// in the snapshot of [`HUB_REVISION`], `refs/main` naming it). Its repository's folder.
+pub fn install_in_cache(cache: &Path, model_id: &str) -> PathBuf {
+    let (_repo_id, file) = split_model_id(model_id).expect("a model id");
+    let repo = repo_folder(cache, model_id);
+    let snapshot = repo.join("snapshots").join(HUB_REVISION);
+    fs::create_dir_all(&snapshot).expect("the snapshot's folder");
+    fs::create_dir_all(repo.join("refs")).expect("the refs' folder");
+    fs::write(repo.join("refs").join("main"), HUB_REVISION).expect("refs/main");
+    let name = file.unwrap_or_else(|| "model.bin".to_owned());
+    fs::write(snapshot.join(name), vec![0x5a; HUB_FILE_SIZE]).expect("the model's file");
+    repo
+}
+
+/// The partial files of a download of `model_id` in `cache` (`blobs/*.incomplete`), with their
+/// sizes.
+pub fn partial_files(cache: &Path, model_id: &str) -> Vec<(PathBuf, u64)> {
+    let Ok(listing) = fs::read_dir(repo_folder(cache, model_id).join("blobs")) else {
+        return Vec::new();
+    };
+    listing
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "incomplete")
+        })
+        .map(|path| {
+            let size = fs::metadata(&path).map_or(0, |metadata| metadata.len());
+            (path, size)
+        })
+        .collect()
+}
+
+/// The master key of the tests' settings databases.
+pub fn test_master_key() -> MasterKey {
+    MasterKey {
+        value: [7; 32],
+        source: KeySource::Environment,
+        location: "VT_SECRET_KEY".to_owned(),
+    }
+}
+
+/// `test_speech_api.py`'s `client` fixture, over the real adapters: the real speech service over
+/// the real settings database, Speaches holding [`SPEACHES_INSTALLED`] for both the learner's
+/// voice and the tutor's ([`FakeSpeaches`]), whisper.cpp stopped, and the models folder (a
+/// Hugging Face cache holding [`SMALL_Q8`]) downloading from a [`FakeHub`]. The LLM and learner
+/// services are [`fake_container`]'s, which the speech routes never reach.
+pub struct SpeechApp {
+    pub app: TestApp,
+    pub speech: Arc<SpeechService>,
+    pub speaches: FakeSpeaches,
+    pub hub: FakeHub,
+    /// The models folder (`VT_SPEECH_MODELS_DIR`).
+    pub cache: PathBuf,
+    pub database: Arc<Database>,
+    _folder: TempDir,
+}
+
+pub async fn speech_app() -> SpeechApp {
+    let folder = TempDir::new().expect("a temporary folder");
+    let url = format!(
+        "sqlite:///{}",
+        folder.path().join("voice-tutor.db").display()
+    );
+    let database = open_database(&url, &test_master_key()).expect("a fresh database");
+    let speaches = FakeSpeaches::start(&SPEACHES_INSTALLED).await;
+    let hub = FakeHub::start();
+    let cache = folder.path().join("models");
+    install_in_cache(&cache, SMALL_Q8);
+    let files: Arc<dyn ModelFiles> = Arc::new(HfModelFiles::new(
+        cache.clone(),
+        single_file_repos(DEFAULT_GPU_MODEL),
+        hub.hub(),
+        false,
+    ));
+    let speech = services_speech(
+        Arc::new(SqlSpeechSettingsRepository::new(Arc::clone(&database))),
+        &speaches.base_url(),
+        &speaches.base_url(),
+        &refused_base(),
+        Some(files),
+    );
+    let fake = fake_container();
+    let container = container_of(
+        Arc::clone(&fake.container.llm),
+        Arc::clone(&fake.container.learner),
+        Arc::clone(&speech),
+    );
+    SpeechApp {
+        app: spawn_app(&Settings::defaults(), Arc::new(container)),
+        speech,
+        speaches,
+        hub,
+        cache,
+        database,
+        _folder: folder,
     }
 }

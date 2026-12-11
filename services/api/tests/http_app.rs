@@ -594,9 +594,11 @@ async fn a_handler_that_panics_is_a_bare_500_and_the_api_keeps_serving() {
         new_id: sequential_ids(),
         warm_up: None,
     });
+    let fake = fake_container();
     let container = Arc::new(container_of(
         Arc::new(llm),
-        Arc::clone(&fake_container().container.learner),
+        Arc::clone(&fake.container.learner),
+        Arc::clone(&fake.container.speech),
     ));
     let app = spawn_app(&Settings::defaults(), container);
     let golden = golden();

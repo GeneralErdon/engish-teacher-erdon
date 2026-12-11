@@ -8,7 +8,12 @@
 //!   mounted.
 //! - The answers: every JSON answer of every route, succeeding and failing, validates against the
 //!   schema the document gives for its path, method and status, and every documented answer is
-//!   reached (`support::contract_violations`; the other HTTP tests check theirs the same way).
+//!   reached (`support::contract_violations`; the other HTTP tests check theirs the same way). The
+//!   documented answers without a JSON body (a 204, the preview's WAV) are reached too, with the
+//!   documented content. The speech routes answer from `http_support::speech_app`: the real speech
+//!   service and adapters on fake servers. The document is `FastAPI`'s, which lists no
+//!   `HTTPException` answer: the speech service's refusals (404, 409, 502, and its 422
+//!   `{"detail": "<message>"}`) are not in it, and `speech_api` checks them as Python answered.
 //! - Request bodies: replayed from `tests/golden/http_app.json` (`bodies`), recorded from the
 //!   `FastAPI` app by `tests/golden/record_http_app.py`: broken JSON, an empty body, a body that is
 //!   JSON but not an object, the `Content-Type`s `FastAPI` reads as JSON and the ones it does not.
@@ -16,13 +21,13 @@
 mod http_support;
 mod support;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::Duration;
 
 use http_support::{
-    FakeContainer, OPENAPI, Reply, TestApp, contract_violations, fake_container, serve, spawn_app,
-    spawn_app_with,
+    FakeContainer, KOKORO, OPENAPI, Recorded, Reply, TestApp, contract_violations, fake_container,
+    serve, spawn_app, spawn_app_with, speech_app, speech_defaults,
 };
 use serde_json::{Value, json};
 use vt_api::config::Settings;
@@ -58,21 +63,18 @@ const NOT_YET_PORTED: &[(&str, &str)] = &[
     ("DELETE", "/v1/setup"),
     ("GET", "/v1/setup"),
     ("POST", "/v1/setup"),
-    ("GET", "/v1/speech/models"),
-    ("DELETE", "/v1/speech/models/{key}"),
-    ("DELETE", "/v1/speech/models/{key}/download"),
-    ("POST", "/v1/speech/models/{key}/download"),
-    ("POST", "/v1/speech/preview"),
-    ("GET", "/v1/speech/settings"),
-    ("PUT", "/v1/speech/settings"),
-    ("GET", "/v1/speech/status"),
-    ("GET", "/v1/speech/voices"),
     ("GET", "/v1/system"),
 ];
 
-/// Documented answers no request can bring about: `FastAPI` listed a 422 on every route, this
-/// one has no body and its one parameter is any string.
-const UNREACHABLE: &[(&str, &str, u16)] = &[("GET", "/v1/llm/providers/{provider_id}/models", 422)];
+/// Documented answers no request can bring about: `FastAPI` listed a 422 on every route, these
+/// have no body and their one parameter is any string. (The speech service's own 422 is
+/// `{"detail": "<message>"}`, which the documented schema, a list of issues, does not describe;
+/// no catalog key brings one about on these two routes.)
+const UNREACHABLE: &[(&str, &str, u16)] = &[
+    ("GET", "/v1/llm/providers/{provider_id}/models", 422),
+    ("DELETE", "/v1/speech/models/{key}", 422),
+    ("DELETE", "/v1/speech/models/{key}/download", 422),
+];
 
 const REJECTED_KEY: &str = "The provider rejected the API key (HTTP 401).";
 
@@ -164,8 +166,10 @@ async fn every_listed_route_is_served() {
     let mut unserved = Vec::new();
     for (method, template) in ROUTES {
         let body = (*method == "PUT" || *method == "POST").then(|| json!({}));
+        // Unrecorded: the speech service refuses `some-model` with a 404 the document does not
+        // describe (see the module's notes); the answers are checked below.
         let response = app
-            .request(method, &concrete(template), body.as_ref())
+            .request_unrecorded(method, &concrete(template), body.as_ref())
             .await;
         let not_found = response.status == 404
             && serde_json::from_slice::<Value>(&response.bytes).ok()
@@ -409,6 +413,47 @@ async fn tasks_tests_and_removals(app: &TestApp) {
     run(app, &calls).await;
 }
 
+/// The speech routes, succeeding and refusing a body or a query: every answer the document
+/// gives them a JSON body for. A download starts and runs until the app is dropped.
+async fn speech_answers(app: &TestApp) {
+    let defaults = serde_json::to_value(speech_defaults()).expect("the settings as JSON");
+    let mut too_short = defaults.clone();
+    too_short["max_turn_s"] = json!(10);
+    let calls: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        ("GET", "/v1/speech/settings", None, 200),
+        ("PUT", "/v1/speech/settings", Some(defaults), 200),
+        ("PUT", "/v1/speech/settings", Some(too_short), 422),
+        ("GET", "/v1/speech/models", None, 200),
+        ("GET", "/v1/speech/status", None, 200),
+        (
+            "GET",
+            "/v1/speech/voices?model=speaches-ai/Kokoro-82M-v1.0-ONNX",
+            None,
+            200,
+        ),
+        ("GET", "/v1/speech/voices", None, 422),
+        (
+            "POST",
+            "/v1/speech/preview",
+            Some(json!({"model": KOKORO, "voice": "af_heart", "speed": 2.0})),
+            422,
+        ),
+        (
+            "POST",
+            "/v1/speech/models/whisper-tiny-en/download",
+            Some(json!({"activate": "maybe"})),
+            422,
+        ),
+        (
+            "POST",
+            "/v1/speech/models/whisper-tiny-en/download",
+            Some(json!({})),
+            202,
+        ),
+    ];
+    run(app, &calls).await;
+}
+
 async fn run(app: &TestApp, calls: &[(&str, &str, Option<Value>, u16)]) {
     for (method, url, body, status) in calls {
         let response = app.request(method, url, body.as_ref()).await;
@@ -421,15 +466,47 @@ async fn run(app: &TestApp, calls: &[(&str, &str, Option<Value>, u16)]) {
     }
 }
 
+/// The documented answers of the routes served, `(method, path, status)` → the media types of
+/// the answer's body (none for a 204).
+fn documented_answers() -> BTreeMap<(String, String, u16), BTreeSet<String>> {
+    ROUTES
+        .iter()
+        .flat_map(|(method, path)| {
+            OPENAPI["paths"][path][method.to_lowercase()]["responses"]
+                .as_object()
+                .expect("responses")
+                .iter()
+                .map(|(status, answer)| {
+                    let status = status.parse().expect("a numeric status");
+                    let media_types = answer["content"]
+                        .as_object()
+                        .map(|content| content.keys().cloned().collect())
+                        .unwrap_or_default();
+                    (
+                        ((*method).to_owned(), (*path).to_owned(), status),
+                        media_types,
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn responses_validate_against_their_schemas() {
     let (app, fake) = default_app();
+    let speech = speech_app().await;
 
     learner_and_providers(&app).await;
     provider_failures(&app, &fake).await;
     tasks_tests_and_removals(&app).await;
+    speech_answers(&speech.app).await;
 
-    let recorded = app.recorded();
+    let recorded: Vec<Recorded> = app
+        .recorded()
+        .into_iter()
+        .chain(speech.app.recorded())
+        .collect();
     assert_eq!(contract_violations(&recorded), Vec::<String>::new());
     // Every documented answer of every route served was reached, and checked.
     let reached: BTreeSet<(String, String, u16)> = recorded
@@ -446,23 +523,77 @@ async fn responses_validate_against_their_schemas() {
         .iter()
         .map(|(method, path, status)| ((*method).to_owned(), (*path).to_owned(), *status))
         .collect();
-    let documented: BTreeSet<(String, String, u16)> = ROUTES
-        .iter()
-        .flat_map(|(method, path)| {
-            OPENAPI["paths"][path][method.to_lowercase()]["responses"]
-                .as_object()
-                .expect("responses")
-                .keys()
-                .map(|status| {
-                    let status = status.parse().expect("a numeric status");
-                    ((*method).to_owned(), (*path).to_owned(), status)
-                })
-                .collect::<Vec<_>>()
-        })
+    // Those with a JSON body; the others are `answers_without_a_json_body_are_as_documented`'s.
+    let documented: BTreeSet<(String, String, u16)> = documented_answers()
+        .into_iter()
+        .filter(|(_, media_types)| media_types.contains("application/json"))
+        .map(|(answer, _)| answer)
         .filter(|answer| !unreachable.contains(answer))
         .collect();
     let missed: Vec<_> = documented.difference(&reached).collect();
     assert_eq!(missed, Vec::<&(String, String, u16)>::new());
+}
+
+#[tokio::test]
+async fn answers_without_a_json_body_are_as_documented() {
+    // A 204 has no body; the preview is `audio/wav` (`FastAPI`'s `responses={200: {"content":
+    // {"audio/wav": {}}}}`).
+    let speech = speech_app().await;
+    let preview = json!({"model": KOKORO, "voice": "af_heart", "speed": 1.0});
+    let calls: Vec<(&str, &str, &str, Option<Value>)> = vec![
+        (
+            "DELETE",
+            "/v1/speech/models/whisper-tiny-en/download",
+            "/v1/speech/models/{key}/download",
+            None,
+        ),
+        (
+            "DELETE",
+            "/v1/speech/models/whisper-small-en",
+            "/v1/speech/models/{key}",
+            None,
+        ),
+        (
+            "POST",
+            "/v1/speech/preview",
+            "/v1/speech/preview",
+            Some(preview),
+        ),
+    ];
+
+    let mut reached = BTreeSet::new();
+    let mut found = Vec::new();
+    for (method, path, template, body) in calls {
+        let reply = speech.app.request(method, path, body.as_ref()).await;
+        let answer = (method.to_owned(), template.to_owned(), reply.status);
+        let media_types = documented_answers().get(&answer).cloned();
+        let documented = match media_types {
+            None => false,
+            Some(types) if types.is_empty() => reply.bytes.is_empty(),
+            Some(types) => {
+                !reply.bytes.is_empty()
+                    && types.contains(&reply.content_type())
+                    && !types.contains("application/json")
+            }
+        };
+        if !documented {
+            found.push(format!(
+                "{method} {path}: {} {} ({} bytes)",
+                reply.status,
+                reply.content_type(),
+                reply.bytes.len()
+            ));
+        }
+        reached.insert(answer);
+    }
+
+    assert_eq!(found, Vec::<String>::new());
+    let without_json: BTreeSet<(String, String, u16)> = documented_answers()
+        .into_iter()
+        .filter(|(_, media_types)| !media_types.contains("application/json"))
+        .map(|(answer, _)| answer)
+        .collect();
+    assert_eq!(without_json, reached);
 }
 
 // ---------------------------------------------------------------- request bodies

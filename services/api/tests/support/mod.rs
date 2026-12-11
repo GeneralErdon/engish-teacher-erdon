@@ -1,6 +1,7 @@
 //! Fakes shared by the service tests (`llm_service`, `learner_service`): in-memory
-//! repositories, a scripted chat model and the factory that builds it, the warm-ups local mode
-//! asks for, a store that always fails, and the logs an async call writes.
+//! repositories (the speech settings' too, for the HTTP tests' containers), a scripted chat model
+//! and the factory that builds it, the warm-ups local mode asks for, a store that always fails,
+//! and the logs an async call writes.
 //!
 //! They stand in for the Python tests' `MemoryRepository`, `YieldingRepository`, `ScriptedModel`,
 //! `ScriptedFactory` and `WarmUps` (`tests/unit/test_llm_service.py`), with the same defaults.
@@ -20,8 +21,10 @@ use vt_api::domain::llm::{ChatMessage, ProviderConfig, ProviderError, SavedLlmSe
 use vt_api::ports::StorageError;
 use vt_api::ports::learner::LearnerProfileRepository;
 use vt_api::ports::llm::{ChatModel, ChatModelFactory, LlmConfigRepository};
+use vt_api::ports::speech::SpeechSettingsRepository;
 use vt_api::services::llm::WarmUp;
 use vt_contracts::learner::LearnerProfile;
+use vt_contracts::speech::SpeechSettings;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("a fake's lock")
@@ -165,6 +168,36 @@ impl LearnerProfileRepository for MemoryLearnerRepository {
     }
 }
 
+// ---------------------------------------------------------------- the speech settings store
+
+/// The speech settings in memory: `None` until a save.
+#[derive(Default)]
+pub struct MemorySpeechRepository {
+    saved: Mutex<Option<SpeechSettings>>,
+}
+
+impl MemorySpeechRepository {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn saved(&self) -> Option<SpeechSettings> {
+        lock(&self.saved).clone()
+    }
+}
+
+#[async_trait]
+impl SpeechSettingsRepository for MemorySpeechRepository {
+    async fn load(&self) -> Result<Option<SpeechSettings>, StorageError> {
+        Ok(self.saved())
+    }
+
+    async fn save(&self, settings: &SpeechSettings) -> Result<(), StorageError> {
+        *lock(&self.saved) = Some(settings.clone());
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------- a store that fails
 
 /// The settings database is gone (the api is shutting down): every operation fails.
@@ -195,6 +228,17 @@ impl LearnerProfileRepository for BrokenStore {
     }
 
     async fn save(&self, _profile: &LearnerProfile) -> Result<(), StorageError> {
+        Err(StorageError::Closed)
+    }
+}
+
+#[async_trait]
+impl SpeechSettingsRepository for BrokenStore {
+    async fn load(&self) -> Result<Option<SpeechSettings>, StorageError> {
+        Err(StorageError::Closed)
+    }
+
+    async fn save(&self, _settings: &SpeechSettings) -> Result<(), StorageError> {
         Err(StorageError::Closed)
     }
 }
