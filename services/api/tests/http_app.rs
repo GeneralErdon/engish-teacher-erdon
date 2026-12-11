@@ -328,9 +328,8 @@ async fn cors_follows_the_configured_origins() {
 
 // ---------------------------------------------------------------- the UI
 
-/// The golden's files at `files` in `parent/ui`, its links (`ui_links`, when `links`), and the
-/// file out of reach next to that folder.
-fn write_ui(parent: &Path, golden: &Value, files: &str, links: bool) -> std::path::PathBuf {
+/// The golden's files at `files` in `parent/ui`, and the file out of reach next to that folder.
+fn write_ui(parent: &Path, golden: &Value, files: &str) -> std::path::PathBuf {
     let folder = parent.join("ui");
     for (name, text) in golden[files].as_object().expect("the UI's files") {
         let path = folder.join(name);
@@ -342,20 +341,36 @@ fn write_ui(parent: &Path, golden: &Value, files: &str, links: bool) -> std::pat
         "not for the browser",
     )
     .expect("the file out of reach");
-    #[cfg(unix)]
-    if links {
-        for (name, target) in golden["ui_links"].as_object().expect("the UI's links") {
-            let target = target.as_str().expect("a link's target");
-            std::os::unix::fs::symlink(target, folder.join(name)).expect("a link");
-        }
-    }
     folder
+}
+
+/// The golden's links (`ui_links`) in `folder`. Unix only: Windows makes symbolic links only
+/// with a privilege, so the cases that go through one are skipped there ([`through_a_link`]).
+#[cfg(unix)]
+fn link_ui(folder: &Path, golden: &Value) {
+    for (name, target) in golden["ui_links"].as_object().expect("the UI's links") {
+        let target = target.as_str().expect("a link's target");
+        std::os::unix::fs::symlink(target, folder.join(name)).expect("a link");
+    }
+}
+
+/// A UI case whose path starts with one of the golden's links.
+fn through_a_link(golden: &Value, case: &Value) -> bool {
+    let path = string(case, "path");
+    golden["ui_links"]
+        .as_object()
+        .expect("the UI's links")
+        .keys()
+        .any(|name| path == format!("/{name}") || path.starts_with(&format!("/{name}/")))
 }
 
 /// Replays the UI cases at `pointer` on `app`; returns the differences, each named by its case.
 async fn replay_ui(app: &TestApp, golden: &Value, pointer: &str) -> Vec<String> {
     let mut found = Vec::new();
     for case in cases(golden, pointer) {
+        if !cfg!(unix) && pointer == "/ui" && through_a_link(golden, case) {
+            continue;
+        }
         let method =
             reqwest::Method::from_bytes(string(case, "method").as_bytes()).expect("a method");
         let mut request = app
@@ -398,8 +413,11 @@ async fn serves_the_ui_without_shadowing_the_api() {
 async fn the_ui_answers_as_starlette() {
     let golden = golden();
     let parent = TempDir::new().expect("a temporary folder");
+    let folder = write_ui(parent.path(), &golden, "ui_files");
+    #[cfg(unix)]
+    link_ui(&folder, &golden);
     let settings = Settings {
-        ui_dir: Some(write_ui(parent.path(), &golden, "ui_files", true)),
+        ui_dir: Some(folder),
         ..Settings::defaults()
     };
     let app = spawn_app(&settings, fake_container().container);
@@ -416,7 +434,7 @@ async fn the_ui_answers_with_its_404_page_as_starlette() {
     let golden = golden();
     let parent = TempDir::new().expect("a temporary folder");
     let settings = Settings {
-        ui_dir: Some(write_ui(parent.path(), &golden, "ui_404_files", false)),
+        ui_dir: Some(write_ui(parent.path(), &golden, "ui_404_files")),
         ..Settings::defaults()
     };
     let app = spawn_app(&settings, fake_container().container);

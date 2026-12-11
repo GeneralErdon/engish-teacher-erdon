@@ -22,7 +22,7 @@ mod process_support;
 
 use std::fs::File;
 use std::io::{self, Read, Write as _};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -242,9 +242,9 @@ fn watch_stdin_reads_the_process_stdin_by_default() {
 
 /// A child run through `sh`, its descriptor 0 closed (`<&-`) before the test binary starts.
 #[cfg(unix)]
-fn without_stdin(name: &str, record_file: &std::path::Path) -> Command {
+fn without_stdin(name: &str, record_file: &std::path::Path) -> std::process::Command {
     let rerun = rerun(name, "watch", record_file);
-    let mut command = Command::new("sh");
+    let mut command = std::process::Command::new("sh");
     command
         .arg("-c")
         .arg(r#"exec "$0" "$@" <&-"#)

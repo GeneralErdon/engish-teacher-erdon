@@ -1835,6 +1835,99 @@ async fn x_should_retry_is_obeyed() {
     .await;
 }
 
+/// One server answering every request with `answer` plus `x-should-retry: true`; what the call
+/// gave and how many requests the server got.
+async fn with_should_retry_true<T>(
+    answer: ResponseTemplate,
+    provider: impl FnOnce(&MockServer) -> ProviderConfig,
+    call: impl AsyncFnOnce(&dyn ChatModel) -> T,
+) -> (T, usize) {
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(answer.insert_header("x-should-retry", "true"))
+        .mount(&server)
+        .await;
+    let model = factory().create(&provider(&server));
+    let outcome = call(model.as_ref()).await;
+    (outcome, seen(&server).await.len())
+}
+
+/// The Messages API's model list: one page.
+fn anthropic_models_page(ids: &[&str]) -> ResponseTemplate {
+    let data: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            json!({"id": id, "type": "model", "display_name": id,
+                   "created_at": "2026-01-01T00:00:00Z"})
+        })
+        .collect();
+    ResponseTemplate::new(200).set_body_json(json!({
+        "data": data, "has_more": false, "first_id": ids[0], "last_id": ids[ids.len() - 1],
+    }))
+}
+
+#[tokio::test]
+async fn a_2xx_saying_x_should_retry_is_used_without_a_retry_openai() {
+    // The SDKs read `x-should-retry` only for an answer `raise_for_status` refused (4xx, 5xx):
+    // a 2xx is the answer, whatever the header says.
+    let openai = |server: &MockServer| config(Openai, &format!("{}/v1", server.uri()), key());
+
+    let (streamed, streams) = with_should_retry_true(
+        canned("openai_compatible_no_key_stream", 0),
+        openai,
+        async |model: &dyn ChatModel| reply(model, conversation(), None).await,
+    )
+    .await;
+    let (models, lists) = with_should_retry_true(
+        listed_models(&["b-model", "a-model"]),
+        openai,
+        async |model: &dyn ChatModel| listed(model).await,
+    )
+    .await;
+
+    assert_eq!(
+        [(streamed.map(|text| vec![text]), streams), (models, lists)],
+        [
+            (Ok(vec!["Hi".to_owned()]), 1),
+            (Ok(vec!["a-model".to_owned(), "b-model".to_owned()]), 1),
+        ],
+        "the chat stream, then the model list"
+    );
+}
+
+#[tokio::test]
+async fn a_2xx_saying_x_should_retry_is_used_without_a_retry_anthropic() {
+    let anthropic = |server: &MockServer| config(Anthropic, &server.uri(), key());
+
+    let (streamed, streams) = with_should_retry_true(
+        canned("anthropic_stream", 0),
+        anthropic,
+        async |model: &dyn ChatModel| reply(model, conversation(), None).await,
+    )
+    .await;
+    let (models, lists) = with_should_retry_true(
+        anthropic_models_page(&["claude-sonnet-5-5", "claude-haiku-5-5"]),
+        anthropic,
+        async |model: &dyn ChatModel| listed(model).await,
+    )
+    .await;
+
+    assert_eq!(
+        [(streamed.map(|text| vec![text]), streams), (models, lists)],
+        [
+            (Ok(vec!["Glad to hear it.".to_owned()]), 1),
+            (
+                Ok(vec![
+                    "claude-haiku-5-5".to_owned(),
+                    "claude-sonnet-5-5".to_owned()
+                ]),
+                1
+            ),
+        ],
+        "the chat stream, then the model list"
+    );
+}
+
 #[tokio::test]
 async fn no_retry_after_the_first_byte() {
     // The stream broke after it started: the text may be half sent, so it is not asked again.

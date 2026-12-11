@@ -17,6 +17,8 @@ mod http_support;
 mod support;
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::time::Duration;
 
 use http_support::{
     FakeContainer, OPENAPI, Reply, TestApp, contract_violations, fake_container, serve, spawn_app,
@@ -847,5 +849,162 @@ async fn head_on_the_document_gives_the_length_of_its_body() {
     assert_eq!(
         head.header("content-length"),
         Some(whole.bytes.len().to_string())
+    );
+}
+
+// ---------------------------------------------------------------- large bodies
+
+/// Keys in each large body. Reading an object by comparing each key with every earlier one took
+/// 26 s for 100 000 keys in a debug build; the Python api answers 0.6 s for them.
+const LARGE: usize = 150_000;
+
+/// How long a large body may take, its answer read whole: generous for a debug build on a slow
+/// runner, far short of what reading it in quadratic time takes.
+const LARGE_BOUND: Duration = Duration::from_secs(15);
+
+fn large_key(index: usize) -> String {
+    format!("k{index:06}")
+}
+
+/// `body` as JSON to `method path`, answered within `bound`; the answer is not recorded (its
+/// size would make the contract check the slow part).
+async fn answered_within(
+    app: &TestApp,
+    method: reqwest::Method,
+    path: &str,
+    body: String,
+    bound: Duration,
+) -> Reply {
+    let request = app
+        .client
+        .request(method, app.url(path))
+        .header("content-type", "application/json")
+        .body(body);
+    tokio::time::timeout(bound, app.send_unrecorded(request))
+        .await
+        .unwrap_or_else(|_| panic!("{path}: no answer within {bound:?}"))
+}
+
+/// One `extra_forbidden` per key, in this order.
+fn extra_forbidden(keys: impl Iterator<Item = String>) -> Value {
+    let issues: Vec<Value> = keys
+        .map(|key| {
+            json!({"loc": ["body", key], "msg": "Extra inputs are not permitted",
+                   "type": "extra_forbidden"})
+        })
+        .collect();
+    json!({"detail": issues})
+}
+
+/// A valid provider, then [`LARGE`] extra keys, each holding `value` (JSON text).
+fn provider_with_extra_keys(value: &str) -> String {
+    let mut body =
+        String::from(r#"{"name": "x", "kind": "openai", "base_url": "http://x.example""#);
+    for index in 0..LARGE {
+        write!(body, r#", "{}": {value}"#, large_key(index)).expect("a String takes any text");
+    }
+    body.push('}');
+    body
+}
+
+#[tokio::test]
+async fn a_body_of_many_extra_keys_is_answered_in_time() {
+    // Python: 422, one `extra_forbidden` per key, in the body's order.
+    let (app, _fake) = default_app();
+
+    let reply = answered_within(
+        &app,
+        reqwest::Method::POST,
+        "/v1/llm/providers",
+        provider_with_extra_keys("0"),
+        LARGE_BOUND,
+    )
+    .await;
+
+    assert_eq!(reply.status, 422);
+    assert!(
+        reply.json() == extra_forbidden((0..LARGE).map(large_key)),
+        "not one issue per key, in order"
+    );
+}
+
+#[tokio::test]
+async fn a_body_of_many_extra_keys_holding_lone_surrogates_is_answered_in_time() {
+    // An unknown field is refused whatever it holds: `extra_forbidden`, not `string_unicode`.
+    let (app, _fake) = default_app();
+
+    let reply = answered_within(
+        &app,
+        reqwest::Method::POST,
+        "/v1/llm/providers",
+        provider_with_extra_keys(r#""\ud800""#),
+        LARGE_BOUND,
+    )
+    .await;
+
+    assert_eq!(reply.status, 422);
+    assert!(
+        reply.json() == extra_forbidden((0..LARGE).map(large_key)),
+        "not one issue per key, in order"
+    );
+}
+
+#[tokio::test]
+async fn a_repeated_key_keeps_its_first_place_and_its_last_value_in_a_large_body() {
+    // Python's dict: a key seen again keeps its first place and takes the last value. Every
+    // extra key comes twice, the second time in reverse order: the issues keep the first order.
+    // `level` comes first as "D1" and last as "C2": the last value is read, so no issue for it.
+    let mut body = String::from(r#"{"level": "D1", "explanations": "english""#);
+    for index in 0..LARGE {
+        write!(body, r#", "{}": 1"#, large_key(index)).expect("a String takes any text");
+    }
+    for index in (0..LARGE).rev() {
+        write!(body, r#", "{}": 2"#, large_key(index)).expect("a String takes any text");
+    }
+    body.push_str(r#", "level": "C2"}"#);
+    let (app, _fake) = default_app();
+
+    let reply = answered_within(&app, reqwest::Method::PUT, "/v1/learner", body, LARGE_BOUND).await;
+
+    assert_eq!(reply.status, 422);
+    assert!(
+        reply.json() == extra_forbidden((0..LARGE).map(large_key)),
+        "not one issue per key, in first-seen order"
+    );
+}
+
+#[tokio::test]
+async fn a_large_object_inside_a_field_is_read_in_linear_time() {
+    // Reading alone, without a large answer: 200 000 keys under `level`, which is no level.
+    const KEYS: usize = 200_000;
+    let mut body = String::from(r#"{"level": {"#);
+    for index in 0..KEYS {
+        if index > 0 {
+            body.push_str(", ");
+        }
+        write!(body, r#""{}": 0"#, large_key(index)).expect("a String takes any text");
+    }
+    body.push_str(r#"}, "explanations": "native"}"#);
+    let (app, _fake) = default_app();
+
+    let reply = answered_within(
+        &app,
+        reqwest::Method::PUT,
+        "/v1/learner",
+        body,
+        Duration::from_secs(5),
+    )
+    .await;
+
+    assert_eq!(
+        reply.status_and_json(),
+        (
+            422,
+            json!({"detail": [{
+                "loc": ["body", "level"],
+                "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+                "type": "literal_error",
+            }]})
+        )
     );
 }

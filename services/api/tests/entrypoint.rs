@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use process_support::{
     APP_EXIT, ApiSetup, FakeProvider, Reply, SHUTTING_DOWN, finished, get, read_reply, request,
-    send_json, settings_in, test_the_provider_in_the_background, wait_for, wal_of,
+    send_json, settings_in, wait_for, wal_of,
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -630,7 +630,7 @@ fn a_second_ctrl_c_stops_waiting_for_the_open_requests() {
     setup.set("VT_LLM_BASE_URL", provider.base_url.clone());
     let mut api = setup.spawn(Stdio::null());
     api.wait_until_up();
-    let _open = test_the_provider_in_the_background(api.address);
+    let _open = process_support::test_the_provider_in_the_background(api.address);
     assert!(
         provider.wait_for_requests(1, Duration::from_secs(10)),
         "{}",

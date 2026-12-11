@@ -18,15 +18,15 @@
 
 mod process_support;
 
-use std::fs::{self, File};
-use std::process::{Command, Stdio};
+use std::fs;
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use process_support::{
-    APP_EXIT, ApiSetup, BINARY, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop, SHUTTING_DOWN, STARTUP,
-    child_role, clean_environment, finished, record, request, rerun, steps,
-    test_the_provider_in_the_background, wait_for, wal_of,
+    APP_EXIT, ApiSetup, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop, SHUTTING_DOWN, STARTUP,
+    child_role, finished, record, request, rerun, steps, test_the_provider_in_the_background,
+    wait_for, wal_of,
 };
 use tempfile::TempDir;
 use vt_api::lifeline::watch_stdin;
@@ -97,12 +97,13 @@ fn closing_stdin_shuts_the_api_down_gracefully() {
 
 /// The app's part in `a_crash_of_the_app_stops_the_api`: start the api with a pipe on its stdin
 /// (its environment is this process's), record its pid, and hold the pipe until killed.
+#[cfg(unix)]
 fn play_the_app() -> ! {
     let stderr = std::env::var_os("LIFELINE_TEST_API_STDERR").expect("the api's stderr file");
-    let mut api = Command::new(BINARY)
+    let mut api = std::process::Command::new(process_support::BINARY)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(File::create(stderr).expect("the api's stderr"))
+        .stderr(fs::File::create(stderr).expect("the api's stderr"))
         .spawn()
         .expect("the api starts");
     record(&format!("api {}", api.id()));
@@ -119,7 +120,7 @@ struct Stray(u32);
 #[cfg(unix)]
 impl Stray {
     fn alive(&self) -> bool {
-        Command::new("kill")
+        std::process::Command::new("kill")
             .args(["-0", &self.0.to_string()])
             .stderr(Stdio::null())
             .status()
@@ -131,7 +132,7 @@ impl Stray {
 impl Drop for Stray {
     fn drop(&mut self) {
         if self.alive() {
-            let _ = Command::new("kill")
+            let _ = std::process::Command::new("kill")
                 .args(["-KILL", &self.0.to_string()])
                 .status();
         }
@@ -151,7 +152,7 @@ fn a_crash_of_the_app_stops_the_api() {
     let record_file = folder.path().join("record.txt");
     let api_stderr = folder.path().join("api-stderr.txt");
     let mut command = rerun("a_crash_of_the_app_stops_the_api", "app", &record_file);
-    clean_environment(&mut command);
+    process_support::clean_environment(&mut command);
     command
         .envs(setup.env())
         .env("LIFELINE_TEST_API_STDERR", &api_stderr)
