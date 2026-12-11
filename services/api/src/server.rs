@@ -9,6 +9,7 @@ use std::time::Duration;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use axum::serve::{Listener, ListenerExt as _};
 use http::{StatusCode, Version};
 use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
@@ -20,6 +21,7 @@ use crate::container::{Resources, StartError, build_container};
 use crate::http::errors::ApiError;
 use crate::http::ws::{self, Conversations};
 use crate::realtime::session::notes_written;
+use crate::services::notebook::NotebookService;
 
 /// An open conversation's note is written on shutdown: longer than the session's 10 s close
 /// grace, within the 15 s the desktop app waits in all.
@@ -45,6 +47,26 @@ impl Drop for Running<'_> {
     }
 }
 
+/// The listener served on. The server drops it once it stops accepting, and `_closed` goes with
+/// it: its receiver learns that the socket is closed.
+struct Accepting<L> {
+    listener: L,
+    _closed: oneshot::Sender<()>,
+}
+
+impl<L: Listener> Listener for Accepting<L> {
+    type Io = L::Io;
+    type Addr = L::Addr;
+
+    fn accept(&mut self) -> impl Future<Output = (Self::Io, Self::Addr)> + Send {
+        self.listener.accept()
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        self.listener.local_addr()
+    }
+}
+
 /// The api, serving on its own task. Dropped without [`RunningApi::shutdown`], it stops taking
 /// connections (its stop signal goes with it) and closes its container at once; requests still
 /// running then finish without it.
@@ -52,7 +74,10 @@ pub struct RunningApi {
     local_addr: SocketAddr,
     stop: oneshot::Sender<()>,
     serving: JoinHandle<std::io::Result<()>>,
+    /// Ends once the listening socket is closed.
+    accepting: oneshot::Receiver<()>,
     requests: Arc<Requests>,
+    notebook: Arc<NotebookService>,
     resources: Resources,
     conversations: Arc<Conversations>,
 }
@@ -64,8 +89,10 @@ impl RunningApi {
         self.local_addr
     }
 
-    /// Stops taking connections, lets the open requests finish for up to [`GRACEFUL_SHUTDOWN`]
-    /// (then cancels them), then closes what the container opened.
+    /// Stops taking connections, lets the open requests and conversations finish for up to
+    /// [`GRACEFUL_SHUTDOWN`] (then cancels them; their notes are written then), then closes the
+    /// note-taker and the speech service together (each within the note-taker's writes grace),
+    /// then what the container opened.
     ///
     /// # Errors
     /// Serving had stopped with an error.
@@ -73,14 +100,18 @@ impl RunningApi {
         let Self {
             stop,
             mut serving,
+            accepting,
             requests,
+            notebook,
             resources,
             conversations,
             ..
         } = self;
-        tracing::info!("Shutting down");
         let deadline = tokio::time::Instant::now() + GRACEFUL_SHUTDOWN;
         let _ = stop.send(());
+        // uvicorn closed its sockets as it logged the line: no connection is taken after it.
+        let _ = tokio::time::timeout_at(deadline, accepting).await;
+        tracing::info!("Shutting down");
         // Open conversations are closed with 1012 at once, as uvicorn's shutdown closed them;
         // each then closes its session (its corrections' grace, its note).
         conversations.restart_all();
@@ -109,8 +140,9 @@ impl RunningApi {
         }
         notes_written(NOTES_GRACE).await;
         tracing::info!("Waiting for application shutdown.");
-        // A running download stops, and its files are cleaned up, before the clients close.
-        resources.close().await;
+        // The note-taker stops (its answered writes finish), and a running download stops and its
+        // files are cleaned up, before the clients and the database close.
+        tokio::join!(notebook.close(), resources.close());
         drop(resources);
         tracing::info!("Application shutdown complete.");
         match served {
@@ -149,6 +181,15 @@ pub async fn start(settings: Settings) -> Result<RunningApi, StartError> {
         cancel: watch::Sender::new(false),
     });
     let conversations = Arc::new(Conversations::default());
+    let notebook = Arc::clone(&container.notebook);
+    let (closed, accepting) = oneshot::channel::<()>();
+    let listener = Accepting {
+        listener,
+        _closed: closed,
+    }
+    // Leaves each connection as it is: the connection info is the remote address, as for a
+    // bare `TcpListener`.
+    .tap_io(|_| {});
     let app = app::router_with(&settings, container, None, Arc::clone(&conversations)).layer(
         axum::middleware::from_fn_with_state(Arc::clone(&requests), access),
     );
@@ -168,7 +209,9 @@ pub async fn start(settings: Settings) -> Result<RunningApi, StartError> {
         local_addr,
         stop,
         serving,
+        accepting,
         requests,
+        notebook,
         resources,
         conversations,
     })

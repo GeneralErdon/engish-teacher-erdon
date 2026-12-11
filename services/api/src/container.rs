@@ -30,7 +30,7 @@ use crate::config::Settings;
 use crate::domain::llm::environment_config;
 use crate::domain::speech::single_file_repos;
 use crate::ports::notebook::{
-    FolderStore, FolderStoreFactory, NotebookSettingsRepository, ProviderWait,
+    FolderStore, FolderStoreFactory, Homes, NotebookSettingsRepository, ProviderWait,
 };
 use crate::ports::speech::ModelFiles;
 use crate::pydatetime::system_zone;
@@ -39,8 +39,10 @@ use crate::services::folder_cache::FolderCache;
 use crate::services::learner::LearnerService;
 use crate::services::library::{LibraryService, LibraryWorker};
 use crate::services::llm::{LlmDeps, LlmService, new_id};
-use crate::services::notebook::{NoteTaker, NotebookDeps, NotebookService};
-use crate::services::notebook_worker::{NotebookWorker, WorkerDeps};
+use crate::services::notebook::{
+    NoteTaker, NotebookDeps, NotebookService, Running, absolute, expand_user,
+};
+use crate::services::notebook_worker::{NotebookWorker, WRITES_GRACE, WorkerDeps};
 use crate::services::provider_gate::ProviderGate;
 use crate::services::speech::{SpeechDeps, SpeechService};
 
@@ -62,27 +64,47 @@ pub struct Container {
     pub library: Arc<LibraryService>,
 }
 
-/// What [`build_container`] opened (the database, the HTTP clients), closed when dropped.
+/// What [`build_container`] opened (the database, the HTTP clients) and started (the
+/// note-taker and its recovery), closed when dropped.
 pub struct Resources {
     database: Arc<Database>,
     speech: Arc<SpeechService>,
+    /// The note-taker and its recovery: aborted when dropped.
+    running: Option<Running>,
 }
 
 impl Resources {
-    /// Stops what still runs in the background (a model download) and waits for its cleanup:
-    /// the shutdown's step before the resources are dropped.
+    /// Stops a model download and waits for its cleanup, for up to [`WRITES_GRACE`]: the
+    /// shutdown runs it with `notebook.close()`, before the resources are dropped.
     pub async fn close(&self) {
-        self.speech.close().await;
+        if tokio::time::timeout(WRITES_GRACE, self.speech.close())
+            .await
+            .is_err()
+        {
+            tracing::warn!("The model download did not stop in time; it is aborted.");
+        }
     }
 }
 
 impl Drop for Resources {
-    /// Without [`Resources::close`] (the api dropped), a running download is aborted: its files'
-    /// drop guard removes what it wrote.
+    /// Without [`Resources::close`] (the api dropped), a running download is aborted (its files'
+    /// drop guard removes what it wrote), and so are the note-taker and its recovery.
     fn drop(&mut self) {
+        self.running.take();
         self.speech.abort_download();
         self.database.close();
     }
+}
+
+/// What [`build_container_with`] takes instead of the production pieces; `None` keeps each.
+#[derive(Default)]
+pub struct Overrides {
+    /// The learning folders (the local disk's, `LocalFolderStore`).
+    pub folders: Option<FolderStoreFactory>,
+    /// The users' homes (the system's).
+    pub homes: Option<Arc<dyn Homes>>,
+    /// The api's working folder (the process's).
+    pub cwd: Option<PathBuf>,
 }
 
 /// The api cannot start. The message says what to fix.
@@ -97,6 +119,11 @@ pub enum StartError {
     /// `HF_ENDPOINT` cannot be downloaded from (with `VT_SPEECH_MODELS_DIR` set).
     #[error("{0}")]
     Hub(String),
+    /// `VT_NOTES_DIR` cannot be made absolute: it is in a home that cannot be found (`~`,
+    /// `~name`; Python's `expanduser()` message), or it is relative and the working folder cannot
+    /// be read.
+    #[error("{0}")]
+    NotesDir(String),
     /// The address cannot be served on (taken, not this machine's, no permission).
     #[error("cannot serve on {address}: {error}")]
     Bind {
@@ -128,15 +155,30 @@ fn open(settings: &Settings) -> Result<Arc<Database>, StartError> {
     Ok(database)
 }
 
-/// Opens the database (master key first, on a blocking thread) and builds the services.
+/// Opens the database (master key first, on a blocking thread), builds the services and starts
+/// the note-taker.
 ///
 /// # Errors
-/// The master key or the database cannot be used.
+/// The master key or the database cannot be used, or `VT_NOTES_DIR` cannot be made absolute.
 ///
 /// # Panics
 /// When opening panicked (the panic goes on).
 pub async fn build_container(
     settings: &Settings,
+) -> Result<(Arc<Container>, Resources), StartError> {
+    build_container_with(settings, Overrides::default()).await
+}
+
+/// [`build_container`], with `overrides` in place of the production pieces it names.
+///
+/// # Errors
+/// As [`build_container`].
+///
+/// # Panics
+/// When opening panicked (the panic goes on).
+pub async fn build_container_with(
+    settings: &Settings,
+    overrides: Overrides,
 ) -> Result<(Arc<Container>, Resources), StartError> {
     let opening = settings.clone();
     let database = tokio::task::spawn_blocking(move || open(&opening))
@@ -173,35 +215,67 @@ pub async fn build_container(
             return Err(error);
         }
     };
+    let mut resources = Resources {
+        database: Arc::clone(&database),
+        speech: Arc::clone(&speech),
+        running: None,
+    };
     let llm = Arc::new(llm);
     let learner = Arc::new(learner);
     let gate = Arc::new(ProviderGate::new());
-    let (notebook, library) = learning(settings, &database, &llm, &learner, &gate);
+    // Dropped on an error, the resources close the database again.
+    let (notebook, library) = learning(settings, &database, &llm, &learner, &gate, overrides)
+        .map_err(StartError::NotesDir)?;
+    resources.running = Some(notebook.start().await);
     let container = Container {
         llm,
         learner,
-        speech: Arc::clone(&speech),
+        speech,
         gate,
         notebook,
         library,
     };
-    Ok((Arc::new(container), Resources { database, speech }))
+    Ok((Arc::new(container), resources))
 }
 
 /// The learning folder as `container.py`'s `_notebook` wires it: one gate, one `state.json` lock
 /// and one read cache, shared by the service (which saves conversations and queues requests),
-/// the note-taker and the library.
+/// the note-taker and the library. The folder in use until another is saved is `VT_NOTES_DIR`
+/// as `Path` reads it, `~` expanded, made absolute.
+///
+/// # Errors
+/// `VT_NOTES_DIR` cannot be made absolute: the [`StartError::NotesDir`] message.
 fn learning(
     settings: &Settings,
     database: &Arc<Database>,
     llm: &Arc<LlmService>,
     learner: &Arc<LearnerService>,
     gate: &Arc<ProviderGate>,
-) -> (Arc<NotebookService>, Arc<LibraryService>) {
+    overrides: Overrides,
+) -> Result<(Arc<NotebookService>, Arc<LibraryService>), String> {
+    let homes = overrides.homes.unwrap_or_else(|| Arc::new(OsHomes));
+    let cwd = overrides.cwd.map_or_else(std::env::current_dir, Ok);
+    let notes_dir = expand_user(&settings.notes_dir, &*homes)?;
+    // `Path.absolute()` read the working folder only for a relative path, and its failure
+    // stopped the start.
+    let default_folder = if notes_dir.is_absolute() {
+        notes_dir
+    } else {
+        let cwd = cwd.as_ref().map_err(|error| {
+            format!(
+                "VT_NOTES_DIR ({}) is relative, and the working folder cannot be read: {error}",
+                notes_dir.display()
+            )
+        })?;
+        absolute(&notes_dir, cwd)
+    };
+    let cwd = cwd.unwrap_or_default();
     let repository: Arc<dyn NotebookSettingsRepository> =
         Arc::new(SqlNotebookSettingsRepository::new(Arc::clone(database)));
-    let folders: FolderStoreFactory = Arc::new(|root: &Path| -> Arc<dyn FolderStore> {
-        Arc::new(LocalFolderStore::new(root.to_path_buf()))
+    let folders: FolderStoreFactory = overrides.folders.unwrap_or_else(|| {
+        Arc::new(|root: &Path| -> Arc<dyn FolderStore> {
+            Arc::new(LocalFolderStore::new(root.to_path_buf()))
+        })
     });
     let state_lock = Arc::new(tokio::sync::Mutex::new(()));
     let cache = Arc::new(FolderCache::new(system_zone()));
@@ -227,11 +301,10 @@ fn learning(
         state_lock: Arc::clone(&state_lock),
         cache: Arc::clone(&cache),
     });
-    let cwd = std::env::current_dir().unwrap_or_default();
     let notebook = NotebookService::new(NotebookDeps {
         repository,
         folders,
-        default_folder: absolute(&settings.notes_dir, &cwd),
+        default_folder,
         worker: Arc::clone(&worker) as Arc<dyn NoteTaker>,
         gate: Arc::clone(gate),
         now: Arc::clone(&now),
@@ -239,7 +312,7 @@ fn learning(
         state_lock,
         cache: Arc::clone(&cache),
         browser: Some(Arc::new(LocalFolderBrowser)),
-        homes: Arc::new(OsHomes),
+        homes,
         cwd,
     });
     let library = LibraryService::new(
@@ -248,16 +321,7 @@ fn learning(
         cache,
         now,
     );
-    (notebook, library)
-}
-
-/// `Path.absolute()`: a relative path taken from the api's working folder.
-fn absolute(path: &Path, cwd: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        cwd.join(path)
-    }
+    Ok((notebook, library))
 }
 
 /// The speech service as `container.py`'s `_services` wires it: Speaches, OpenAI-compatible

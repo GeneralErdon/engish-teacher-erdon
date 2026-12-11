@@ -4,6 +4,7 @@
 //! service hands it the jobs.
 
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -159,10 +160,51 @@ pub struct NotebookService {
 }
 
 /// A home as `Path` re-reads it: `expanduser` parses the home it finds again.
-fn tidy(home: PathBuf) -> PathBuf {
-    match home.to_str() {
-        Some(text) => python_path(text),
-        None => home,
+fn tidy(home: &Path) -> PathBuf {
+    python_path(home)
+}
+
+/// `Path(text).expanduser()`, normalised as `Path` writes it; Python's `RuntimeError` text
+/// when the home cannot be found. A path that is not UTF-8 is expanded all the same; a user name
+/// that is not has no home.
+///
+/// # Errors
+/// "Could not determine home directory." for a `~` or `~name` with no home.
+pub fn expand_user(text: impl AsRef<OsStr>, homes: &dyn Homes) -> Result<PathBuf, String> {
+    let path = python_path(text);
+    let mut parts = path.iter();
+    let Some(first) = parts.next() else {
+        return Ok(path);
+    };
+    let Some(name) = first.as_encoded_bytes().strip_prefix(b"~") else {
+        return Ok(path);
+    };
+    let home = if name.is_empty() {
+        homes.home()
+    } else {
+        std::str::from_utf8(name)
+            .ok()
+            .and_then(|name| homes.user_home(name))
+    };
+    let Some(home) = home else {
+        return Err("Could not determine home directory.".to_owned());
+    };
+    let mut home = tidy(&home);
+    for part in parts {
+        home.push(part);
+    }
+    Ok(home)
+}
+
+/// `Path.absolute()`: a relative path taken from the api's working folder `cwd`.
+#[must_use]
+pub fn absolute(path: &Path, cwd: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else if path == Path::new(".") {
+        cwd.to_path_buf()
+    } else {
+        cwd.join(path)
     }
 }
 
@@ -326,41 +368,12 @@ impl NotebookService {
         Ok(settings.is_some_and(|settings| settings.auto_material))
     }
 
-    /// `Path(text).expanduser()`, normalised as `Path` writes it; Python's `RuntimeError` text
-    /// when the home cannot be found.
     fn expand_user(&self, text: &str) -> Result<PathBuf, String> {
-        let path = python_path(text);
-        let mut parts = path.iter();
-        let Some(first) = parts.next().and_then(|first| first.to_str()) else {
-            return Ok(path);
-        };
-        let Some(name) = first.strip_prefix('~') else {
-            return Ok(path);
-        };
-        let home = if name.is_empty() {
-            self.deps.homes.home()
-        } else {
-            self.deps.homes.user_home(name)
-        };
-        let Some(home) = home else {
-            return Err("Could not determine home directory.".to_owned());
-        };
-        let mut home = tidy(home);
-        for part in parts {
-            home.push(part);
-        }
-        Ok(home)
+        expand_user(text, &*self.deps.homes)
     }
 
-    /// `Path.absolute()`: a relative path taken from the api's working folder.
     fn absolute(&self, path: &Path) -> PathBuf {
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else if path == Path::new(".") {
-            self.deps.cwd.clone()
-        } else {
-            self.deps.cwd.join(path)
-        }
+        absolute(path, &self.deps.cwd)
     }
 
     /// `_absolute_folder`: `~` is the api user's home; anything still relative is refused.
@@ -491,7 +504,7 @@ impl NotebookService {
             match browser.listing(&folder).await {
                 Ok(listed) => listed,
                 Err(error) => match self.deps.homes.home() {
-                    Some(home) => browser.listing(&tidy(home)).await?,
+                    Some(home) => browser.listing(&tidy(&home)).await?,
                     None => return Err(error.into()),
                 },
             }

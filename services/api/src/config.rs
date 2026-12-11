@@ -6,6 +6,7 @@
 mod dotenv;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -562,23 +563,36 @@ fn http_url(text: &str) -> Result<Url, String> {
 }
 
 /// A path as Python's `Path` writes it: no `.` parts, no trailing or repeated separators; on
-/// Unix, as `PurePosixPath`, a leading `//` (exactly two) stays.
-pub(crate) fn python_path(text: &str) -> PathBuf {
+/// Unix, as `PurePosixPath`, a leading `//` (exactly two) stays. Bytes that are not UTF-8 are
+/// kept, as Python keeps them (escaped).
+pub(crate) fn python_path(text: impl AsRef<OsStr>) -> PathBuf {
+    let text = text.as_ref();
     #[cfg(unix)]
     {
-        let root = if text.starts_with("//") && !text.starts_with("///") {
-            "//"
-        } else if text.starts_with('/') {
-            "/"
+        use std::os::unix::ffi::OsStrExt as _;
+        let bytes = text.as_bytes();
+        let mut written: Vec<u8> = if bytes.starts_with(b"//") && !bytes.starts_with(b"///") {
+            b"//".to_vec()
+        } else if bytes.starts_with(b"/") {
+            b"/".to_vec()
         } else {
-            ""
+            Vec::new()
         };
-        let parts: Vec<&str> = text
-            .split('/')
-            .filter(|part| !part.is_empty() && *part != ".")
-            .collect();
-        let written = format!("{root}{}", parts.join("/"));
-        PathBuf::from(if written.is_empty() { "." } else { &written })
+        let root = written.len();
+        for part in bytes
+            .split(|byte| *byte == b'/')
+            .filter(|part| !part.is_empty() && *part != b".")
+        {
+            if written.len() > root {
+                written.push(b'/');
+            }
+            written.extend_from_slice(part);
+        }
+        if written.is_empty() {
+            PathBuf::from(".")
+        } else {
+            PathBuf::from(OsStr::from_bytes(&written))
+        }
     }
     #[cfg(not(unix))]
     {
@@ -588,7 +602,7 @@ pub(crate) fn python_path(text: &str) -> PathBuf {
 
 /// `PureWindowsPath`'s spelling, near enough: no `.` parts, no trailing or repeated separators.
 #[cfg(not(unix))]
-fn windows_path(text: &str) -> PathBuf {
+fn windows_path(text: &OsStr) -> PathBuf {
     use std::path::Component;
     let path: PathBuf = Path::new(text)
         .components()
