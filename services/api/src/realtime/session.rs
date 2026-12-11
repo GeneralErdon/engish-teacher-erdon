@@ -1208,10 +1208,12 @@ fn save_detached(notebook: Arc<dyn SessionNotebook>, record: SessionRecord) {
     }
 }
 
-/// Returns once every note a cut-short close is still writing is written, or `timeout` has
-/// passed.
+/// Returns once every note a cut-short close is still writing is written, or `timeout` of real
+/// time has passed: those notes are written on threads of their own, on the system's clock, so
+/// the wait for them is measured on it too (a paused or hurried runtime clock does not cut it
+/// short).
 pub async fn notes_written(timeout: Duration) {
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = std::time::Instant::now() + timeout;
     loop {
         let writing = {
             let mut saves = locked(&SAVING);
@@ -1222,7 +1224,7 @@ pub async fn notes_written(timeout: Duration) {
             saves.retain(|save| !save.is_finished());
             saves.len()
         };
-        if writing == 0 || tokio::time::Instant::now() >= deadline {
+        if writing == 0 || std::time::Instant::now() >= deadline {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

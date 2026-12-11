@@ -1,6 +1,7 @@
 //! Dependency wiring: the only place where ports are bound to adapters. This is the Docker and
 //! development wiring of the Python `container.py`; local mode arrives in milestone 4.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,8 +9,11 @@ use vt_contracts::learner::LearnerProfile;
 use vt_contracts::speech::{SpeechMode, SpeechSettings};
 
 use crate::adapters::chat_factory::HttpChatModelFactory;
+use crate::adapters::folder_browser::LocalFolderBrowser;
 use crate::adapters::hf_download::Hub;
+use crate::adapters::home::OsHomes;
 use crate::adapters::http_client;
+use crate::adapters::local_folder::LocalFolderStore;
 use crate::adapters::model_files::HfModelFiles;
 use crate::adapters::openai_stt::OpenAiSpeechToText;
 use crate::adapters::openai_tts::{OpenAiTextToSpeech, TtsOptions};
@@ -19,18 +23,25 @@ use crate::adapters::speaches::SpeachesServer;
 use crate::adapters::sql::database::{Database, DatabaseError, open_database};
 use crate::adapters::sql::learner_profile::SqlLearnerProfileRepository;
 use crate::adapters::sql::llm_config::SqlLlmConfigRepository;
+use crate::adapters::sql::notebook_settings::SqlNotebookSettingsRepository;
 use crate::adapters::sql::speech_settings::SqlSpeechSettingsRepository;
 use crate::adapters::whispercpp::{self, WhisperCppSpeechToText};
 use crate::config::Settings;
 use crate::domain::llm::environment_config;
 use crate::domain::speech::single_file_repos;
-use crate::ports::notebook::SessionNotebook;
+use crate::ports::notebook::{
+    FolderStore, FolderStoreFactory, NotebookSettingsRepository, ProviderWait,
+};
 use crate::ports::speech::ModelFiles;
+use crate::pydatetime::system_zone;
 use crate::secret::Secret;
+use crate::services::folder_cache::FolderCache;
 use crate::services::learner::LearnerService;
+use crate::services::library::{LibraryService, LibraryWorker};
 use crate::services::llm::{LlmDeps, LlmService, new_id};
+use crate::services::notebook::{NoteTaker, NotebookDeps, NotebookService};
+use crate::services::notebook_worker::{NotebookWorker, WorkerDeps};
 use crate::services::provider_gate::ProviderGate;
-use crate::services::session_notebook::GateOnlyNotebook;
 use crate::services::speech::{SpeechDeps, SpeechService};
 
 /// Per read for the speech servers (the first sentence loads the voice model if the server
@@ -44,8 +55,11 @@ pub struct Container {
     pub speech: Arc<SpeechService>,
     /// Keeps the note-taker off a provider a conversation is using.
     pub gate: Arc<ProviderGate>,
-    /// The learning folder as conversations see it (milestone 2's stand-in on `gate`).
-    pub notebook: Arc<dyn SessionNotebook>,
+    /// The learning folder's settings, status and requests; conversations save their notes
+    /// through it.
+    pub notebook: Arc<NotebookService>,
+    /// The learning folder as the app shows it.
+    pub library: Arc<LibraryService>,
 }
 
 /// What [`build_container`] opened (the database, the HTTP clients), closed when dropped.
@@ -159,16 +173,91 @@ pub async fn build_container(
             return Err(error);
         }
     };
+    let llm = Arc::new(llm);
+    let learner = Arc::new(learner);
     let gate = Arc::new(ProviderGate::new());
-    let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
+    let (notebook, library) = learning(settings, &database, &llm, &learner, &gate);
     let container = Container {
-        llm: Arc::new(llm),
-        learner: Arc::new(learner),
+        llm,
+        learner,
         speech: Arc::clone(&speech),
         gate,
         notebook,
+        library,
     };
     Ok((Arc::new(container), Resources { database, speech }))
+}
+
+/// The learning folder as `container.py`'s `_notebook` wires it: one gate, one `state.json` lock
+/// and one read cache, shared by the service (which saves conversations and queues requests),
+/// the note-taker and the library.
+fn learning(
+    settings: &Settings,
+    database: &Arc<Database>,
+    llm: &Arc<LlmService>,
+    learner: &Arc<LearnerService>,
+    gate: &Arc<ProviderGate>,
+) -> (Arc<NotebookService>, Arc<LibraryService>) {
+    let repository: Arc<dyn NotebookSettingsRepository> =
+        Arc::new(SqlNotebookSettingsRepository::new(Arc::clone(database)));
+    let folders: FolderStoreFactory = Arc::new(|root: &Path| -> Arc<dyn FolderStore> {
+        Arc::new(LocalFolderStore::new(root.to_path_buf()))
+    });
+    let state_lock = Arc::new(tokio::sync::Mutex::new(()));
+    let cache = Arc::new(FolderCache::new(system_zone()));
+    let now: Arc<dyn Fn() -> chrono::DateTime<chrono::FixedOffset> + Send + Sync> =
+        Arc::new(|| chrono::Local::now().fixed_offset());
+    let saved = Arc::clone(&repository);
+    let worker = NotebookWorker::new(WorkerDeps {
+        llm: Arc::clone(llm),
+        learner: Arc::clone(learner),
+        folders: Arc::clone(&folders),
+        gate: Arc::clone(gate) as Arc<dyn ProviderWait>,
+        auto_material: Arc::new(move || {
+            let saved = Arc::clone(&saved);
+            Box::pin(async move {
+                Ok(saved
+                    .load()
+                    .await?
+                    .is_some_and(|settings| settings.auto_material))
+            })
+        }),
+        now: Arc::clone(&now),
+        new_id: Arc::new(new_id),
+        state_lock: Arc::clone(&state_lock),
+        cache: Arc::clone(&cache),
+    });
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let notebook = NotebookService::new(NotebookDeps {
+        repository,
+        folders,
+        default_folder: absolute(&settings.notes_dir, &cwd),
+        worker: Arc::clone(&worker) as Arc<dyn NoteTaker>,
+        gate: Arc::clone(gate),
+        now: Arc::clone(&now),
+        new_id: Arc::new(new_id),
+        state_lock,
+        cache: Arc::clone(&cache),
+        browser: Some(Arc::new(LocalFolderBrowser)),
+        homes: Arc::new(OsHomes),
+        cwd,
+    });
+    let library = LibraryService::new(
+        Arc::clone(&notebook),
+        worker as Arc<dyn LibraryWorker>,
+        cache,
+        now,
+    );
+    (notebook, library)
+}
+
+/// `Path.absolute()`: a relative path taken from the api's working folder.
+fn absolute(path: &Path, cwd: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.join(path)
+    }
 }
 
 /// The speech service as `container.py`'s `_services` wires it: Speaches, OpenAI-compatible

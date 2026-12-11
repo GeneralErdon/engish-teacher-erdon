@@ -6,9 +6,9 @@ use axum::response::{IntoResponse, Response};
 use http::header::CONTENT_TYPE;
 use http::{HeaderValue, StatusCode};
 use vt_contracts::speech::{DownloadRequest, SpeechSettings, VoicePreview};
-use vt_contracts::validate::{FromJson, Issue, Loc};
+use vt_contracts::validate::FromJson;
 
-use super::body::{Body, PathParams};
+use super::body::{Body, PathParams, required_query};
 use super::errors::{ApiError, json_response};
 use crate::container::Container;
 use crate::services::speech::SpeechServiceError;
@@ -115,15 +115,10 @@ pub(crate) async fn uninstall_model(container: &Container, params: &PathParams) 
 
 /// The English voices of `?model=`; the parameter is required.
 pub(crate) async fn get_voices(container: &Container, query: Option<&str>) -> Response {
-    let Some(model) = query_value(query, "model") else {
-        return ApiError::Validation(vec![Issue::new(
-            vec![Loc::from("query"), Loc::from("model")],
-            "missing",
-            "Field required",
-        )])
-        .into_response();
-    };
-    json_response(StatusCode::OK, &container.speech.voices(&model).await)
+    match required_query(query, "model") {
+        Ok(model) => json_response(StatusCode::OK, &container.speech.voices(&model).await),
+        Err(error) => error.into_response(),
+    }
 }
 
 /// A short sentence in the chosen voice, as a WAV.
@@ -147,48 +142,4 @@ pub(crate) async fn preview_voice(container: &Container, request: Request) -> Re
 /// Whether each speech server answers and has the model a conversation would use.
 pub(crate) async fn speech_status(container: &Container) -> Response {
     answer(StatusCode::OK, container.speech.status().await)
-}
-
-/// The last value of `name` in a query string, as Starlette reads one (`parse_qsl` keeping
-/// blank values): `&`-separated pairs, `+` a space, `%XX` decoded as UTF-8 (bad bytes as
-/// U+FFFD), and a name with no `=` an empty value.
-fn query_value(query: Option<&str>, name: &str) -> Option<String> {
-    let mut found = None;
-    for pair in query.unwrap_or_default().split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        if form_decoded(key) == name {
-            found = Some(form_decoded(value));
-        }
-    }
-    found
-}
-
-/// `unquote(text.replace("+", " "))`.
-fn form_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let escape = (bytes[index] == b'%')
-            .then(|| bytes.get(index + 1..index + 3))
-            .flatten()
-            .and_then(|hex| std::str::from_utf8(hex).ok())
-            .filter(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        if let Some(byte) = escape {
-            decoded.push(byte);
-            index += 3;
-        } else {
-            decoded.push(if bytes[index] == b'+' {
-                b' '
-            } else {
-                bytes[index]
-            });
-            index += 1;
-        }
-    }
-    String::from_utf8_lossy(&decoded).into_owned()
 }

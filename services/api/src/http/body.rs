@@ -11,7 +11,7 @@ use super::errors::ApiError;
 use crate::adapters::python_json::{self, Failure, PyValue};
 
 /// The names of the routes' path parameters.
-const PARAM_NAMES: [&str; 3] = ["provider_id", "task", "key"];
+const PARAM_NAMES: [&str; 4] = ["provider_id", "task", "key", "request_id"];
 
 /// The path parameters the router matched, by name, in the template's order.
 #[derive(Debug, Clone, Default)]
@@ -323,4 +323,60 @@ impl<S: Send + Sync, T: Literal + Send> FromRequestParts<S> for PathLiteral<T> {
             .map(PathLiteral)
             .map_err(|issue| ApiError::Validation(vec![issue]))
     }
+}
+
+/// The last value of `name` in a query string, as Starlette reads one (`parse_qsl` keeping
+/// blank values): `&`-separated pairs, `+` a space, `%XX` decoded as UTF-8 (bad bytes as
+/// U+FFFD), and a name with no `=` an empty value. The query is ASCII: a request target with
+/// any other byte was refused before routing, as uvicorn's parser refused it.
+pub(crate) fn query_value(query: Option<&str>, name: &str) -> Option<String> {
+    let mut found = None;
+    for pair in query.unwrap_or_default().split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if form_decoded(key) == name {
+            found = Some(form_decoded(value));
+        }
+    }
+    found
+}
+
+/// [`query_value`] for a required parameter: missing, it is a 422 at `["query", <name>]`.
+pub(crate) fn required_query(query: Option<&str>, name: &str) -> Result<String, ApiError> {
+    query_value(query, name).ok_or_else(|| {
+        ApiError::Validation(vec![Issue::new(
+            vec![Loc::from("query"), Loc::from(name)],
+            "missing",
+            "Field required",
+        )])
+    })
+}
+
+/// `unquote(text.replace("+", " "))`.
+fn form_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escape = (bytes[index] == b'%')
+            .then(|| bytes.get(index + 1..index + 3))
+            .flatten()
+            .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(byte) = escape {
+            decoded.push(byte);
+            index += 3;
+        } else {
+            decoded.push(if bytes[index] == b'+' {
+                b' '
+            } else {
+                bytes[index]
+            });
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }

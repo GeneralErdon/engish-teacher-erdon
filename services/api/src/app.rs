@@ -23,7 +23,7 @@ use crate::http::body::PathParams;
 use crate::http::cors::Cors;
 use crate::http::errors::{ApiError, Unhandled, text_response};
 use crate::http::ws::{self, Conversations};
-use crate::http::{health, hosts, learner, llm, openapi, speech, static_ui};
+use crate::http::{health, hosts, learner, library, llm, notebook, openapi, speech, static_ui};
 
 /// What a route does.
 #[derive(Debug, Clone, Copy)]
@@ -42,6 +42,20 @@ enum Handler {
     TestConnection,
     GetLearner,
     SaveLearner,
+    LibraryTree,
+    GetLibraryFile,
+    PutLibraryFile,
+    MakeFolder,
+    MoveEntry,
+    DeleteEntry,
+    SearchLibrary,
+    Dashboard,
+    CheckAnswers,
+    GetNotebook,
+    SaveNotebook,
+    RequestMaterial,
+    DismissRequest,
+    ListFolders,
     GetSpeechSettings,
     SaveSpeechSettings,
     SpeechModels,
@@ -54,10 +68,10 @@ enum Handler {
 }
 
 /// Every route, in the order the Python app registered them (`/openapi.json` first, then the
-/// health, LLM, learner and speech routers), with its methods: the first route whose path matches names
-/// the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
+/// health, LLM, learner, library, notebook and speech routers), with its methods: the first route
+/// whose path matches names the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
 /// `FastAPI`'s own routes answer only their method.
-const TABLE: [(&[Method], &str, Handler); 23] = [
+const TABLE: [(&[Method], &str, Handler); 37] = [
     (
         &[Method::GET, Method::HEAD],
         "/openapi.json",
@@ -92,6 +106,32 @@ const TABLE: [(&[Method], &str, Handler); 23] = [
     (&[Method::POST], "/v1/llm/test", Handler::TestConnection),
     (&[Method::GET], "/v1/learner", Handler::GetLearner),
     (&[Method::PUT], "/v1/learner", Handler::SaveLearner),
+    (&[Method::GET], "/v1/library/tree", Handler::LibraryTree),
+    (&[Method::GET], "/v1/library/file", Handler::GetLibraryFile),
+    (&[Method::PUT], "/v1/library/file", Handler::PutLibraryFile),
+    (&[Method::POST], "/v1/library/folders", Handler::MakeFolder),
+    (&[Method::POST], "/v1/library/move", Handler::MoveEntry),
+    (
+        &[Method::DELETE],
+        "/v1/library/entries",
+        Handler::DeleteEntry,
+    ),
+    (&[Method::GET], "/v1/library/search", Handler::SearchLibrary),
+    (&[Method::GET], "/v1/library/dashboard", Handler::Dashboard),
+    (&[Method::POST], "/v1/library/check", Handler::CheckAnswers),
+    (&[Method::GET], "/v1/notebook", Handler::GetNotebook),
+    (&[Method::PUT], "/v1/notebook", Handler::SaveNotebook),
+    (
+        &[Method::POST],
+        "/v1/notebook/requests",
+        Handler::RequestMaterial,
+    ),
+    (
+        &[Method::DELETE],
+        "/v1/notebook/requests/{request_id}",
+        Handler::DismissRequest,
+    ),
+    (&[Method::GET], "/v1/notebook/folders", Handler::ListFolders),
     (
         &[Method::GET],
         "/v1/speech/settings",
@@ -179,6 +219,14 @@ pub(crate) fn router_with(
 /// The middleware, outermost first: the trusted hosts, CORS, then the routes; a 500 is answered
 /// bare, as Starlette's outermost error middleware answered it.
 async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Response {
+    // uvicorn's parser refused a request target with a byte past ASCII before the app saw it.
+    if !request
+        .uri()
+        .path_and_query()
+        .is_none_or(|target| target.as_str().is_ascii())
+    {
+        return invalid_request();
+    }
     // websockets judged a handshake before the app saw it.
     if ws::is_upgrade(request.headers())
         && let Some(refused) = ws::handshake_refused(request.method(), request.headers())
@@ -224,6 +272,19 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
     if response.extensions().get::<Unhandled>().is_none() {
         state.cors.decorate(&headers, &mut response);
     }
+    response
+}
+
+/// uvicorn's answer to a request its parser refused: a 400 with its text, the connection
+/// closed, logged as a warning with no access line, and no CORS headers.
+fn invalid_request() -> Response {
+    const MESSAGE: &str = "Invalid HTTP request received.";
+    tracing::warn!("{MESSAGE}");
+    let mut response = text_response(StatusCode::BAD_REQUEST, MESSAGE);
+    response
+        .headers_mut()
+        .insert(CONNECTION, HeaderValue::from_static("close"));
+    response.extensions_mut().insert(ws::Unlogged);
     response
 }
 
@@ -330,6 +391,20 @@ async fn call(
         Handler::TestConnection => llm::test_connection(container, request).await,
         Handler::GetLearner => learner::get_learner(container).await,
         Handler::SaveLearner => learner::save_learner(container, request).await,
+        Handler::LibraryTree => library::get_tree(container).await,
+        Handler::GetLibraryFile => library::get_file(container, request.uri().query()).await,
+        Handler::PutLibraryFile => library::put_file(container, request).await,
+        Handler::MakeFolder => library::post_folder(container, request).await,
+        Handler::MoveEntry => library::post_move(container, request).await,
+        Handler::DeleteEntry => library::delete_entry(container, request.uri().query()).await,
+        Handler::SearchLibrary => library::get_search(container, request.uri().query()).await,
+        Handler::Dashboard => library::get_dashboard(container).await,
+        Handler::CheckAnswers => library::post_check(container, request).await,
+        Handler::GetNotebook => notebook::get_notebook(container).await,
+        Handler::SaveNotebook => notebook::save_notebook(container, request).await,
+        Handler::RequestMaterial => notebook::request_material(container, request).await,
+        Handler::DismissRequest => notebook::dismiss_request(container, &params).await,
+        Handler::ListFolders => notebook::list_folders(container, request.uri().query()).await,
         Handler::GetSpeechSettings => speech::get_settings(container).await,
         Handler::SaveSpeechSettings => speech::save_settings(container, request).await,
         Handler::SpeechModels => speech::get_models(container).await,

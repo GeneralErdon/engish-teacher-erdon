@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 use vt_contracts::ws::{ErrorCode, ErrorEvent, PROTOCOL_VERSION, ServerEvent, parse_client_event};
 
 use crate::container::Container;
+use crate::ports::notebook::SessionNotebook;
 use crate::realtime::session::{
     Closed, ConversationSession, SendAudio, SendEvent, SessionDeps, SessionError,
 };
@@ -380,7 +381,7 @@ async fn converse(socket: WebSocket, container: Arc<Container>, restart: Cancell
         llm: Arc::clone(&container.llm),
         learner: Arc::clone(&container.learner),
         speech: Arc::clone(&container.speech),
-        notebook: Arc::clone(&container.notebook),
+        notebook: Arc::clone(&container.notebook) as Arc<dyn SessionNotebook>,
         clock: Arc::new(move || started.elapsed().as_secs_f64()),
         now: Arc::new(|| chrono::Local::now().fixed_offset()),
     });
