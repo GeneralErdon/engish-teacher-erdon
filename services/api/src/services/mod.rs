@@ -5,6 +5,7 @@ pub mod downloads;
 pub mod learner;
 pub mod llm;
 pub mod provider_gate;
+pub mod session_notebook;
 
 use crate::domain::llm::{ProviderError, SettingsError};
 use crate::ports::StorageError;

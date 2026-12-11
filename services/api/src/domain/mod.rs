@@ -2,4 +2,5 @@
 
 pub mod audio;
 pub mod llm;
+pub mod notebook;
 pub mod speech;

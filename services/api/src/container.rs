@@ -14,14 +14,21 @@ use crate::adapters::sql::learner_profile::SqlLearnerProfileRepository;
 use crate::adapters::sql::llm_config::SqlLlmConfigRepository;
 use crate::config::Settings;
 use crate::domain::llm::environment_config;
+use crate::ports::notebook::SessionNotebook;
 use crate::secret::Secret;
 use crate::services::learner::LearnerService;
 use crate::services::llm::{LlmDeps, LlmService, new_id};
+use crate::services::provider_gate::ProviderGate;
+use crate::services::session_notebook::GateOnlyNotebook;
 
 /// The services the routes use. Later milestones add theirs.
 pub struct Container {
     pub llm: Arc<LlmService>,
     pub learner: Arc<LearnerService>,
+    /// Keeps the note-taker off a provider a conversation is using.
+    pub gate: Arc<ProviderGate>,
+    /// The learning folder as conversations see it (milestone 2's stand-in on `gate`).
+    pub notebook: Arc<dyn SessionNotebook>,
 }
 
 /// What [`build_container`] opened (the database, the HTTP clients), closed when dropped.
@@ -113,9 +120,13 @@ pub async fn build_container(
         },
         settings.learner_l1.clone(),
     );
+    let gate = Arc::new(ProviderGate::new());
+    let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
     let container = Container {
         llm: Arc::new(llm),
         learner: Arc::new(learner),
+        gate,
+        notebook,
     };
     Ok((Arc::new(container), Resources { database }))
 }

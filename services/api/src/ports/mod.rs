@@ -3,6 +3,7 @@
 
 pub mod learner;
 pub mod llm;
+pub mod notebook;
 pub mod speech;
 
 /// The settings store failed. Its message names what failed, never a stored value.
