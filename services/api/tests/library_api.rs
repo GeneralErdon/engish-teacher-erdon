@@ -2229,6 +2229,83 @@ async fn a_conflict_writes_its_numbers_as_json_dumps_does() {
     );
 }
 
+/// Audit: where `serde_json` (ryu) writes a float without an exponent, Python's `repr()` may
+/// still write one: from 1e-5 up to 1e-4, ryu writes `0.00001` and `0.0000435`, `repr()` writes
+/// `1e-05` and `4.35e-05`. The 200 is `pydantic-core`'s (plain, as ryu); the 409 is
+/// `json.dumps`' (`repr()`). Checked with Python 3.14.10 and `FastAPI` 0.154.0. `0.0001` is
+/// plain in both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_writes_small_numbers_with_an_exponent_as_repr_does() {
+    let api = LibraryApi::new().await;
+    put(
+        &api.folder,
+        "notes/f.md",
+        "---\ntiny: 1.0e-5\nnear: 4.35e-5\nedge: 9.999999999999999e-5\nfloor: 0.0001\n---\n\
+         Text.\n",
+    );
+
+    let read = api.get_file("notes/f.md").await;
+    let conflict = api.put_file("notes/f.md", "x", Some("0-0")).await;
+
+    assert_eq!(read.status, 200, "{}", read.text());
+    assert!(
+        read.text().contains(
+            r#""properties":{"tiny":0.00001,"near":0.0000435,"edge":0.00009999999999999999,"floor":0.0001}"#
+        ),
+        "{}",
+        read.text()
+    );
+    assert_eq!(conflict.status, 409, "{}", conflict.text());
+    assert!(
+        conflict.text().contains(
+            r#""properties":{"tiny":1e-05,"near":4.35e-05,"edge":9.999999999999999e-05,"floor":0.0001}"#
+        ),
+        "{}",
+        conflict.text()
+    );
+}
+
+/// Audit: floats whose exact value lies halfway between two shortest digit strings. Python's
+/// `repr()` takes the even one (`2^-25`, exactly `2.98023223876953125e-8`, is
+/// `2.9802322387695312e-08`), where Rust's `{:e}` takes the one above (`…313e-8`). Ties in
+/// `repr()`'s exponent form, in its plain form (`0.00010156631469726562`, exactly
+/// `0.000101566314697265625`), and where ryu writes plainly what `repr()` writes with an exponent
+/// (`1.0251998901367188e-05`, exactly `0.0000102519989013671875`). Checked with Python 3.14.10 and
+/// `FastAPI` 0.154.0: the 200 (`pydantic-core`) writes `2.9802322387695312e-8`,
+/// `0.00010156631469726562` and `0.000010251998901367188`; the 409 (`json.dumps`) as below.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_writes_halfway_numbers_as_repr_does() {
+    let api = LibraryApi::new().await;
+    put(
+        &api.folder,
+        "notes/f.md",
+        "---\ntie_exponent: 2.9802322387695312e-08\ntie_plain: 0.00010156631469726562\n\
+         tie_between: 1.0251998901367188e-05\n---\nText.\n",
+    );
+
+    let read = api.get_file("notes/f.md").await;
+    let conflict = api.put_file("notes/f.md", "x", Some("0-0")).await;
+
+    assert_eq!(read.status, 200, "{}", read.text());
+    assert!(
+        read.text().contains(concat!(
+            r#""properties":{"tie_exponent":2.9802322387695312e-8,"#,
+            r#""tie_plain":0.00010156631469726562,"tie_between":0.000010251998901367188}"#
+        )),
+        "{}",
+        read.text()
+    );
+    assert_eq!(conflict.status, 409, "{}", conflict.text());
+    assert!(
+        conflict.text().contains(concat!(
+            r#""properties":{"tie_exponent":2.9802322387695312e-08,"#,
+            r#""tie_plain":0.00010156631469726562,"tie_between":1.0251998901367188e-05}"#
+        )),
+        "{}",
+        conflict.text()
+    );
+}
+
 /// The status line and the body of the answer to `request`, sent as these very bytes.
 fn raw_exchange(app: &TestApp, request: &[u8]) -> (String, String) {
     use std::io::{Read as _, Write as _};
