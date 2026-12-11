@@ -3536,6 +3536,7 @@ dependencies = [
  "jsonschema",
  "serde",
  "serde_json",
+ "unicode-general-category",
  "url",
 ]
 

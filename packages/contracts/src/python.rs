@@ -206,47 +206,28 @@ fn write_string_repr(shown: &mut String, points: &[u32]) {
     shown.push(quote_char);
 }
 
-/// Python's `str.isprintable()` for one character: not a control, format, separator (but the
-/// space), private-use or non-character code point. Other unassigned code points are taken as
-/// printable (Python escapes them; that needs Unicode's tables).
+/// Python's `str.isprintable()` for one character: the space, or anything but a control,
+/// format, surrogate, private-use, unassigned or separator character, by the Unicode 16 tables
+/// Python 3.14 uses.
 fn printable(c: char) -> bool {
-    if c == ' ' {
-        return true;
+    use unicode_general_category::GeneralCategory::{
+        Control, Format, LineSeparator, ParagraphSeparator, PrivateUse, SpaceSeparator, Surrogate,
+        Unassigned,
+    };
+    if c.is_ascii() {
+        return !c.is_ascii_control();
     }
-    let code = u32::from(c);
-    let not_printable = c.is_control()
-        // Separators: Zs, Zl, Zp.
-        || matches!(code, 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
-        // Format characters: Cf.
-        || matches!(
-            code,
-            0xad | 0x600..=0x605
-                | 0x61c
-                | 0x6dd
-                | 0x70f
-                | 0x890..=0x891
-                | 0x8e2
-                | 0x180e
-                | 0x200b..=0x200f
-                | 0x202a..=0x202e
-                | 0x2060..=0x2064
-                | 0x2066..=0x206f
-                | 0xfeff
-                | 0xfff9..=0xfffb
-                | 0x110bd
-                | 0x110cd
-                | 0x13430..=0x1343f
-                | 0x1bca0..=0x1bca3
-                | 0x1d173..=0x1d17a
-                | 0xe0001
-                | 0xe0020..=0xe007f
-        )
-        // Private use: Co.
-        || matches!(code, 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x10_0000..=0x10_fffd)
-        // Non-characters (Cn): U+FDD0–U+FDEF and the last two of every plane.
-        || matches!(code, 0xfdd0..=0xfdef)
-        || code & 0xfffe == 0xfffe;
-    !not_printable
+    !matches!(
+        unicode_general_category::get_general_category(c),
+        Control
+            | Format
+            | Surrogate
+            | PrivateUse
+            | Unassigned
+            | LineSeparator
+            | ParagraphSeparator
+            | SpaceSeparator
+    )
 }
 
 /// How pydantic shows an `input_value` in its error messages: the `repr()`, and past 50 bytes
