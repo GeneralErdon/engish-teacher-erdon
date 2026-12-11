@@ -36,6 +36,23 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-rust-api-design.md` (milestone 5; goals 2, 5, 6, 9, 10, 11 and 12). Milestones 1–4's plans and their Execution records hold the rulings this plan builds on and the items they left for this milestone ("After the milestone").
 
+## Scope amendment (2026-12-11, the maintainer)
+
+Approved after milestone 3 (applies here too), to finish sooner. It overrides the constraints below where they disagree:
+
+- **Parity only where the app can observe it.** That covers the routes and the JSON the desktop UI reads, the engines' command lines, environment and preset file, the files local mode writes and reads back, the processes' lifetimes, and Python's constants (restarts, timeouts, margins).
+- **Python-library quirks may differ.** Examples are pydantic's exact message for a body the app never sends, or a repr nobody reads.
+  - A golden is recorded from Python only for output the app or an engine reads.
+  - An audit finding that only such a quirk would show is ledgered as a ruling, not fixed.
+- **No real users yet.** Nothing written by the Python api has to be migrated.
+- **Builds.** Each commit is checked with tests, Linux clippy and `cargo deny check bans`. The Windows clippy type-check and the Android library build run once, at the milestone's end (`verify.sh <commit> <name> full`), not before each commit.
+- **Unchanged:** the testing agent writes and audits every test, and the per-task loop stays as written.
+
+Further, for this milestone:
+
+- **Task 12 deletes every line of Python in the api.** After the switch-over is verified, the app's backend is Rust only.
+- **v0.2 upgrade paths** (Task 2's held v0.2 database, Task 4's NSIS cleanup) only serve the maintainer's own install. Each is kept only where it is cheap; otherwise a ruling drops it.
+
 ## Global Constraints
 
 - **Everything in milestones 1–4's Global Constraints holds:**
