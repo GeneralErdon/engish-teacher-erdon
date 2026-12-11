@@ -1819,6 +1819,7 @@ fn read_progress_refuses_a_text_aliased_30_000_times_quickly() {
     }
 }
 
+#[cfg(target_os = "linux")]
 const MEMORY_CHILD: &str = "VT_TEACHER_NOTEBOOK_MEMORY_CHILD";
 
 /// `VmHWM`, this process's peak resident memory, in bytes.
