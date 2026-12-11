@@ -56,6 +56,12 @@
 //! refuses with "the YAML's aliases repeat too much text", a `YAMLError` at the root node's
 //! start, from either reader, with no fallback. An alias of a collection shares it, as in
 //! Python, and its text counts once.
+//!
+//! Merges fanned out (the fix pass's ruling): flattening copies the pairs each `<<` merges, so
+//! nine aliases of nine aliases… of a mapping merge 9^n pairs from a few hundred bytes, where the
+//! mappings built hold nine keys and `MAX_TEXT` never fires. A document merging more than a
+//! million pairs is refused with the same "the YAML's aliases repeat too much text", from either
+//! reader, with no fallback; six levels (597,861 pairs) still load as Python loads them.
 
 mod scaling_support;
 
@@ -1220,4 +1226,79 @@ fn aliases_of_a_collection_share_its_text_and_are_read() {
             took
         },
     );
+}
+
+// ---------------------------------------------------------------- merges fanned out (ruling)
+
+/// A fan-out of merges, `level` mappings in all: `a0` holds nine keys, and each mapping after it
+/// merges nine aliases of the one before. Flattening copies the pairs it merges, so the last
+/// mapping merges 9^`level` pairs, and the document 9² + … + 9^`level` in all; yet each mapping
+/// built holds the same nine keys, and the text is 552 bytes at level 9.
+fn merge_fan_out(level: usize) -> String {
+    let keys: Vec<String> = (0..9).map(|key| format!("k{key}: {key}")).collect();
+    let mut text = format!("a0: &a0 {{{}}}\n", keys.join(", "));
+    for at in 1..level {
+        let aliases = vec![format!("*a{}", at - 1); 9].join(", ");
+        let _ = writeln!(text, "a{at}: &a{at} {{<<: [{aliases}]}}");
+    }
+    text
+}
+
+/// Python's `str()` of [`merge_fan_out`]'s value: `level` mappings of the same nine keys.
+fn fanned_out(level: usize) -> String {
+    let keys: Vec<String> = (0..9).map(|key| format!("'k{key}': {key}")).collect();
+    let mappings: Vec<String> = (0..level)
+        .map(|at| format!("'a{at}': {{{}}}", keys.join(", ")))
+        .collect();
+    format!("{{{}}}", mappings.join(", "))
+}
+
+#[test]
+fn a_fan_out_of_merges_within_the_limit_loads_as_python() {
+    // Level 6: 597,861 pairs merged in all, 531,441 of them by `a5`. Python 3.14's
+    // `_safe_load` reads it in 0.4 s, as six mappings of the same nine keys; so does each
+    // reader here.
+    for (reader, prefix) in [("libyaml", ""), ("pure PyYAML", PURE_ONLY)] {
+        match safe_load(&format!("{prefix}{}", merge_fan_out(6))) {
+            Ok(value) => assert_eq!(value.py_str(), fanned_out(6), "through {reader}"),
+            Err(error) => panic!("level 6 through {reader}: {}", described_error(&error)),
+        }
+    }
+}
+
+#[test]
+fn a_fan_out_of_merges_past_the_limit_is_refused_as_too_large() {
+    // Ruling: Python reads level 7 (5.4 million pairs merged) in 3.7 s and 94 MB, and takes 9
+    // times as long for each level more; here a merged pair costs more, level 7 took 1.4 GB and
+    // level 8 needs 13 GB. Session notes are read at every conversation start, so one such note
+    // would end the api each time. A document merging more than a million pairs is refused with
+    // `TOO_LARGE`, as a text repeated past `MAX_TEXT` is, from either reader and with no
+    // fallback: level 9 (436 million pairs) in about the time of level 7, where merging them
+    // all takes 81 times as long.
+    for (reader, prefix) in [("libyaml", ""), ("pure PyYAML", PURE_ONLY)] {
+        scaling_support::assert_grows_at_most(
+            &format!("a fan-out of merges through {reader}"),
+            (7, 9),
+            scaling_support::BOUNDED,
+            |level| {
+                let text = format!("{prefix}{}", merge_fan_out(level));
+                let (took, outcome) = scaling_support::timed(|| safe_load(&text));
+                match outcome {
+                    Ok(value) => {
+                        panic!(
+                            "level {level} through {reader}: read, {}",
+                            described(&value)
+                        )
+                    }
+                    Err(error) => assert!(
+                        error.kind == ErrorKind::Yaml
+                            && error.problem.as_deref() == Some(TOO_LARGE),
+                        "level {level} through {reader}: {}, not {TOO_LARGE:?}",
+                        described_error(&error)
+                    ),
+                }
+                took
+            },
+        );
+    }
 }

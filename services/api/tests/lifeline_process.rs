@@ -32,6 +32,11 @@
 //!   Notes pass whose writes are held (`progress.md` turned into a FIFO while the model thinks: its
 //!   read waits for a writer that never comes) and a speech download running, then `docker
 //!   stop`: the api ends on its own within the 20 s the forced exit allows.
+//! - `every_delay_of_the_worst_shutdown_at_once_still_ends_before_the_forced_exit` (the fix
+//!   pass): the same, with the learning folder's drive hung until the api has no blocking thread
+//!   left, so that requests hang past the deadline, the conversation's close is aborted while its
+//!   note's save waits, and that save hangs on: every grace the shutdown gives is spent, and
+//!   their sum must still end before the forced exit.
 
 mod http_support;
 mod learning_support;
@@ -930,6 +935,197 @@ fn the_worst_shutdown_still_ends_before_the_forced_exit() {
     // request the conversation made, never came).
     let state =
         fs::read_to_string(dir.join("notes").join(".tutor").join("state.json")).unwrap_or_default();
+    assert!(
+        !state.contains(learning_support::REQUESTED),
+        "the Notes pass's writes were not held: {state}"
+    );
+}
+
+/// The note that stands for a drive that stopped answering: a FIFO, whose open waits for a
+/// writer that never comes.
+#[cfg(unix)]
+const HUNG_NOTE: &str = "/v1/library/file?path=hung.md";
+
+/// A `GET` of `target` on a connection of its own, its answer never read: the connection stays
+/// open until dropped.
+#[cfg(unix)]
+fn send_unread(address: std::net::SocketAddr, target: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(address).expect("a connection to the api");
+    write!(
+        stream,
+        "GET {target} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+    )
+    .expect("the request is sent");
+    stream
+}
+
+/// Every disk access of the api waits on the hung drive: reads of [`HUNG_NOTE`], each holding
+/// one of the runtime's blocking threads for good, until a request that needs one
+/// (`GET /v1/learner`, the database) gets none within 2 s. Then as many again, queued: a thread
+/// set free later takes one of them. Returns their connections, kept open: their requests hang
+/// until the shutdown cancels them.
+#[cfg(unix)]
+fn take_every_blocking_thread(address: std::net::SocketAddr) -> Vec<TcpStream> {
+    const BATCH: usize = 64;
+    const MOST: usize = 4096;
+    let mut held = Vec::new();
+    while held.len() < MOST {
+        held.extend((0..BATCH).map(|_| send_unread(address, HUNG_NOTE)));
+        let probe = request(
+            address,
+            "GET",
+            "/v1/learner",
+            &[],
+            None,
+            Duration::from_secs(2),
+        );
+        if probe.is_err() {
+            held.extend((0..BATCH).map(|_| send_unread(address, HUNG_NOTE)));
+            return held;
+        }
+    }
+    panic!("{MOST} reads of a hung note left the api a blocking thread");
+}
+
+/// The api's report without the hung reads' access lines, hundreds of them.
+#[cfg(unix)]
+fn report(api: &process_support::ApiProcess) -> String {
+    api.report()
+        .lines()
+        .filter(|line| !line.contains(HUNG_NOTE))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Every delay the shutdown allows, at once (the fix pass's finding: after the 12 s, the
+/// cancelled requests' close, the aborted conversations' close, the notes' grace and the
+/// note-taker's and speech service's close each waited in turn, 23 s at worst, past the 20 s
+/// forced exit). The learning folder's drive stops answering: each of its reads holds a blocking
+/// thread for good, until the api has none left (as the requests read a note that is a FIFO).
+/// Then `docker stop`:
+/// - requests hang past the deadline (the hung reads, and the database's, queued);
+/// - a conversation's correction is held for its 10 s grace, then its note's save waits for the
+///   database, queued: the close is still running at 12 s, so it is aborted, and its save goes on
+///   hanging, for the notes' grace (a FIFO under `sessions/` cannot hang it: the note is written
+///   to a new file of its own, then renamed);
+/// - the note-taker's writes are held (a pass whose model answered, `progress.md` a FIFO);
+/// - a speech download cannot write, nor clean up when stopped.
+///
+/// The api still ends on its own, status 0, its shutdown complete, before the 20 s the desktop
+/// app's forced exit allows.
+#[cfg(unix)]
+#[test]
+#[allow(clippy::too_many_lines, reason = "one scenario, step by step")]
+fn every_delay_of_the_worst_shutdown_at_once_still_ends_before_the_forced_exit() {
+    use vt_api::lifeline::FORCE_EXIT_AFTER;
+
+    let folder = TempDir::new().expect("a temporary folder");
+    let dir = folder.path();
+    let notes_dir = dir.join("notes");
+    let provider = learning_provider(
+        learning_support::Reply::Later(vec![learning_support::notes_answer()]),
+        true,
+    );
+    let hub = http_support::FakeHub::start();
+    let mut setup = learning_setup(dir, false, &provider);
+    setup
+        .set(
+            "VT_SPEECH_MODELS_DIR",
+            dir.join("models").display().to_string(),
+        )
+        .set("HF_ENDPOINT", hub.url.clone());
+    let pending = learning_support::pending_note(&notes_dir);
+    let mut api = setup.spawn(Stdio::null());
+    api.wait_until_up();
+    assert!(
+        provider.holds(1, Duration::from_secs(10)),
+        "the Notes pass never asked:\n{}",
+        report(&api)
+    );
+    // A conversation, its correction held.
+    let (client, mut socket) = open_conversation(api.address);
+    assert!(
+        provider.holds(2, Duration::from_secs(10)),
+        "the correction never reached the provider:\n{}",
+        report(&api)
+    );
+    // The model answers; the pass's writes then wait on progress.md.
+    fifo(&notes_dir.join("progress.md"));
+    provider.release();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            learning_support::front_matter(&pending)["notes"] == "done"
+        }),
+        "the Notes pass never wrote its note:\n{}",
+        report(&api)
+    );
+    let download = process_support::send_json(
+        api.address,
+        "POST",
+        "/v1/speech/models/whispercpp-base-en/download",
+        &serde_json::json!({}),
+    );
+    assert_eq!(
+        download.status,
+        202,
+        "{}\n{}",
+        download.text(),
+        report(&api)
+    );
+    // The drive stops answering.
+    fifo(&notes_dir.join("hung.md"));
+    let hung = take_every_blocking_thread(api.address);
+
+    api.signal("TERM"); // docker stop
+    let stopped = Instant::now();
+    let close = client.block_on(socket.closing());
+    let status = api.wait_exit(FORCE_EXIT_AFTER.saturating_sub(stopped.elapsed()));
+    let took = stopped.elapsed();
+    drop(hung);
+    for name in ["progress.md", "hung.md"] {
+        let _ = fs::remove_file(notes_dir.join(name));
+    }
+
+    assert_eq!(
+        close.close_code(),
+        Some(1012),
+        "{close:?}\n{}",
+        report(&api)
+    );
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {FORCE_EXIT_AFTER:?} after docker stop:\n{}",
+            report(&api)
+        );
+    };
+    assert!(
+        status.success(),
+        "{status} after {took:?}:\n{}",
+        report(&api)
+    );
+    assert!(took < FORCE_EXIT_AFTER, "{took:?}");
+    let written = api.api_log();
+    assert!(
+        written.contains("Application shutdown complete."),
+        "{}",
+        report(&api)
+    );
+    assert!(written.contains(&finished(api.pid())), "{}", report(&api));
+    // Not vacuous: requests hung past the deadline, the conversation's note never got written
+    // (its save hung to the end), and neither did the Notes pass's `state.json`.
+    assert!(
+        written
+            .lines()
+            .any(|line| line.contains(" ERROR ") && line.contains(GRACEFUL_TIMEOUT)),
+        "{}",
+        report(&api)
+    );
+    assert_eq!(
+        learning_support::note_paths(&notes_dir),
+        vec![pending],
+        "the conversation's note was saved: its save did not hang"
+    );
+    let state = fs::read_to_string(notes_dir.join(".tutor").join("state.json")).unwrap_or_default();
     assert!(
         !state.contains(learning_support::REQUESTED),
         "the Notes pass's writes were not held: {state}"

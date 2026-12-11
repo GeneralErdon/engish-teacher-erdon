@@ -36,6 +36,9 @@
 //!   deeply", which Python read.
 //! - Rewriting a front matter whose text would run to gigabytes under the node limit (one long
 //!   string under aliases) is too large, within a second (the audit's finding).
+//! - A front matter whose merges fan out (nine aliases of nine aliases… of a mapping, merged
+//!   nine levels deep) is refused with "the YAML's aliases repeat too much text", not expanded
+//!   until memory runs out (the fix pass's finding).
 //! - A front matter of 40,000 keys splits and joins in linear time, as Python's did (the audit's
 //!   finding: keys printing the same were found by a scan of all the keys before). The time is
 //!   checked by its growth from 4,000 keys to 40,000, not against a budget, which coverage and
@@ -1604,6 +1607,35 @@ fn set_keys_keeps_an_alias_bomb_on_a_line_it_does_not_touch() {
             "---\ntype: session\n{line}notes: done\n---\nbody\n"
         ))
     );
+}
+
+/// A session note whose front matter fans merges out nine levels deep: each mapping merges nine
+/// aliases of the one before, 436 million pairs copied in all, for mappings of nine keys.
+fn merge_bomb_note() -> String {
+    let keys: Vec<String> = (0..9).map(|key| format!("k{key}: {key}")).collect();
+    let mut note = format!("---\ntype: session\na0: &a0 {{{}}}\n", keys.join(", "));
+    for at in 1..9 {
+        let aliases = vec![format!("*a{}", at - 1); 9].join(", ");
+        let _ = writeln!(note, "a{at}: &a{at} {{<<: [{aliases}]}}");
+    }
+    note.push_str("notes: pending\n---\nbody\n");
+    note
+}
+
+#[test]
+fn a_front_matter_whose_merges_fan_out_is_refused_not_expanded() {
+    // Session notes are read at every conversation start: a note like this one must be a
+    // front-matter error, which leaves the note out, never memory without end, which ends the
+    // api at each start again (ruling: Python would take minutes and gigabytes over it).
+    let note = merge_bomb_note();
+    let split = split_front_matter(&note).map(|_| ());
+    let set = set_keys(&note, &meta(vec![("notes", text("done"))])).map(|_| ());
+    for (what, outcome) in [("split_front_matter", split), ("set_keys", set)] {
+        assert!(
+            matches!(&outcome, Err(error) if error.message == "the YAML's aliases repeat too much text" && !error.escaped),
+            "{what}: {outcome:?}"
+        );
+    }
 }
 
 #[test]

@@ -16,11 +16,17 @@
 //! - `Outside`: "{path} is not inside the learning folder." (the text alone refuses it) or "{path}
 //!   leads outside the learning folder." (it resolves outside);
 //! - `Unavailable { message, reason }`: "The learning folder could not be {used|read|written}:
-//!   {reason}.", `reason` being the system's text without Rust's " (os error N)";
+//!   {reason}.", `reason` being the system's text without Rust's " (os error N)" (on Windows,
+//!   without the period and spaces that end `FormatMessageW`'s text, as CPython strips them);
 //! - `Exists`: "{path} already exists."; `Missing`: "{path} does not exist.".
 //!
 //! On Unix the reasons are compared with Python's `os.strerror` texts (glibc's and macOS's agree
 //! on these). Tests that need permissions to apply skip themselves when run as root.
+//!
+//! The fix pass's finding: a write whose data cannot reach the disk (NFS's or CIFS's full quota,
+//! told only when the file is flushed or closed) is refused as "could not be written" and never
+//! replaces the note. Python's `with os.fdopen(...)` raised the close's error; here `FileOps::sync`
+//! flushes the temporary file before the replace (`Spy` records each flush and can fail it).
 //!
 //! Python's behaviours pinned, and the rulings:
 //! - A NUL in the folder's own path: Python 3.14's `mkdir` says "mkdir: embedded null character
@@ -435,8 +441,13 @@ type Hook = Box<dyn FnOnce() + Send>;
 struct Spy {
     resolved_on: Mutex<Vec<ThreadId>>,
     replaced: Mutex<Vec<(PathBuf, PathBuf)>>,
+    /// `sync` and `replace`, in the order asked: `sync <bytes written>`, `replace`.
+    steps: Mutex<Vec<String>>,
     /// Makes every `replace` fail with this error.
     failure: Mutex<Option<fn() -> io::Error>>,
+    /// Makes every `sync` fail with this error: the data never reached the disk (NFS's deferred
+    /// EDQUOT or ENOSPC, which only the close would have told).
+    sync_failure: Mutex<Option<fn() -> io::Error>>,
     /// Runs once, before the first `resolve` resolves.
     before_first_resolve: Mutex<Option<Hook>>,
     /// Runs once, after the first `open_read` has opened its file.
@@ -458,6 +469,10 @@ impl Spy {
 
     fn replaced(&self) -> Vec<(PathBuf, PathBuf)> {
         self.replaced.lock().expect("the replaces").clone()
+    }
+
+    fn steps(&self) -> Vec<String> {
+        self.steps.lock().expect("the steps").clone()
     }
 }
 
@@ -482,6 +497,10 @@ impl FileOps for Spy {
     }
 
     fn replace(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.steps
+            .lock()
+            .expect("the steps")
+            .push("replace".to_owned());
         self.replaced
             .lock()
             .expect("the replaces")
@@ -490,6 +509,20 @@ impl FileOps for Spy {
             return Err(failure());
         }
         StdFileOps.replace(from, to)
+    }
+
+    fn sync(&self, file: &File) -> io::Result<()> {
+        // Where the handle stands is how much was written through it.
+        let mut handle = file;
+        let written = io::Seek::stream_position(&mut handle)?;
+        self.steps
+            .lock()
+            .expect("the steps")
+            .push(format!("sync {written}"));
+        if let Some(failure) = *self.sync_failure.lock().expect("the sync failure") {
+            return Err(failure());
+        }
+        file.sync_data()
     }
 }
 
@@ -703,6 +736,120 @@ async fn a_failed_write_keeps_the_old_file_when_the_error_has_no_errno() {
     assert_eq!(
         files(&folder.root),
         expected_files(&[("progress.md", "my goals\n")])
+    );
+}
+
+/// The disk (or the learner's quota) is full: ENOSPC, Windows' `ERROR_DISK_FULL`.
+fn disk_full() -> io::Error {
+    io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 })
+}
+
+/// The reason the store gives for [`disk_full`]: Python's `strerror`.
+#[cfg(not(windows))]
+fn disk_full_reason() -> String {
+    "No space left on device".to_owned()
+}
+
+#[cfg(windows)]
+fn disk_full_reason() -> String {
+    system_text(112)
+}
+
+#[tokio::test]
+async fn a_write_whose_data_cannot_reach_the_disk_keeps_the_old_file() {
+    // On NFS or CIFS a full quota or disk shows only when the data is flushed, at the close:
+    // Python's `with os.fdopen(...)` raised it there, so `_write` refused the write with the
+    // system's reason, removed its temporary file and left the note alone. Here the flush fails:
+    // the write is refused the same way, and the note is never replaced by the truncated
+    // temporary file. Nothing else is left in the folder (`files` lists hidden ones too).
+    let folder = Folder::new();
+    put(&folder.root, "progress.md", b"my goals\n");
+    let spy = Spy::new();
+    *spy.sync_failure.lock().expect("the sync failure") = Some(disk_full);
+    let store = folder.spied(&spy);
+
+    let error = refused(
+        store
+            .write(&rel("progress.md"), "the agent's version\n")
+            .await,
+        "write",
+    );
+
+    assert_unavailable(&error, "written", &disk_full_reason(), "the flush failed");
+    assert_eq!(
+        files(&folder.root),
+        expected_files(&[("progress.md", "my goals\n")])
+    );
+    assert_eq!(spy.replaced(), Vec::new(), "the note was replaced");
+    assert_eq!(
+        spy.steps(),
+        owned(&["sync 20"]),
+        "the whole text is flushed"
+    );
+}
+
+#[tokio::test]
+async fn a_guarded_write_whose_data_cannot_reach_the_disk_keeps_the_old_file() {
+    // The same through `write_if_unchanged`, the guarded write the note-taker and the session
+    // notes go through: a rewrite of a note read before, and a new note.
+    let folder = Folder::new();
+    put(&folder.root, "progress.md", b"my goals\n");
+    let spy = Spy::new();
+    let store = folder.spied(&spy);
+    let read = ok(store.read(&rel("progress.md")).await, "read").expect("the note");
+    *spy.sync_failure.lock().expect("the sync failure") = Some(disk_full);
+
+    let rewrite = refused(
+        store
+            .write_if_unchanged(
+                &rel("progress.md"),
+                "the agent's version\n",
+                guard(&read.stamp),
+            )
+            .await,
+        "a rewrite",
+    );
+    let new = refused(
+        store
+            .write_if_unchanged(
+                &rel("sessions/2026-12-01-1530.md"),
+                "# A session\n",
+                Expected::Absent,
+            )
+            .await,
+        "a new note",
+    );
+
+    assert_unavailable(&rewrite, "written", &disk_full_reason(), "a rewrite");
+    assert_unavailable(&new, "written", &disk_full_reason(), "a new note");
+    assert_eq!(
+        files(&folder.root),
+        expected_files(&[("progress.md", "my goals\n")])
+    );
+    assert_eq!(spy.replaced(), Vec::new(), "a note was replaced");
+    assert_eq!(spy.steps(), owned(&["sync 20", "sync 12"]));
+}
+
+#[tokio::test]
+async fn a_write_reaches_the_disk_before_it_replaces_the_note() {
+    // The whole text is flushed, and its error seen, before the temporary file takes the note's
+    // place: a replace first could put data the disk never got where the note was.
+    let folder = Folder::new();
+    put(&folder.root, "progress.md", b"my goals\n");
+    let spy = Spy::new();
+    let store = folder.spied(&spy);
+
+    ok(
+        store
+            .write(&rel("progress.md"), "the agent's version\n")
+            .await,
+        "write",
+    );
+
+    assert_eq!(spy.steps(), owned(&["sync 20", "replace"]));
+    assert_eq!(
+        files(&folder.root),
+        expected_files(&[("progress.md", "the agent's version\n")])
     );
 }
 
@@ -2711,11 +2858,57 @@ async fn scan_leaves_out_names_that_are_not_utf8() {
 
 // ---------------------------------------------------------------- Windows (Review Focus 4)
 
+/// The system's text for `code` as CPython gives it (`OSError.strerror`): `FormatMessageW`'s,
+/// its trailing periods, spaces and line ends stripped (`PyErr_SetExcFromWindowsErr...`), so
+/// "Access is denied." is "Access is denied".
 #[cfg(windows)]
 fn system_text(code: i32) -> String {
     let shown = io::Error::from_raw_os_error(code).to_string();
     let suffix = format!(" (os error {code})");
-    shown.strip_suffix(&suffix).unwrap_or(&shown).to_owned()
+    shown
+        .strip_suffix(&suffix)
+        .unwrap_or(&shown)
+        .trim_end_matches(|c: char| c <= ' ' || c == '.')
+        .to_owned()
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_windows_reason_ends_the_message_with_one_period() {
+    // `FormatMessageW` ends its text with a period, which CPython strips: Python said "The
+    // learning folder could not be written: Access is denied.", never "…denied..".
+    fn access_denied() -> io::Error {
+        io::Error::from_raw_os_error(5)
+    }
+    let folder = Folder::new();
+    put(&folder.root, "progress.md", b"my goals\n");
+    let spy = Spy::new();
+    *spy.failure.lock().expect("the failure") = Some(access_denied);
+
+    let error = refused(
+        folder
+            .spied(&spy)
+            .write(&rel("progress.md"), "the agent's version\n")
+            .await,
+        "write",
+    );
+
+    let FolderError::Unavailable { message, reason } = &error else {
+        panic!("{}", described(&error));
+    };
+    assert!(
+        !reason.ends_with(|c: char| c <= ' ' || c == '.'),
+        "{reason:?}"
+    );
+    assert!(
+        message.ends_with('.') && !message.ends_with(".."),
+        "{message:?}"
+    );
+    assert_unavailable(&error, "written", &system_text(5), "access denied");
+    assert_eq!(
+        files(&folder.root),
+        expected_files(&[("progress.md", "my goals\n")])
+    );
 }
 
 #[cfg(windows)]
@@ -2754,6 +2947,7 @@ async fn a_note_held_open_fails_with_the_windows_reason() {
                 &format!("The learning folder could not be written: {reason}.")
             );
             assert!(!reason.contains("os error"), "{reason}");
+            assert!(!message.ends_with(".."), "{message}");
         }
         other => panic!("{}", described(other)),
     }
