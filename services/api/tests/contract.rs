@@ -1,0 +1,851 @@
+//! The contract: the committed `OpenAPI` document (`apps/desktop/openapi.json`, which the UI's
+//! types come from) and what the app serves. It replaces `tests/unit/test_openapi.py`, which
+//! generated the document from `FastAPI`: the Rust api serves the committed file as it is.
+//!
+//! - The routes: every route listed in `vt_api::http::openapi::ROUTES` is documented and served;
+//!   every documented operation not listed is in `NOT_YET_PORTED` below, and is not served.
+//! - The document served: the committed one, without the local-mode paths unless they are
+//!   mounted.
+//! - The answers: every JSON answer of every route, succeeding and failing, validates against the
+//!   schema the document gives for its path, method and status, and every documented answer is
+//!   reached (`support::contract_violations`; the other HTTP tests check theirs the same way).
+//! - Request bodies: replayed from `tests/golden/http_app.json` (`bodies`), recorded from the
+//!   `FastAPI` app by `tests/golden/record_http_app.py`: broken JSON, an empty body, a body that is
+//!   JSON but not an object, the `Content-Type`s `FastAPI` reads as JSON and the ones it does not.
+
+mod http_support;
+mod support;
+
+use std::collections::BTreeSet;
+
+use http_support::{
+    FakeContainer, OPENAPI, Reply, TestApp, contract_violations, fake_container, serve, spawn_app,
+    spawn_app_with,
+};
+use serde_json::{Value, json};
+use vt_api::config::Settings;
+use vt_api::domain::llm::{ProviderError, ProviderErrorReason};
+use vt_api::http::body::PathLiteral;
+use vt_api::http::openapi::{DOCUMENT, LOCAL_PATHS, ROUTES, document};
+use vt_contracts::llm::LlmTask;
+
+const GOLDEN: &str = include_str!("golden/http_app.json");
+
+const KEY: &str = concat!("fake", "fake", "fake", "3456");
+
+/// Documented operations this build does not serve yet; later milestones shrink it to nothing.
+const NOT_YET_PORTED: &[(&str, &str)] = &[
+    ("POST", "/v1/library/check"),
+    ("GET", "/v1/library/dashboard"),
+    ("DELETE", "/v1/library/entries"),
+    ("GET", "/v1/library/file"),
+    ("PUT", "/v1/library/file"),
+    ("POST", "/v1/library/folders"),
+    ("POST", "/v1/library/move"),
+    ("GET", "/v1/library/search"),
+    ("GET", "/v1/library/tree"),
+    ("GET", "/v1/llm/local-models"),
+    ("DELETE", "/v1/llm/local-models/{key}"),
+    ("DELETE", "/v1/llm/local-models/{key}/download"),
+    ("POST", "/v1/llm/local-models/{key}/download"),
+    ("GET", "/v1/notebook"),
+    ("PUT", "/v1/notebook"),
+    ("GET", "/v1/notebook/folders"),
+    ("POST", "/v1/notebook/requests"),
+    ("DELETE", "/v1/notebook/requests/{request_id}"),
+    ("DELETE", "/v1/setup"),
+    ("GET", "/v1/setup"),
+    ("POST", "/v1/setup"),
+    ("GET", "/v1/speech/models"),
+    ("DELETE", "/v1/speech/models/{key}"),
+    ("DELETE", "/v1/speech/models/{key}/download"),
+    ("POST", "/v1/speech/models/{key}/download"),
+    ("POST", "/v1/speech/preview"),
+    ("GET", "/v1/speech/settings"),
+    ("PUT", "/v1/speech/settings"),
+    ("GET", "/v1/speech/status"),
+    ("GET", "/v1/speech/voices"),
+    ("GET", "/v1/system"),
+];
+
+/// Documented answers no request can bring about: `FastAPI` listed a 422 on every route, this
+/// one has no body and its one parameter is any string.
+const UNREACHABLE: &[(&str, &str, u16)] = &[("GET", "/v1/llm/providers/{provider_id}/models", 422)];
+
+const REJECTED_KEY: &str = "The provider rejected the API key (HTTP 401).";
+
+fn committed() -> Value {
+    serde_json::from_str(DOCUMENT).expect("the committed document is JSON")
+}
+
+/// The committed document without the local-mode paths.
+fn committed_without_local_paths() -> Value {
+    let mut document = committed();
+    let paths = document["paths"].as_object_mut().expect("paths");
+    for path in LOCAL_PATHS {
+        paths.remove(path);
+    }
+    document
+}
+
+/// Every (method, path template) the document lists.
+fn documented_operations(document: &Value) -> BTreeSet<(String, String)> {
+    document["paths"]
+        .as_object()
+        .expect("paths")
+        .iter()
+        .flat_map(|(path, operations)| {
+            operations
+                .as_object()
+                .expect("operations")
+                .keys()
+                .map(move |method| (method.to_uppercase(), path.clone()))
+        })
+        .collect()
+}
+
+fn owned(pairs: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+    pairs
+        .iter()
+        .map(|(method, path)| ((*method).to_owned(), (*path).to_owned()))
+        .collect()
+}
+
+/// `template` with each `{parameter}` filled in.
+fn concrete(template: &str) -> String {
+    template
+        .replace("{provider_id}", "p1")
+        .replace("{task}", "corrections")
+        .replace("{key}", "some-model")
+        .replace("{request_id}", "r1")
+}
+
+fn default_app() -> (TestApp, FakeContainer) {
+    let fake = fake_container();
+    let app = spawn_app(&Settings::defaults(), fake.container.clone());
+    (app, fake)
+}
+
+// ---------------------------------------------------------------- the routes
+
+#[test]
+fn the_document_is_json_for_this_version() {
+    let document = committed();
+
+    assert_eq!(document["openapi"], "3.1.0");
+    assert_eq!(document["info"]["version"], env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn every_route_served_is_documented() {
+    let documented = documented_operations(&committed());
+    let routes = owned(ROUTES);
+
+    assert_eq!(routes.len(), ROUTES.len(), "a route listed twice");
+    let undocumented: Vec<_> = routes.difference(&documented).collect();
+    assert_eq!(undocumented, Vec::<&(String, String)>::new());
+}
+
+#[test]
+fn not_yet_ported_routes_are_listed() {
+    let documented = documented_operations(&committed());
+
+    let missing: BTreeSet<_> = documented.difference(&owned(ROUTES)).cloned().collect();
+
+    assert_eq!(missing, owned(NOT_YET_PORTED));
+}
+
+#[tokio::test]
+async fn every_listed_route_is_served() {
+    let (app, _fake) = default_app();
+
+    let mut unserved = Vec::new();
+    for (method, template) in ROUTES {
+        let body = (*method == "PUT" || *method == "POST").then(|| json!({}));
+        let response = app
+            .request(method, &concrete(template), body.as_ref())
+            .await;
+        let not_found = response.status == 404
+            && serde_json::from_slice::<Value>(&response.bytes).ok()
+                == Some(json!({"detail": "Not Found"}));
+        if not_found || response.status == 405 {
+            unserved.push(format!("{method} {template}: {}", response.status));
+        }
+    }
+
+    assert_eq!(unserved, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn not_yet_ported_routes_are_not_served() {
+    let (app, _fake) = default_app();
+
+    let mut served = Vec::new();
+    for (method, template) in NOT_YET_PORTED {
+        // Unrecorded: the document describes what these routes will answer, not this 404.
+        let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a method");
+        let request = app
+            .client
+            .request(method.clone(), app.url(&concrete(template)));
+        let response = app.send_unrecorded(request).await;
+        if response.status_and_json() != (404, json!({"detail": "Not Found"})) {
+            served.push(format!("{method} {template}: {}", response.status));
+        }
+    }
+
+    assert_eq!(served, Vec::<String>::new());
+}
+
+// ---------------------------------------------------------------- the document served
+
+#[test]
+fn the_document_follows_the_local_routes() {
+    assert_eq!(document(true), committed());
+    assert_eq!(document(false), committed_without_local_paths());
+    let paths = committed()["paths"].clone();
+    for path in LOCAL_PATHS {
+        assert!(paths.get(path).is_some(), "{path} is not in the document");
+    }
+}
+
+#[tokio::test]
+async fn the_document_is_served_as_committed() {
+    for (local_routes, expected) in [
+        (Some(true), committed()),
+        (Some(false), committed_without_local_paths()),
+        (None, committed_without_local_paths()),
+    ] {
+        let app = spawn_app_with(
+            &Settings::defaults(),
+            fake_container().container,
+            local_routes,
+        );
+
+        let response = app.get("/openapi.json").await;
+
+        assert_eq!(response.status, 200, "{local_routes:?}");
+        assert_eq!(
+            response.content_type(),
+            "application/json",
+            "{local_routes:?}"
+        );
+        assert!(
+            response.json() == expected,
+            "{local_routes:?}: not the committed document"
+        );
+    }
+}
+
+// ---------------------------------------------------------------- the answers
+
+/// The learner and the providers, succeeding and failing.
+async fn learner_and_providers(app: &TestApp) {
+    let calls: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        ("GET", "/healthz", None, 200),
+        ("GET", "/v1/learner", None, 200),
+        (
+            "PUT",
+            "/v1/learner",
+            Some(json!({"level": "C1", "explanations": "english"})),
+            200,
+        ),
+        (
+            "PUT",
+            "/v1/learner",
+            Some(json!({"level": "D1", "explanations": "native"})),
+            422,
+        ),
+        ("PUT", "/v1/learner", None, 422),
+        ("GET", "/v1/llm/presets", None, 200),
+        ("GET", "/v1/llm/settings", None, 200),
+        (
+            "POST",
+            "/v1/llm/models",
+            Some(json!({"kind": "openai_compatible", "base_url": "http://x.example/v1"})),
+            200,
+        ),
+        (
+            "POST",
+            "/v1/llm/models",
+            Some(json!({"kind": "openai-ish"})),
+            422,
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            Some(json!({"name": "Cloud", "kind": "ollama_cloud",
+                        "base_url": "https://ollama.com", "api_key": KEY})),
+            200,
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            Some(json!({"name": "No key", "kind": "ollama_cloud",
+                        "base_url": "https://ollama.com"})),
+            422,
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            Some(json!({"kind": "ollama"})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/llm/providers/p1",
+            Some(json!({"name": "Cloud 2", "base_url": "https://ollama.com"})),
+            200,
+        ),
+        (
+            "PUT",
+            "/v1/llm/providers/nope",
+            Some(json!({"name": "Nope", "base_url": "http://nope.example"})),
+            404,
+        ),
+        (
+            "PUT",
+            "/v1/llm/providers/environment",
+            Some(json!({"name": "Mine", "base_url": "http://elsewhere.example"})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/llm/providers/p1",
+            Some(json!({"name": "x"})),
+            422,
+        ),
+        ("GET", "/v1/llm/providers/p1/models", None, 200),
+        ("GET", "/v1/llm/providers/nope/models", None, 404),
+    ];
+    run(app, &calls).await;
+}
+
+/// The provider calls, failing.
+async fn provider_failures(app: &TestApp, fake: &FakeContainer) {
+    fake.factory.script(|script| {
+        script.error = Some(ProviderError {
+            reason: ProviderErrorReason::Auth,
+            message: REJECTED_KEY.to_owned(),
+        });
+    });
+    let failing: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        ("GET", "/v1/llm/providers/p1/models", None, 502),
+        (
+            "POST",
+            "/v1/llm/models",
+            Some(json!({"kind": "openai_compatible", "base_url": "http://x.example/v1"})),
+            502,
+        ),
+        (
+            "POST",
+            "/v1/llm/test",
+            Some(json!({"provider_id": "p1", "model": "m"})),
+            200,
+        ),
+    ];
+    run(app, &failing).await;
+    fake.factory.script(|script| script.error = None);
+}
+
+/// The tasks, the tests, removing and resetting.
+async fn tasks_tests_and_removals(app: &TestApp) {
+    let calls: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        (
+            "POST",
+            "/v1/llm/test",
+            Some(json!({"provider_id": "p1", "model": "m"})),
+            200,
+        ),
+        (
+            "POST",
+            "/v1/llm/test",
+            Some(json!({"provider_id": "nope", "model": "m"})),
+            404,
+        ),
+        (
+            "POST",
+            "/v1/llm/test",
+            Some(json!({"provider_id": "p1"})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/llm/tasks/corrections",
+            Some(json!({"provider_id": "p1", "model": "gpt-oss:120b"})),
+            200,
+        ),
+        (
+            "PUT",
+            "/v1/llm/tasks/corrections",
+            Some(json!({"provider_id": "nope", "model": "m"})),
+            404,
+        ),
+        (
+            "PUT",
+            "/v1/llm/tasks/conversation",
+            Some(json!({"same_as_conversation": true})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/llm/tasks/not-a-task",
+            Some(json!({"same_as_conversation": true})),
+            422,
+        ),
+        ("DELETE", "/v1/llm/providers/p1", None, 409),
+        ("DELETE", "/v1/llm/providers/nope", None, 404),
+        ("DELETE", "/v1/llm/providers/environment", None, 422),
+        (
+            "PUT",
+            "/v1/llm/tasks/corrections",
+            Some(json!({"same_as_conversation": true})),
+            200,
+        ),
+        ("DELETE", "/v1/llm/providers/p1", None, 200),
+        ("DELETE", "/v1/llm/settings", None, 200),
+    ];
+    run(app, &calls).await;
+}
+
+async fn run(app: &TestApp, calls: &[(&str, &str, Option<Value>, u16)]) {
+    for (method, url, body, status) in calls {
+        let response = app.request(method, url, body.as_ref()).await;
+        assert_eq!(
+            (*method, *url, response.status),
+            (*method, *url, *status),
+            "{}",
+            response.text()
+        );
+    }
+}
+
+#[tokio::test]
+async fn responses_validate_against_their_schemas() {
+    let (app, fake) = default_app();
+
+    learner_and_providers(&app).await;
+    provider_failures(&app, &fake).await;
+    tasks_tests_and_removals(&app).await;
+
+    let recorded = app.recorded();
+    assert_eq!(contract_violations(&recorded), Vec::<String>::new());
+    // Every documented answer of every route served was reached, and checked.
+    let reached: BTreeSet<(String, String, u16)> = recorded
+        .iter()
+        .map(|answer| {
+            (
+                answer.method.clone(),
+                answer.template.clone(),
+                answer.status,
+            )
+        })
+        .collect();
+    let unreachable: BTreeSet<(String, String, u16)> = UNREACHABLE
+        .iter()
+        .map(|(method, path, status)| ((*method).to_owned(), (*path).to_owned(), *status))
+        .collect();
+    let documented: BTreeSet<(String, String, u16)> = ROUTES
+        .iter()
+        .flat_map(|(method, path)| {
+            OPENAPI["paths"][path][method.to_lowercase()]["responses"]
+                .as_object()
+                .expect("responses")
+                .keys()
+                .map(|status| {
+                    let status = status.parse().expect("a numeric status");
+                    ((*method).to_owned(), (*path).to_owned(), status)
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|answer| !unreachable.contains(answer))
+        .collect();
+    let missed: Vec<_> = documented.difference(&reached).collect();
+    assert_eq!(missed, Vec::<&(String, String, u16)>::new());
+}
+
+// ---------------------------------------------------------------- request bodies
+
+fn golden_bodies() -> Vec<Value> {
+    let golden: Value = serde_json::from_str(GOLDEN).expect("tests/golden/http_app.json is JSON");
+    golden["bodies"].as_array().expect("the bodies").clone()
+}
+
+fn string<'a>(case: &'a Value, field: &str) -> &'a str {
+    case[field]
+        .as_str()
+        .unwrap_or_else(|| panic!("{field} in {case}"))
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// The bytes of a recorded body.
+fn body_of(case: &Value) -> Vec<u8> {
+    if let Some(spec) = case.get("body_spec") {
+        return built(spec);
+    }
+    case["body"].as_str().map_or_else(
+        || unhex(string(case, "body_hex")),
+        |text| text.as_bytes().to_vec(),
+    )
+}
+
+/// A body too long to keep in the golden, from its spec: `nested` lists, or a number of `digits`
+/// digits with its `sign`.
+fn built(spec: &Value) -> Vec<u8> {
+    let count = |field: &str| {
+        usize::try_from(spec[field].as_u64().expect("a count")).expect("a count that fits")
+    };
+    if spec.get("nested").is_some() {
+        let depth = count("nested");
+        return format!("{}{}", "[".repeat(depth), "]".repeat(depth)).into_bytes();
+    }
+    format!("{}{}", string(spec, "sign"), "1".repeat(count("digits"))).into_bytes()
+}
+
+/// Sends the recorded body of `case`, with its `Content-Type` (or none).
+async fn send_body(app: &TestApp, case: &Value, record: bool) -> Reply {
+    let method = reqwest::Method::from_bytes(string(case, "method").as_bytes()).expect("a method");
+    let mut request = app
+        .client
+        .request(method, app.url(string(case, "path")))
+        .body(body_of(case));
+    if let Some(content_type) = case["content_type"].as_str() {
+        request = request.header("content-type", content_type);
+    }
+    if record {
+        app.send(request).await
+    } else {
+        app.send_unrecorded(request).await
+    }
+}
+
+/// How `reply` differs from what `FastAPI` answered to `case`.
+fn differs(case: &Value, reply: &Reply) -> Option<String> {
+    let expected = (case["status"].as_u64(), case.get("json").cloned());
+    let actual = (
+        Some(u64::from(reply.status)),
+        serde_json::from_slice::<Value>(&reply.bytes).ok(),
+    );
+    let content_type = reply.content_type();
+    (actual != expected || content_type != "application/json").then(|| {
+        format!(
+            "{}: {} {} {:?} (FastAPI: {} {})",
+            string(case, "name"),
+            reply.status,
+            content_type,
+            reply.text(),
+            case["status"],
+            case["json"]
+        )
+    })
+}
+
+/// Replays the golden cases `select` picks; returns how the answers differ.
+async fn replay_bodies(select: impl Fn(&Value) -> bool) -> Vec<String> {
+    let (app, _fake) = default_app();
+    let mut found = Vec::new();
+    let mut replayed = 0;
+    for case in golden_bodies().iter().filter(|case| select(case)) {
+        replayed += 1;
+        // A 400 is not in the document: FastAPI's answer to a body it cannot parse at all.
+        let reply = send_body(&app, case, case["status"] != 400).await;
+        found.extend(differs(case, &reply));
+    }
+    assert!(replayed > 0, "no case selected");
+    found
+}
+
+fn issue_types(case: &Value) -> Vec<&str> {
+    case["json"]["detail"]
+        .as_array()
+        .map(|issues| {
+            issues
+                .iter()
+                .filter_map(|issue| issue["type"].as_str())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn broken_json_is_a_422() {
+    let found = replay_bodies(|case| issue_types(case) == ["json_invalid"]).await;
+
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_empty_body_is_a_422() {
+    let found = replay_bodies(|case| case["body"] == "").await;
+
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn request_bodies_are_read_as_fastapi_reads_them() {
+    // Every recorded body, the JSON that is not an object and the `Content-Type`s included.
+    let found = replay_bodies(|case| case.get("body_hex").is_none()).await;
+
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn escaped_lone_surrogates_are_refused_as_pydantic_refuses_them() {
+    // `json.loads` reads `"\ud800"` as a str holding a lone surrogate. pydantic refuses such a
+    // str in every field before its own checks (`string_unicode`), except where a validator runs
+    // first (an API key: "special characters"), where the field does not exist
+    // (`extra_forbidden`), or where no str is read (a list, a top-level string). A field name
+    // holding one is refused at `["body"]`.
+    let found = replay_bodies(|case| string(case, "name").contains("lone surrogate escaped")).await;
+
+    assert_eq!(found, Vec::<String>::new());
+}
+
+/// Bodies Python read, ruled a 400 here: a lone surrogate encoded raw. `json.loads` decodes with
+/// `surrogatepass`, so pydantic saw the surrogate (422 `string_unicode`); no client sends one.
+const RULED_UNDECODABLE: [&str; 2] = [
+    "a lone surrogate raw in UTF-16LE",
+    "a lone surrogate raw in UTF-8",
+];
+
+#[tokio::test]
+async fn utf16_and_utf32_bodies_are_read_as_json_loads_reads_bytes() {
+    // `json.loads` on bytes: the encoding from a byte order mark, else from where the zero bytes
+    // are (`json.detect_encoding`), else UTF-8. Recorded from `create_app` (`wide_bodies`).
+    let golden: Value = serde_json::from_str(GOLDEN).expect("tests/golden/http_app.json is JSON");
+    let (app, _fake) = default_app();
+    let unparsable = json!({"detail": "There was an error parsing the body"});
+
+    let mut found = Vec::new();
+    for case in golden["wide_bodies"].as_array().expect("the wide bodies") {
+        let name = string(case, "name");
+        let ruled = RULED_UNDECODABLE.contains(&name);
+        let expected = if ruled {
+            (400, unparsable.clone())
+        } else {
+            let status =
+                u16::try_from(case["status"].as_u64().expect("a status")).expect("a status");
+            (status, case["json"].clone())
+        };
+        let request = app
+            .client
+            .put(app.url("/v1/learner"))
+            .header("content-type", "application/json")
+            .body(unhex(string(case, "body_hex")));
+        // A 400 is not in the document.
+        let reply = if expected.0 == 400 {
+            app.send_unrecorded(request).await
+        } else {
+            app.send(request).await
+        };
+        if reply.status_and_json() != expected {
+            found.push(format!(
+                "{name}: {} {} (expected {expected:?})",
+                reply.status,
+                reply.text()
+            ));
+        }
+    }
+
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn bytes_that_are_not_utf8_are_refused_without_a_500() {
+    // FastAPI answered 400 `{"detail": "There was an error parsing the body"}` (ruled: kept).
+    let (app, _fake) = default_app();
+
+    for case in golden_bodies()
+        .iter()
+        .filter(|case| case.get("body_hex").is_some())
+    {
+        let reply = send_body(&app, case, false).await;
+
+        assert_eq!(
+            reply.status_and_json(),
+            (
+                400,
+                json!({"detail": "There was an error parsing the body"})
+            ),
+            "{}",
+            string(case, "name")
+        );
+        assert_eq!(
+            reply.content_type(),
+            "application/json",
+            "{}",
+            string(case, "name")
+        );
+    }
+}
+
+/// Bodies a 422 refuses, each carrying [`KEY`] somewhere: in the field refused, in another
+/// field, in a field that does not exist, or in JSON that does not parse.
+fn bodies_with_the_key() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+    let json = |value: Value| serde_json::to_vec(&value).expect("JSON");
+    vec![
+        (
+            "POST",
+            "/v1/llm/providers",
+            json(
+                json!({"kind": "openai", "base_url": "https://api.openai.com/v1",
+                        "api_key": KEY}),
+            ),
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            json(json!({"name": "x", "kind": "openai", "base_url": "not a url", "api_key": KEY})),
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            json(
+                json!({"name": "x", "kind": "openai", "base_url": "https://a.example",
+                        "api_key": format!("{KEY} {KEY}")}),
+            ),
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            json(json!({"name": KEY, "kind": KEY, "base_url": KEY, "secret": KEY})),
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            json(
+                json!({"name": ["x"], "kind": "openai", "base_url": "https://a.example",
+                        "api_key": [KEY]}),
+            ),
+        ),
+        (
+            "PUT",
+            "/v1/llm/providers/p1",
+            json(json!({"base_url": 42, "api_key": KEY})),
+        ),
+        (
+            "POST",
+            "/v1/llm/models",
+            json(
+                json!({"kind": "openai-ish", "base_url": "https://a.example", "api_key": KEY,
+                        "provider_id": KEY.repeat(4)}),
+            ),
+        ),
+        ("POST", "/v1/llm/models", json(json!([KEY]))),
+        ("POST", "/v1/llm/models", json(json!(KEY))),
+        (
+            "PUT",
+            "/v1/llm/tasks/corrections",
+            json(json!({"provider_id": KEY.repeat(4), "model": KEY, "extra": KEY})),
+        ),
+        (
+            "POST",
+            "/v1/llm/test",
+            json(json!({"provider_id": KEY, "model": [KEY]})),
+        ),
+        (
+            "PUT",
+            "/v1/learner",
+            json(json!({"level": KEY, "explanations": KEY})),
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            format!(r#"{{"name": "x", "api_key": "{KEY}""#).into_bytes(),
+        ),
+        (
+            "POST",
+            "/v1/llm/providers",
+            format!(r#"{{"api_key": "{KEY}" "name": "x"}}"#).into_bytes(),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn a_422_never_echoes_the_body() {
+    let (app, _fake) = default_app();
+
+    for (method, path, body) in bodies_with_the_key() {
+        let shown = String::from_utf8_lossy(&body).into_owned();
+        let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a method");
+        let request = app
+            .client
+            .request(method, app.url(path))
+            .header("content-type", "application/json")
+            .body(body);
+
+        let reply = app.send(request).await;
+
+        assert_eq!(reply.status, 422, "{shown}: {}", reply.text());
+        assert!(!reply.text().contains(KEY), "{shown}: {}", reply.text());
+        let issues = reply.json()["detail"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(!issues.is_empty(), "{shown}: {}", reply.text());
+        for issue in issues {
+            let fields: BTreeSet<&str> = issue
+                .as_object()
+                .expect("an issue")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(fields, BTreeSet::from(["loc", "msg", "type"]), "{shown}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_path_literal_extractor_reads_its_parameter() {
+    // `vt_api::http::body::PathLiteral`, in an axum route of its own: the parameter's value
+    // when it is one of the literal's, else FastAPI's 422 at `["path", <name>]`.
+    let app = serve(axum::Router::new().route(
+        "/v1/llm/tasks/{task}",
+        axum::routing::put(|PathLiteral(task): PathLiteral<LlmTask>| async move {
+            task.as_str().to_owned()
+        }),
+    ));
+
+    let known = app.put("/v1/llm/tasks/notes", &json!({})).await;
+    let unknown = app.put("/v1/llm/tasks/nope", &json!({})).await;
+
+    assert_eq!((known.status, known.text()), (200, "notes".to_owned()));
+    assert_eq!(
+        unknown.status_and_json(),
+        (
+            422,
+            json!({"detail": [{
+                "loc": ["path", "task"],
+                "msg": "Input should be 'conversation', 'corrections', 'notes' or 'material'",
+                "type": "literal_error",
+            }]})
+        )
+    );
+}
+
+#[tokio::test]
+async fn head_on_the_document_gives_the_length_of_its_body() {
+    // FastAPI's document route takes HEAD: no body, the `Content-Length` of the GET's
+    // (`document_head` in the golden).
+    let golden: Value = serde_json::from_str(GOLDEN).expect("tests/golden/http_app.json is JSON");
+    let python = &golden["document_head"];
+    assert_eq!(python["head_content_length"], python["get_length"]);
+    assert_eq!(python["head_body_length"], 0);
+    let (app, _fake) = default_app();
+
+    let head = app.send(app.client.head(app.url("/openapi.json"))).await;
+    let whole = app.get("/openapi.json").await;
+
+    assert_eq!(head.status, 200);
+    assert_eq!(head.bytes, Vec::<u8>::new());
+    assert_eq!(head.content_type(), "application/json");
+    assert_eq!(
+        head.header("content-length"),
+        Some(whole.bytes.len().to_string())
+    );
+}
