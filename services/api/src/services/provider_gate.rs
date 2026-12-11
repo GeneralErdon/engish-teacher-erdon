@@ -65,3 +65,14 @@ impl ProviderGate {
         }
     }
 }
+
+#[async_trait::async_trait]
+impl crate::ports::notebook::ProviderWait for ProviderGate {
+    fn busy(&self, provider_id: &str) -> bool {
+        Self::busy(self, provider_id)
+    }
+
+    async fn wait_free(&self, provider_id: &str) {
+        Self::wait_free(self, provider_id).await;
+    }
+}

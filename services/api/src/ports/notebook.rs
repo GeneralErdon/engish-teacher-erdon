@@ -208,3 +208,14 @@ pub trait Homes: Send + Sync {
     /// `~name`.
     fn user_home(&self, name: &str) -> Option<PathBuf>;
 }
+
+/// Waiting for the conversations on a provider to end, as the note-taker does before each model
+/// call.
+#[async_trait]
+pub trait ProviderWait: Send + Sync {
+    /// Whether an open conversation uses the provider.
+    fn busy(&self, provider_id: &str) -> bool;
+
+    /// Returns once no open conversation uses the provider.
+    async fn wait_free(&self, provider_id: &str);
+}

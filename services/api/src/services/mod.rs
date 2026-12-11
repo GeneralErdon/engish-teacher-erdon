@@ -7,6 +7,7 @@ pub mod folder_cache;
 pub mod learner;
 pub mod llm;
 pub mod notebook;
+pub mod notebook_worker;
 pub mod provider_gate;
 pub mod session_notebook;
 pub mod speech;
