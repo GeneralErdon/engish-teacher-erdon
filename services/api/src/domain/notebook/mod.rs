@@ -4,7 +4,9 @@
 pub mod answers;
 pub mod frontmatter;
 pub mod guides;
+pub mod memory;
 pub mod mistakes;
 pub mod paths;
+pub mod progress;
 pub mod session;
 pub mod state;

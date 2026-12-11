@@ -387,7 +387,7 @@ pub fn date(value: &Value, loc: Vec<Loc>) -> Read<NaiveDate> {
 }
 
 /// `datetime`: a datetime; else, as pydantic does in lax mode, a date read from a string or
-/// bytes at midnight UTC.
+/// bytes, at midnight with no time zone.
 ///
 /// # Errors
 /// `datetime_type`, `datetime_from_date_parsing`.
@@ -504,6 +504,16 @@ pub fn nullable<T>(
     move |value, loc| match value {
         Value::Null => Ok(None),
         other => read(other, loc).map(Some),
+    }
+}
+
+/// A `mode="before"` validator turning `None` into an empty list.
+pub fn null_as_empty<T>(
+    read: impl Fn(&Value, Vec<Loc>) -> Read<Vec<T>>,
+) -> impl Fn(&Value, Vec<Loc>) -> Read<Vec<T>> {
+    move |value, loc| match value {
+        Value::Null => Ok(Vec::new()),
+        other => read(other, loc),
     }
 }
 
