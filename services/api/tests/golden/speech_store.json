@@ -1,0 +1,1779 @@
+{
+  "saves": [
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "openai",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "af_heart",
+      "tts_speed": "0.95",
+      "max_turn_s": 120
+    },
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "openai",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+      "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+      "tts_voice": "am_adam",
+      "tts_speed": "1.1",
+      "max_turn_s": 300
+    },
+    {
+      "stt_model": "Systran/faster-distil-whisper-small.en",
+      "stt_engine": "whispercpp",
+      "stt_gpu_model": "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin",
+      "tts_model": "speaches-ai/piper-en_GB-alan-medium",
+      "tts_voice": "en_GB-alan-medium",
+      "tts_speed": "0.7",
+      "max_turn_s": 30
+    }
+  ],
+  "row": [
+    [
+      "id",
+      "integer",
+      1
+    ],
+    [
+      "stt_model",
+      "text",
+      "Systran/faster-distil-whisper-small.en"
+    ],
+    [
+      "tts_model",
+      "text",
+      "speaches-ai/piper-en_GB-alan-medium"
+    ],
+    [
+      "tts_voice",
+      "text",
+      "en_GB-alan-medium"
+    ],
+    [
+      "tts_speed",
+      "real",
+      "0.7"
+    ],
+    [
+      "max_turn_s",
+      "integer",
+      30
+    ],
+    [
+      "updated_at",
+      "text",
+      null
+    ],
+    [
+      "stt_engine",
+      "text",
+      "whispercpp"
+    ],
+    [
+      "stt_gpu_model",
+      "text",
+      "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin"
+    ]
+  ],
+  "stored": [
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 5
+      },
+      "stored": [
+        "integer",
+        5
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 29
+      },
+      "stored": [
+        "integer",
+        29
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 30
+      },
+      "stored": [
+        "integer",
+        30
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 30
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 300
+      },
+      "stored": [
+        "integer",
+        300
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 300
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 301
+      },
+      "stored": [
+        "integer",
+        301
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 0
+      },
+      "stored": [
+        "integer",
+        0
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": -120
+      },
+      "stored": [
+        "integer",
+        -120
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "integer": 9223372036854775807
+      },
+      "stored": [
+        "integer",
+        9223372036854775807
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "real": "120.5"
+      },
+      "stored": [
+        "real",
+        "120.5"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "real": "120.0"
+      },
+      "stored": [
+        "integer",
+        120
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "real": "1e+300"
+      },
+      "stored": [
+        "real",
+        "1e+300"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "120"
+      },
+      "stored": [
+        "integer",
+        120
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": " 120 "
+      },
+      "stored": [
+        "integer",
+        120
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "120.0"
+      },
+      "stored": [
+        "integer",
+        120
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "120.5"
+      },
+      "stored": [
+        "real",
+        "120.5"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "+120"
+      },
+      "stored": [
+        "integer",
+        120
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "1_20"
+      },
+      "stored": [
+        "text",
+        "1_20"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "0x78"
+      },
+      "stored": [
+        "text",
+        "0x78"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "abc"
+      },
+      "stored": [
+        "text",
+        "abc"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": ""
+      },
+      "stored": [
+        "text",
+        ""
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "313230"
+      },
+      "stored": [
+        "blob",
+        "313230"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "616263"
+      },
+      "stored": [
+        "blob",
+        "616263"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "ff"
+      },
+      "stored": [
+        "blob",
+        "ff"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "0.7"
+      },
+      "stored": [
+        "real",
+        "0.7"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.7",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "1.3"
+      },
+      "stored": [
+        "real",
+        "1.3"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.3",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "0.6999999999999998"
+      },
+      "stored": [
+        "real",
+        "0.6999999999999998"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "1.3000000000000003"
+      },
+      "stored": [
+        "real",
+        "1.3000000000000003"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "2.0"
+      },
+      "stored": [
+        "real",
+        "2.0"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "-1.0"
+      },
+      "stored": [
+        "real",
+        "-1.0"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "integer": 1
+      },
+      "stored": [
+        "real",
+        "1.0"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.0",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "integer": 0
+      },
+      "stored": [
+        "real",
+        "0.0"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1.1"
+      },
+      "stored": [
+        "real",
+        "1.1"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": " 1.1 "
+      },
+      "stored": [
+        "real",
+        "1.1"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1_1"
+      },
+      "stored": [
+        "text",
+        "1_1"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "fast"
+      },
+      "stored": [
+        "text",
+        "fast"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "nan"
+      },
+      "stored": [
+        "text",
+        "nan"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "inf"
+      },
+      "stored": [
+        "text",
+        "inf"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": ""
+      },
+      "stored": [
+        "text",
+        ""
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "312e31"
+      },
+      "stored": [
+        "blob",
+        "312e31"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "66617374"
+      },
+      "stored": [
+        "blob",
+        "66617374"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": "whispercpp"
+      },
+      "stored": [
+        "text",
+        "whispercpp"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "whispercpp",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": "gpu"
+      },
+      "stored": [
+        "text",
+        "gpu"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": "OpenAI"
+      },
+      "stored": [
+        "text",
+        "OpenAI"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": "openai "
+      },
+      "stored": [
+        "text",
+        "openai "
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": ""
+      },
+      "stored": [
+        "text",
+        ""
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "integer": 1
+      },
+      "stored": [
+        "text",
+        "1"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "blob": "6f70656e6169"
+      },
+      "stored": [
+        "blob",
+        "6f70656e6169"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "blob": "77686973706572637070"
+      },
+      "stored": [
+        "blob",
+        "77686973706572637070"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "text": ""
+      },
+      "stored": [
+        "text",
+        ""
+      ],
+      "loaded": {
+        "stt_model": "",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "integer": 42
+      },
+      "stored": [
+        "text",
+        "42"
+      ],
+      "loaded": {
+        "stt_model": "42",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "real": "1.5"
+      },
+      "stored": [
+        "text",
+        "1.5"
+      ],
+      "loaded": {
+        "stt_model": "1.5",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "text": "acmé/müdel"
+      },
+      "stored": [
+        "text",
+        "acmé/müdel"
+      ],
+      "loaded": {
+        "stt_model": "acmé/müdel",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "blob": "5379737472616e2f6661737465722d776869737065722d736d616c6c2e656e"
+      },
+      "stored": [
+        "blob",
+        "5379737472616e2f6661737465722d776869737065722d736d616c6c2e656e"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "blob": "fffe"
+      },
+      "stored": [
+        "blob",
+        "fffe"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_gpu_model",
+      "value": {
+        "text": ""
+      },
+      "stored": [
+        "text",
+        ""
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_gpu_model",
+      "value": {
+        "blob": "6767657267616e6f762f776869737065722e6370702f67676d6c2d626173652e656e2e62696e"
+      },
+      "stored": [
+        "blob",
+        "6767657267616e6f762f776869737065722e6370702f67676d6c2d626173652e656e2e62696e"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-base.en.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_model",
+      "value": {
+        "blob": "00"
+      },
+      "stored": [
+        "blob",
+        "00"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "\u0000",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_voice",
+      "value": {
+        "text": ""
+      },
+      "stored": [
+        "text",
+        ""
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_voice",
+      "value": {
+        "real": "1.5"
+      },
+      "stored": [
+        "text",
+        "1.5"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "1.5",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "2031323020"
+      },
+      "stored": [
+        "blob",
+        "2031323020"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "2b313230"
+      },
+      "stored": [
+        "blob",
+        "2b313230"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "315f3230"
+      },
+      "stored": [
+        "blob",
+        "315f3230"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "3132302e30"
+      },
+      "stored": [
+        "blob",
+        "3132302e30"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "3132302e35"
+      },
+      "stored": [
+        "blob",
+        "3132302e35"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "30313230"
+      },
+      "stored": [
+        "blob",
+        "30313230"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "3132300a"
+      },
+      "stored": [
+        "blob",
+        "3132300a"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "316532"
+      },
+      "stored": [
+        "blob",
+        "316532"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "blob": "d9a1d9a2d9a0"
+      },
+      "stored": [
+        "blob",
+        "d9a1d9a2d9a0"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "20312e3120"
+      },
+      "stored": [
+        "blob",
+        "20312e3120"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "315f30"
+      },
+      "stored": [
+        "blob",
+        "315f30"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "302e395f35"
+      },
+      "stored": [
+        "blob",
+        "302e395f35"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "312e"
+      },
+      "stored": [
+        "blob",
+        "312e"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.0",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "2e39"
+      },
+      "stored": [
+        "blob",
+        "2e39"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.9",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "316530"
+      },
+      "stored": [
+        "blob",
+        "316530"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.0",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "2b312e31"
+      },
+      "stored": [
+        "blob",
+        "2b312e31"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "31"
+      },
+      "stored": [
+        "blob",
+        "31"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.0",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "blob": "efbbbf312e31"
+      },
+      "stored": [
+        "blob",
+        "efbbbf312e31"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "1_20 "
+      },
+      "stored": [
+        "text",
+        "1_20 "
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": " +1_20 "
+      },
+      "stored": [
+        "text",
+        " +1_20 "
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "12_0"
+      },
+      "stored": [
+        "text",
+        "12_0"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "1_2_0"
+      },
+      "stored": [
+        "text",
+        "1_2_0"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "_120"
+      },
+      "stored": [
+        "text",
+        "_120"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "120_"
+      },
+      "stored": [
+        "text",
+        "120_"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "1__20"
+      },
+      "stored": [
+        "text",
+        "1__20"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": " 120"
+      },
+      "stored": [
+        "text",
+        " 120"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": " 120"
+      },
+      "stored": [
+        "text",
+        " 120"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "120　"
+      },
+      "stored": [
+        "text",
+        "120　"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "١٢٠"
+      },
+      "stored": [
+        "text",
+        "١٢٠"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "１２０"
+      },
+      "stored": [
+        "text",
+        "１２０"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "text": "120.00000000000001"
+      },
+      "stored": [
+        "real",
+        "120.00000000000001"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "real": "1e+20"
+      },
+      "stored": [
+        "real",
+        "1e+20"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "max_turn_s",
+      "value": {
+        "real": "inf"
+      },
+      "stored": [
+        "real",
+        "inf"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "0.9_5"
+      },
+      "stored": [
+        "text",
+        "0.9_5"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1.1_0"
+      },
+      "stored": [
+        "text",
+        "1.1_0"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1_0e-1"
+      },
+      "stored": [
+        "text",
+        "1_0e-1"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.0",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1_0.5"
+      },
+      "stored": [
+        "text",
+        "1_0.5"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": " 1.1"
+      },
+      "stored": [
+        "text",
+        " 1.1"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1.1　"
+      },
+      "stored": [
+        "text",
+        "1.1　"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "1.1",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "１.１"
+      },
+      "stored": [
+        "text",
+        "１.１"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "1.0 x"
+      },
+      "stored": [
+        "text",
+        "1.0 x"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "0x1p0"
+      },
+      "stored": [
+        "text",
+        "0x1p0"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "text": "Infinity"
+      },
+      "stored": [
+        "text",
+        "Infinity"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_speed",
+      "value": {
+        "real": "inf"
+      },
+      "stored": [
+        "real",
+        "inf"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "text": " Systran/faster-whisper-small.en "
+      },
+      "stored": [
+        "text",
+        " Systran/faster-whisper-small.en "
+      ],
+      "loaded": {
+        "stt_model": " Systran/faster-whisper-small.en ",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "tts_voice",
+      "value": {
+        "text": " af_heart\n"
+      },
+      "stored": [
+        "text",
+        " af_heart\n"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": " af_heart\n",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_gpu_model",
+      "value": {
+        "text": "\t"
+      },
+      "stored": [
+        "text",
+        "\t"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "\t",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": " openai"
+      },
+      "stored": [
+        "text",
+        " openai"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_engine",
+      "value": {
+        "text": "openai\u0000"
+      },
+      "stored": [
+        "text",
+        "openai\u0000"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "blob": "efbbbf5379737472616e2f78"
+      },
+      "stored": [
+        "blob",
+        "efbbbf5379737472616e2f78"
+      ],
+      "loaded": {
+        "stt_model": "﻿Systran/x",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af_heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    },
+    {
+      "column": "stt_model",
+      "value": {
+        "blob": "eda080"
+      },
+      "stored": [
+        "blob",
+        "eda080"
+      ],
+      "loaded": null
+    },
+    {
+      "column": "tts_voice",
+      "value": {
+        "blob": "6166006865617274"
+      },
+      "stored": [
+        "blob",
+        "6166006865617274"
+      ],
+      "loaded": {
+        "stt_model": "Systran/faster-distil-whisper-small.en",
+        "stt_engine": "openai",
+        "stt_gpu_model": "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+        "tts_model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "tts_voice": "af\u0000heart",
+        "tts_speed": "0.95",
+        "max_turn_s": 120
+      }
+    }
+  ],
+  "undecodable": [
+    {
+      "column": "stt_model",
+      "raised": "OperationalError"
+    },
+    {
+      "column": "stt_engine",
+      "raised": "OperationalError"
+    },
+    {
+      "column": "stt_gpu_model",
+      "raised": "OperationalError"
+    },
+    {
+      "column": "tts_model",
+      "raised": "OperationalError"
+    },
+    {
+      "column": "tts_voice",
+      "raised": "OperationalError"
+    },
+    {
+      "column": "tts_speed",
+      "raised": "OperationalError"
+    },
+    {
+      "column": "max_turn_s",
+      "raised": "OperationalError"
+    }
+  ]
+}

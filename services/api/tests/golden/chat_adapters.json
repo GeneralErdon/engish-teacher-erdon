@@ -6078,10 +6078,6 @@
         }
       ],
       "attempts": 1,
-      "rust_prints_raw": [
-        "͸",
-        "󠀀"
-      ],
       "outcomes": [
         {
           "chunks": [],

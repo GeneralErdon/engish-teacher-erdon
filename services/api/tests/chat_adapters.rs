@@ -99,10 +99,6 @@ struct Scenario {
     #[serde(default)]
     requests: Option<Vec<Recorded>>,
     outcomes: Vec<Value>,
-    /// The ruled difference (on `repr_unassigned` only): unassigned code points that Python's
-    /// `repr()` escapes and the Rust api prints as they are.
-    #[serde(default)]
-    rust_prints_raw: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -685,31 +681,6 @@ fn repeated(parts: &Value) -> String {
         .collect()
 }
 
-/// How Python's `repr()` escapes a character that does not print.
-fn python_escape(c: char) -> String {
-    match u32::from(c) {
-        code @ 0..=0xff => format!("\\x{code:02x}"),
-        code @ 0x100..=0xffff => format!("\\u{code:04x}"),
-        code => format!("\\U{code:08x}"),
-    }
-}
-
-/// The recorded error, with the ruled difference applied: the characters of `rust_prints_raw`
-/// as they are, where Python escaped them. Each must be escaped in Python's message.
-fn expected_error(name: &str, outcome: &Value, base: &str) -> Option<(String, String)> {
-    let (reason, mut message) = recorded_error(outcome, base)?;
-    for raw in &scenario(name).rust_prints_raw {
-        let c = raw.chars().next().expect("a character");
-        let escaped = python_escape(c);
-        assert!(
-            message.contains(&escaped),
-            "{name}: Python no longer escapes {escaped}: drop the difference"
-        );
-        message = message.replace(&escaped, raw);
-    }
-    Some((reason, message))
-}
-
 fn recorded_error(outcome: &Value, base: &str) -> Option<(String, String)> {
     let error = outcome.get("error").filter(|error| !error.is_null())?;
     let reason = error["reason"].as_str().expect("a reason").to_owned();
@@ -751,7 +722,7 @@ fn outcome_problems(name: &str, replay: &Replay) -> Vec<String> {
             "{name}, call {call}: Python let {} escape; a test of its own checks it",
             expected["escaped"]
         );
-        let expected_error = expected_error(name, expected, &replay.base);
+        let expected_error = recorded_error(expected, &replay.base);
         let (text, error) = match actual {
             Outcome::Streamed { chunks, error } => {
                 let recorded_chunks = strings(&expected["chunks"]);
@@ -2594,25 +2565,31 @@ async fn assert_all_outcomes(names: &[&str]) {
 async fn python_prints_the_error_body() {
     // The SDKs' message is Python's `str()` of the parsed body: floats as `repr` writes them,
     // unbounded integers, `inf` and `nan` (Python's `json` reads them), the quote it picks, its
-    // escapes for what does not print (lone surrogates and non-characters included; unassigned
-    // code points are the ruled difference). Every `repr_*` and `text_*` scenario.
+    // escapes for what does not print (lone surrogates, non-characters and unassigned code
+    // points included). Every `repr_*` and `text_*` scenario.
     let names = scenarios_named(|name| name.starts_with("repr_") || name.starts_with("text_"));
     assert!(names.len() > 30, "the golden has its repr cases");
     assert_all_outcomes(&names).await;
 }
 
-#[test]
-fn the_one_ruled_difference_is_two_unassigned_code_points() {
-    // U+0378 and U+E0000 print raw; the non-characters beside them in the same body
-    // (U+FDD0, U+FFFF, U+10FFFF) are escaped as Python escapes them.
-    let marked: Vec<(&str, &[String])> = golden()
-        .scenarios
-        .iter()
-        .filter(|(_, scenario)| !scenario.rust_prints_raw.is_empty())
-        .map(|(name, scenario)| (name.as_str(), scenario.rust_prints_raw.as_slice()))
-        .collect();
-    let unassigned = ["\u{378}".to_owned(), "\u{e0000}".to_owned()];
-    assert_eq!(marked, [("repr_unassigned", unassigned.as_slice())]);
+#[tokio::test]
+async fn unassigned_code_points_are_escaped_as_python_escapes_them() {
+    // Milestone 1 ruled that the Rust api printed them raw, having no Unicode tables; the
+    // printer now has Python's (Unicode 16), and the ruling is gone. U+0378 and U+E0000 sit
+    // beside the non-characters U+FDD0, U+FFFF and U+10FFFF in one body, all escaped.
+    let recorded = &scenario("repr_unassigned").outcomes[0]["error"]["message"];
+    let message = recorded.as_str().expect("a message");
+    for escape in [
+        "\\u0378",
+        "\\ufdd0",
+        "\\uffff",
+        "\\U000e0000",
+        "\\U0010ffff",
+    ] {
+        assert!(message.contains(escape), "{escape} in {message}");
+    }
+
+    assert_all_outcomes(&["repr_unassigned"]).await;
 }
 
 #[tokio::test]

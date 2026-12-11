@@ -32,12 +32,6 @@ The sections:
     (`models`), then `error`, the `ProviderError` raised (`reason`, `message`; `null` for none),
     or `escaped`, the type of another exception that left the adapter. `{base}` in a message
     stands for the server's address, `http://127.0.0.1:<port>`;
-  - `rust_prints_raw`, on `repr_unassigned` only: a deliberate, ledgered difference. Python's
-    `repr()` escapes code points that Unicode has not assigned (category Cn); the Rust api prints
-    them as they are, since escaping them needs Unicode's tables (it does escape the
-    non-characters, U+FDD0 to U+FDEF and the last two of every plane). Python's message is still
-    the one recorded; the recorder stops if Python prints one of these characters raw, or if one
-    of them is a non-character.
 - `sse`: bodies cut into network chunks (a string is UTF-8 text, a list is raw bytes) and the
   events that both SDKs' decoders read from them (`event`, `data`). The recorder stops if the two
   SDKs disagree.
@@ -51,7 +45,6 @@ import os
 import socket
 import threading
 import time
-import unicodedata
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -371,11 +364,6 @@ TEXT_BODIES: dict[str, str] = {
 }
 """Error bodies that are no JSON: the stripped text, or `Error code: <status>` for none."""
 
-RUST_PRINTS_RAW: dict[str, tuple[str, ...]] = {
-    "unassigned": ("͸", "\U000e0000"),
-}
-"""The ruled difference, by `REPR_BODIES` name: unassigned code points (not non-characters)."""
-
 JSON_BODIES: dict[str, str] = {
     # Numbers, as the scanner reads them: `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?`.
     "number_trailing_dot": '{"v": 1.}',
@@ -489,8 +477,6 @@ class Scenario:
     retries: int = 0
     timeout_s: float = 30.0
     local_router: str | None = None
-    rust_prints_raw: tuple[str, ...] = ()
-    """The ruled difference: unassigned code points Python escapes and the Rust api does not."""
 
 
 def both(kind: ProviderKind, base: str) -> list[Call]:
@@ -792,7 +778,6 @@ SCENARIOS: dict[str, Scenario] = {
         f"repr_{name}": Scenario(
             [stream("openai", "/v1")],
             [Respond(400, body, {"content-type": "application/json"})],
-            rust_prints_raw=RUST_PRINTS_RAW.get(name, ()),
         )
         for name, body in REPR_BODIES.items()
     },
@@ -1152,23 +1137,7 @@ async def record(server: Server, name: str, scenario: Scenario) -> dict[str, Any
     }
     if name in WIRE:
         recorded["requests"] = server.requests
-    if scenario.rust_prints_raw:
-        _check_ruled_difference(name, scenario.rust_prints_raw, outcomes)
-        recorded["rust_prints_raw"] = list(scenario.rust_prints_raw)
     return {**recorded, "outcomes": outcomes}
-
-
-def _check_ruled_difference(name: str, characters: Sequence[str], outcomes: list[Any]) -> None:
-    """Each character is unassigned (not a non-character), and Python escaped it."""
-    messages = " ".join(outcome["error"]["message"] for outcome in outcomes)
-    for character in characters:
-        point = ord(character)
-        if unicodedata.category(character) != "Cn" or 0xFDD0 <= point <= 0xFDEF:
-            raise SystemExit(f"{name}: U+{point:04X} is assigned or a non-character")
-        if (point & 0xFFFE) == 0xFFFE:
-            raise SystemExit(f"{name}: U+{point:04X} is a non-character")
-        if repr(character)[1:-1] not in messages:
-            raise SystemExit(f"{name}: Python prints U+{point:04X} raw now: drop the difference")
 
 
 # ---------------------------------------------------------------- server-sent events
