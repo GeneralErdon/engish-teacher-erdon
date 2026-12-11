@@ -6,6 +6,7 @@ pub mod learner;
 pub mod llm;
 pub mod provider_gate;
 pub mod session_notebook;
+pub mod speech;
 
 use crate::domain::llm::{ProviderError, SettingsError};
 use crate::ports::StorageError;
