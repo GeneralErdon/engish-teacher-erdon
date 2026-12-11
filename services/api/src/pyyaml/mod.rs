@@ -8,6 +8,7 @@ pub mod construct;
 pub mod event;
 pub mod libyaml;
 pub(crate) mod numbers;
+pub mod pure;
 pub mod resolve;
 pub mod value;
 
