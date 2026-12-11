@@ -38,6 +38,14 @@ pub trait FileOps: Send + Sync {
     /// # Errors
     /// The system's.
     fn replace(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Waits until what was written to `file` is on the disk. A network share or a full quota
+    /// reports a failed write only then (Python's `close()` raised it; dropping a `File` does
+    /// not), so a temporary file is synced before it replaces a note.
+    ///
+    /// # Errors
+    /// The system's.
+    fn sync(&self, file: &File) -> io::Result<()>;
 }
 
 /// The disk itself.
@@ -55,6 +63,10 @@ impl FileOps for StdFileOps {
 
     fn replace(&self, from: &Path, to: &Path) -> io::Result<()> {
         fs::rename(from, to)
+    }
+
+    fn sync(&self, file: &File) -> io::Result<()> {
+        file.sync_data()
     }
 }
 
@@ -234,12 +246,16 @@ fn strictly_within(path: &Path, root: &Path) -> bool {
     within(path, root) && !within(root, path)
 }
 
-/// The system's text for an error, without Rust's " (os error N)".
+/// The system's text for an error, without Rust's " (os error N)"; on Windows without the
+/// message's trailing period and spaces, which CPython strips from `FormatMessageW`'s text.
 fn reason(error: &io::Error) -> String {
     let shown = error.to_string();
     if let Some(code) = error.raw_os_error() {
         let suffix = format!(" (os error {code})");
-        return shown.strip_suffix(&suffix).unwrap_or(&shown).to_owned();
+        let text = shown.strip_suffix(&suffix).unwrap_or(&shown);
+        #[cfg(windows)]
+        let text = text.trim_end_matches(|character: char| character <= ' ' || character == '.');
+        return text.to_owned();
     }
     if error.kind() == io::ErrorKind::InvalidInput && shown.contains("NUL byte") {
         return "embedded null byte".to_owned();
@@ -442,6 +458,7 @@ impl Folder {
             #[cfg(not(unix))]
             let _ = existing;
             file.write_all(text.as_bytes())?;
+            self.ops.sync(&file)?;
             drop(file);
             self.ops.replace(&temporary, &target)
         })();

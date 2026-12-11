@@ -115,34 +115,47 @@ impl RunningApi {
         // Open conversations are closed with 1012 at once, as uvicorn's shutdown closed them;
         // each then closes its session (its corrections' grace, its note).
         conversations.restart_all();
-        let served = if let Ok(served) = tokio::time::timeout_at(deadline, &mut serving).await {
-            served
-        } else {
+        let served = tokio::time::timeout_at(deadline, &mut serving).await.ok();
+        if served.is_none() {
             tracing::error!(
                 "Cancel {} running task(s), timeout graceful shutdown exceeded",
                 requests.running.load(Ordering::SeqCst)
             );
             requests.cancel.send_replace(true);
-            if let Ok(served) = tokio::time::timeout(CANCELLED_CLOSE, &mut serving).await {
-                served
-            } else {
-                serving.abort();
-                Ok(Ok(()))
-            }
-        };
-        if tokio::time::timeout_at(deadline, conversations.closed())
+        }
+        let closed = tokio::time::timeout_at(deadline, conversations.closed())
             .await
-            .is_err()
-        {
+            .is_ok();
+        if !closed {
             // Still closing at the deadline: dropped, their close's guard saves each note.
             conversations.abort_all();
-            let _ = tokio::time::timeout(CANCELLED_CLOSE, conversations.closed()).await;
         }
-        notes_written(NOTES_GRACE).await;
+        // The cancelled requests and the dropped conversations share one last window, so that
+        // the worst case stays under the lifeline's forced exit.
+        let cancelled_close = tokio::time::Instant::now() + CANCELLED_CLOSE;
+        let served = match served {
+            Some(served) => served,
+            None => {
+                if let Ok(served) = tokio::time::timeout_at(cancelled_close, &mut serving).await {
+                    served
+                } else {
+                    serving.abort();
+                    Ok(Ok(()))
+                }
+            }
+        };
+        if !closed {
+            let _ = tokio::time::timeout_at(cancelled_close, conversations.closed()).await;
+        }
         tracing::info!("Waiting for application shutdown.");
-        // The note-taker stops (its answered writes finish), and a running download stops and its
-        // files are cleaned up, before the clients and the database close.
-        tokio::join!(notebook.close(), resources.close());
+        // The notes of conversations cut short are written while the note-taker stops (its
+        // answered writes finish) and a running download stops and its files are cleaned up,
+        // before the clients and the database close: 12 + 1 + 5 s at worst.
+        tokio::join!(
+            notes_written(NOTES_GRACE),
+            notebook.close(),
+            resources.close()
+        );
         drop(resources);
         tracing::info!("Application shutdown complete.");
         match served {

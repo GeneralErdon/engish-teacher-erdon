@@ -28,8 +28,14 @@ type ObjId = usize;
 /// of many aliases to a long text would otherwise exhaust memory where Python read it).
 pub const MAX_TEXT: usize = 16 * 1024 * 1024;
 
-/// The refusal of a document past [`MAX_TEXT`], which `safe_load` reads no further.
+/// The refusal of a document past [`MAX_TEXT`] or [`MAX_MERGED_PAIRS`], which `safe_load` reads
+/// no further.
 pub const TOO_LARGE: &str = "the YAML's aliases repeat too much text";
+
+/// The most pairs one document's merges (`<<`) copy into the mappings that merge them (ruling:
+/// a mapping merging nine aliases of one merging nine more grows ninefold a level, past memory
+/// in a few hundred bytes, where Python only ran slowly). Six such levels still load.
+pub const MAX_MERGED_PAIRS: usize = 1_000_000;
 
 /// A Python object while it is built: collections refer to their items by identity.
 #[derive(Debug, Clone)]
@@ -99,6 +105,8 @@ struct Constructor {
     frame: usize,
     /// A collection's generator, which `construct_document` resumes to fill it.
     generator_frame: usize,
+    /// The pairs merges copied so far, against [`MAX_MERGED_PAIRS`].
+    merged: usize,
 }
 
 /// Python's recursion limit: a frame deeper than this raises `RecursionError`.
@@ -132,6 +140,7 @@ pub(crate) fn construct_after(
         nan: None,
         frame: 0,
         generator_frame: document_frame + 1,
+        merged: 0,
     };
     let data = constructor.object(document.root, document_frame + 1)?;
     while !constructor.fills.is_empty() {
@@ -587,7 +596,7 @@ impl Constructor {
                 Waiting::Mapping(value) => {
                     let value = *value;
                     call.waiting = Waiting::Nothing;
-                    call.merge.extend(self.pairs_of(value));
+                    call.merge.extend(self.merged_pairs(value, call.node)?);
                 }
                 Waiting::List {
                     subnodes,
@@ -596,7 +605,7 @@ impl Constructor {
                     in_flight,
                 } => {
                     if *in_flight {
-                        gathered.push(self.pairs_of(subnodes[*next]));
+                        gathered.push(self.merged_pairs(subnodes[*next], call.node)?);
                         *next += 1;
                         *in_flight = false;
                     }
@@ -668,12 +677,21 @@ impl Constructor {
         }
     }
 
-    /// A mapping node's pairs, as they are now.
-    fn pairs_of(&self, node: NodeId) -> Vec<(NodeId, NodeId)> {
-        match &self.nodes[node].kind {
-            NodeKind::Mapping(pairs) => pairs.clone(),
-            _ => Vec::new(),
+    /// A merged mapping node's pairs, as they are now, counted against [`MAX_MERGED_PAIRS`]
+    /// before they are copied; past it, [`TOO_LARGE`] at the mapping that merges them.
+    fn merged_pairs(
+        &mut self,
+        node: NodeId,
+        merging: NodeId,
+    ) -> Result<Vec<(NodeId, NodeId)>, YamlError> {
+        let NodeKind::Mapping(pairs) = &self.nodes[node].kind else {
+            return Ok(Vec::new());
+        };
+        self.merged = self.merged.saturating_add(pairs.len());
+        if self.merged > MAX_MERGED_PAIRS {
+            return Err(YamlError::marked(None, TOO_LARGE, self.start(merging)));
         }
+        Ok(pairs.clone())
     }
 
     /// The key a hashable object is, or `None` for a list, dict or set.
