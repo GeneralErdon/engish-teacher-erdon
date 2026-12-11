@@ -3,10 +3,11 @@
 //!
 //! The api is the production binary in services mode (`process_support::ApiSetup`: the real
 //! wiring and adapters, a settings database of its own), configured by `VT_*` variables alone, as
-//! Python's `start_api` configured `create_app`. `WireMock` (`tests/containers/conftest.py`'s image,
-//! one container per test, reset between the cases of a test as Python reset it between tests)
-//! imitates the providers, each under its own path prefix and answering only its own key, the
-//! stubs built at run time as Python built them:
+//! Python's `start_api` configured `create_app`. `WireMock` (`containers_support`, the harness the
+//! container tests share: `tests/containers/conftest.py`'s image, one container per test, reset
+//! between the cases of a test as Python reset it between tests) imitates the providers, each
+//! under its own path prefix and answering only its own key, the stubs built at run time as Python
+//! built them:
 //! - `/openai/v1`: the Chat Completions API (`chat/completions` streamed as SSE, `models`);
 //! - `/anthropic`: the Messages API (`/v1/messages` streamed as SSE, `/v1/models`);
 //! - `/ollama`: Ollama Cloud (`/api/tags`, and chat over `/v1/chat/completions`);
@@ -16,8 +17,6 @@
 //! Under a prefix, a request without its key gets a 401. No assertion prints a key.
 //!
 //! What changes:
-//! - The Notes task (the note-taker after each conversation, lines 584-586 and 600-602) waits for
-//!   milestone 3, as the Global Constraints rule: no Notes request is expected or awaited.
 //! - Python's caplog (DEBUG) is the api's own log here: `api.log` at `VT_LOG_LEVEL=DEBUG`, and
 //!   its console.
 //! - The stray `OPENAI_*` and `ANTHROPIC_*` variables are set on the api's process.
@@ -25,30 +24,24 @@
 //!
 //! Needs Docker: `cargo test -p vt-api --test containers_task_routing -- --ignored`.
 
+mod containers_support;
 mod process_support;
 mod ws_support;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use containers_support::{Mocked, Protocol, Seen, WireMock, anthropic_stream, sse};
 use process_support::{ApiProcess, ApiSetup, free_port};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use testcontainers::core::{IntoContainerPort, WaitFor};
-use testcontainers::runners::AsyncRunner;
-use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 use vt_api::adapters::http_client;
 use vt_contracts::llm::{
     ConnectionTestResult, ENVIRONMENT_PROVIDER_ID, LlmSettingsView, ModelList,
 };
 use vt_contracts::ws::{ErrorCode, ServerEvent, SessionReady};
 use ws_support::{Frame, Socket, code_name, kind_of, open};
-
-const WIREMOCK_IMAGE: &str = "wiremock/wiremock";
-const WIREMOCK_TAG: &str = "3.13.2-alpine";
-const WIREMOCK_PORT: u16 = 8080;
 
 /// Built, not literals: secret scanners flag key-like literals.
 fn environment_key() -> String {
@@ -78,7 +71,9 @@ const REPLY: &str = "Nice! What did you do there?";
 const LEARNER_SAID: &str = "I have went to the beach";
 /// In the corrections task's system prompt, never in the reply's.
 const CORRECTIONS_PROMPT: &str = "corrections as JSON";
-/// In the Notes pass's system prompt (milestone 3: never sent here).
+/// In the Notes pass's system prompt, and so in its retry. The note-taker sends it after every
+/// conversation here; its other prompts (checks, material) never come, since the mock's reply is
+/// no JSON and the Notes pass gives up.
 const NOTES_PROMPT: &str = "You take notes for an English learner";
 const TURN_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the socket stays silent before a test takes it that nothing more is coming.
@@ -110,169 +105,10 @@ fn reason_message(reason: &str) -> &'static str {
     }
 }
 
-// ---------------------------------------------------------------- WireMock
+// ---------------------------------------------------------------- what the mock received
 
-/// A running `WireMock` (<https://wiremock.org/docs/standalone/admin-api-reference/>).
-struct WireMock {
-    base_url: String,
-    http: reqwest::Client,
-    _container: ContainerAsync<GenericImage>,
-}
-
-impl WireMock {
-    async fn start() -> Self {
-        let container = GenericImage::new(WIREMOCK_IMAGE, WIREMOCK_TAG)
-            .with_exposed_port(WIREMOCK_PORT.tcp())
-            .with_wait_for(WaitFor::message_on_stdout("extensions:"))
-            .with_startup_timeout(Duration::from_mins(2))
-            .start()
-            .await
-            .expect("Docker runs WireMock");
-        let host = container.get_host().await.expect("WireMock's host");
-        let port = container
-            .get_host_port_ipv4(WIREMOCK_PORT)
-            .await
-            .expect("WireMock's port");
-        let mock = Self {
-            base_url: format!("http://{host}:{port}"),
-            http: http_client::client(false),
-            _container: container,
-        };
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let health = mock
-                .http
-                .get(format!("{}/__admin/health", mock.base_url))
-                .send()
-                .await;
-            if health.is_ok_and(|answer| answer.status().is_success()) {
-                return mock;
-            }
-            assert!(Instant::now() < deadline, "WireMock never got healthy");
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    }
-
-    /// Adds a stub mapping: `{"request": {...}, "response": {...}}`.
-    async fn stub(&self, mapping: Value) {
-        let answer = self
-            .http
-            .post(format!("{}/__admin/mappings", self.base_url))
-            .json(&mapping)
-            .send()
-            .await
-            .expect("WireMock answers");
-        assert!(
-            answer.status().is_success(),
-            "a stub refused: {}",
-            answer.status()
-        );
-    }
-
-    /// Removes every stub and empties the journal.
-    async fn reset(&self) {
-        let answer = self
-            .http
-            .post(format!("{}/__admin/reset", self.base_url))
-            .send()
-            .await
-            .expect("WireMock answers");
-        assert!(answer.status().is_success());
-    }
-
-    /// The request journal, oldest first.
-    async fn journal(&self) -> Vec<Seen> {
-        let answer: Value = self
-            .http
-            .get(format!("{}/__admin/requests", self.base_url))
-            .send()
-            .await
-            .expect("WireMock answers")
-            .json()
-            .await
-            .expect("the journal is JSON");
-        let mut seen: Vec<Seen> = answer["requests"]
-            .as_array()
-            .expect("the journal's requests")
-            .iter()
-            .map(Seen::from_entry)
-            .collect();
-        seen.reverse(); // WireMock lists the newest first
-        seen
-    }
-
-    /// Polls the journal until `condition` holds (panics after [`TURN_TIMEOUT`]).
-    async fn eventually(&self, condition: impl Fn(&[Seen]) -> bool, what: &str) {
-        let deadline = Instant::now() + TURN_TIMEOUT;
-        while !condition(&self.journal().await) {
-            assert!(Instant::now() < deadline, "Timed out waiting for {what}");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }
-}
-
-/// One request `WireMock` received, and its answer.
-#[derive(Debug, Clone)]
-struct Seen {
-    method: String,
-    /// With the query, if any.
-    url: String,
-    /// Names in lower case.
-    headers: BTreeMap<String, String>,
-    body: String,
-    status: u16,
-}
-
+/// What only the routing tests read from a request; the rest of [`Seen`] is the shared harness's.
 impl Seen {
-    fn from_entry(entry: &Value) -> Self {
-        let request = &entry["request"];
-        let headers = request["headers"]
-            .as_object()
-            .map(|headers| {
-                headers
-                    .iter()
-                    .map(|(name, value)| {
-                        let value = match value {
-                            Value::String(text) => text.clone(),
-                            Value::Array(values) => values
-                                .iter()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                            other => other.to_string(),
-                        };
-                        (name.to_ascii_lowercase(), value)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Self {
-            method: request["method"].as_str().unwrap_or_default().to_owned(),
-            url: request["url"].as_str().unwrap_or_default().to_owned(),
-            headers,
-            body: request["body"].as_str().unwrap_or_default().to_owned(),
-            status: entry["response"]["status"]
-                .as_u64()
-                .and_then(|status| u16::try_from(status).ok())
-                .unwrap_or_default(),
-        }
-    }
-
-    fn path(&self) -> &str {
-        self.url.split('?').next().unwrap_or_default()
-    }
-
-    /// The first path segment: whose server the request reached.
-    fn prefix(&self) -> &str {
-        self.path().split('/').nth(1).unwrap_or_default()
-    }
-
-    fn model(&self) -> Option<String> {
-        serde_json::from_str::<Value>(&self.body)
-            .ok()
-            .and_then(|body| body["model"].as_str().map(str::to_owned))
-    }
-
     /// Which task's prompt the request carried.
     fn task(&self) -> &'static str {
         if self.body.contains(NOTES_PROMPT) {
@@ -283,39 +119,9 @@ impl Seen {
             "conversation"
         }
     }
-
-    /// What its key headers carry (`x-api-key`, `authorization` without `Bearer `).
-    fn credentials(&self) -> Vec<String> {
-        ["x-api-key", "authorization"]
-            .iter()
-            .filter_map(|name| self.headers.get(*name))
-            .map(|value| value.strip_prefix("Bearer ").unwrap_or(value).to_owned())
-            .collect()
-    }
 }
 
 // ---------------------------------------------------------------- the mocked providers
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Protocol {
-    Openai,
-    Anthropic,
-    Ollama,
-}
-
-/// A provider `WireMock` imitates: its preset, where it lives, and the one key it accepts.
-#[derive(Clone)]
-struct Mocked {
-    /// Whose key it is; also the first segment of every path under it (`/<owner>/...`).
-    owner: &'static str,
-    /// Its name in the api's registry.
-    name: &'static str,
-    kind: &'static str,
-    protocol: Protocol,
-    /// The path of the base URL the user enters.
-    root: &'static str,
-    key: String,
-}
 
 fn environment() -> Mocked {
     Mocked {
@@ -377,32 +183,13 @@ fn registered() -> [Mocked; 3] {
     [openai(), anthropic(), ollama()]
 }
 
+/// What only the routing tests stub; the rest of [`Mocked`] is the shared harness's.
 impl Mocked {
-    fn base_url(&self, wiremock: &WireMock) -> String {
-        format!("{}{}", wiremock.base_url, self.root)
-    }
-
-    fn chat_path(&self) -> String {
-        match self.protocol {
-            Protocol::Anthropic => format!("{}/v1/messages", self.root),
-            Protocol::Ollama => format!("{}/v1/chat/completions", self.root),
-            Protocol::Openai => format!("{}/chat/completions", self.root),
-        }
-    }
-
     fn models_path(&self) -> String {
         match self.protocol {
             Protocol::Anthropic => format!("{}/v1/models", self.root),
             Protocol::Ollama => format!("{}/api/tags", self.root),
             Protocol::Openai => format!("{}/models", self.root),
-        }
-    }
-
-    fn with_key(&self) -> Value {
-        if self.protocol == Protocol::Anthropic {
-            json!({"X-Api-Key": {"equalTo": self.key}})
-        } else {
-            json!({"Authorization": {"equalTo": format!("Bearer {}", self.key)}})
         }
     }
 
@@ -481,65 +268,6 @@ impl Mocked {
         // the tests; what is under test is the error that reaches the user.
         json!({"status": status, "headers": {"x-should-retry": "false"}, "jsonBody": body})
     }
-}
-
-/// A Chat Completions stream: `text` in two chunks.
-fn sse(model: &str, text: &str) -> String {
-    let half = text.len() / 2;
-    let mut stream = String::new();
-    for part in [&text[..half], &text[half..]] {
-        let chunk = json!({
-            "id": "c",
-            "object": "chat.completion.chunk",
-            "created": 0,
-            "model": model,
-            "choices": [{"index": 0, "delta": {"content": part}, "finish_reason": null}],
-        });
-        let _ = write!(stream, "data: {chunk}\n\n");
-    }
-    stream + "data: [DONE]\n\n"
-}
-
-/// A Messages API stream with one text block.
-fn anthropic_stream(model: &str, text: &str) -> String {
-    let message = json!({
-        "id": "msg_1",
-        "type": "message",
-        "role": "assistant",
-        "content": [],
-        "model": model,
-        "stop_reason": null,
-        "stop_sequence": null,
-        "usage": {"input_tokens": 10, "output_tokens": 1},
-    });
-    let events = [
-        (
-            "message_start",
-            json!({"type": "message_start", "message": message}),
-        ),
-        (
-            "content_block_start",
-            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-        ),
-        (
-            "content_block_delta",
-            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}),
-        ),
-        (
-            "content_block_stop",
-            json!({"type": "content_block_stop", "index": 0}),
-        ),
-        (
-            "message_delta",
-            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 8}}),
-        ),
-        ("message_stop", json!({"type": "message_stop"})),
-    ];
-    let mut stream = String::new();
-    for (name, data) in &events {
-        let _ = write!(stream, "event: {name}\ndata: {data}\n\n");
-    }
-    stream
 }
 
 fn model_list(protocol: Protocol, models: &[&str]) -> Value {
@@ -883,7 +611,7 @@ fn strings(items: &[&str]) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs Docker"]
 async fn each_task_reaches_its_own_provider_and_model() {
-    // test_task_routing.py:570-602, without the Notes task (milestone 3).
+    // test_task_routing.py:570-602.
     let wiremock = WireMock::start().await;
     for mocked in [anthropic(), openai()] {
         mocked.refuses_other_keys(&wiremock).await;
@@ -903,6 +631,15 @@ async fn each_task_reaches_its_own_provider_and_model() {
         .turn(LEARNER_SAID, &["turn.metrics", "correction"])
         .await;
     session.end().await;
+    // Once the conversation is over, the note-taker asks the Notes task, and asks again when the
+    // answer is no JSON: how many of its requests have come by now is down to timing.
+    wiremock
+        .eventually(
+            |journal| journal.iter().any(|seen| seen.task() == "notes"),
+            "the note-taker",
+            TURN_TIMEOUT,
+        )
+        .await;
 
     let ready = session.ready();
     assert_eq!(
@@ -934,9 +671,8 @@ async fn each_task_reaches_its_own_provider_and_model() {
         .map(|item| item.suggestion.as_str())
         .collect();
     assert_eq!(suggestions, ["went"]);
-    let chats: Vec<(String, String, Option<String>)> = wiremock
-        .journal()
-        .await
+    let journal = wiremock.journal().await;
+    let chats: Vec<(String, String, Option<String>)> = journal
         .iter()
         .filter(|seen| seen.task() != "notes")
         .map(|seen| (seen.task().to_owned(), seen.path().to_owned(), seen.model()))
@@ -955,6 +691,19 @@ async fn each_task_reaches_its_own_provider_and_model() {
                 Some("m-corr".to_owned())
             ),
         ]
+    );
+    // Notes has no assignment: it follows the conversation ("Same as conversation").
+    let notes: BTreeSet<(String, Option<String>)> = journal
+        .iter()
+        .filter(|seen| seen.task() == "notes")
+        .map(|seen| (seen.path().to_owned(), seen.model()))
+        .collect();
+    assert_eq!(
+        notes,
+        BTreeSet::from([(
+            "/anthropic/v1/messages".to_owned(),
+            Some("m-conv".to_owned())
+        )])
     );
 }
 
@@ -1323,6 +1072,7 @@ async fn corrections_401_sends_corrections_failed_once() {
         .eventually(
             |journal| corrections_asked(journal).len() == 2,
             "the second turn's corrections",
+            TURN_TIMEOUT,
         )
         .await;
     session.drain().await;
