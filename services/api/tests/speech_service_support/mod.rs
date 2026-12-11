@@ -607,6 +607,9 @@ pub struct FakeFiles {
     /// Those cleanups that ran to their end.
     pub cleaned: Counter,
     cleanup_gate: Gate,
+    /// Calls of `download`, counted as they arrive, before [`FakeFiles::hold_start`]'s gate.
+    pub arrived: Counter,
+    start_gate: Gate,
 }
 
 /// Leaves the download's state as no download, however `download` ends (Python's `finally`).
@@ -641,6 +644,8 @@ impl FakeFiles {
             cleanups: Counter::default(),
             cleaned: Counter::default(),
             cleanup_gate: Gate::new(true),
+            arrived: Counter::default(),
+            start_gate: Gate::new(true),
         })
     }
 
@@ -713,6 +718,18 @@ impl FakeFiles {
         .await;
     }
 
+    /// A download that arrives waits for [`FakeFiles::let_start`] before the folder takes it on:
+    /// until then it is not running, `cancel()` finds nothing to stop, and `downloads()` leaves it
+    /// out.
+    pub fn hold_start(&self) {
+        self.start_gate.close();
+    }
+
+    /// Lets the downloads that arrived start, and the next ones at once.
+    pub fn let_start(&self) {
+        self.start_gate.open();
+    }
+
     /// The cleanup of a download that `cancel()` stops waits for [`FakeFiles::end_cleanup`].
     pub fn hold_cleanup(&self) {
         self.cleanup_gate.close();
@@ -741,6 +758,8 @@ impl ModelFiles for FakeFiles {
     }
 
     async fn download(&self, model_id: &str) -> Result<(), DownloadFailure> {
+        self.arrived.bump();
+        self.start_gate.passed().await;
         self.release.send_replace(false);
         self.cancelling.send_replace(false);
         lock(&self.downloads).push(model_id.to_owned());
