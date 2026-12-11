@@ -30,6 +30,30 @@ pub fn client(use_proxy: bool) -> reqwest::Client {
 /// Never: the TLS configuration is built from constants.
 #[must_use]
 pub fn client_with(use_proxy: bool, timeout: Duration) -> reqwest::Client {
+    builder(use_proxy)
+        .connect_timeout(timeout)
+        .read_timeout(timeout)
+        .build()
+        .expect("a client from a valid TLS configuration")
+}
+
+/// A client with only a connect timeout: for answers that take as long as their own request's
+/// total timeout says (transcriptions, model loads), past the 30 s other clients wait between
+/// reads.
+///
+/// # Panics
+/// Never: the TLS configuration is built from constants.
+#[must_use]
+pub fn long_answers(use_proxy: bool, connect: Duration) -> reqwest::Client {
+    builder(use_proxy)
+        .connect_timeout(connect)
+        .build()
+        .expect("a client from a valid TLS configuration")
+}
+
+/// rustls with ring and the Mozilla roots, `voice-tutor/<version>` as the user agent, no
+/// `Referer`, and the proxy variables only with `use_proxy`.
+fn builder(use_proxy: bool) -> reqwest::ClientBuilder {
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
@@ -40,19 +64,33 @@ pub fn client_with(use_proxy: bool, timeout: Duration) -> reqwest::Client {
     .expect("ring supports the default TLS versions")
     .with_root_certificates(roots)
     .with_no_client_auth();
-    let mut builder = reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
         .user_agent(concat!("voice-tutor/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(timeout)
-        .read_timeout(timeout)
         // httpx sent no `Referer` when it followed a redirect.
         .referer(false);
-    if !use_proxy {
-        builder = builder.no_proxy();
+    if use_proxy {
+        builder
+    } else {
+        builder.no_proxy()
     }
-    builder
-        .build()
-        .expect("a client from a valid TLS configuration")
+}
+
+/// The base URL as messages and paths use it: without its final slashes.
+pub(crate) fn trimmed(base_url: &url::Url) -> String {
+    base_url.as_str().trim_end_matches('/').to_owned()
+}
+
+/// [`trimmed`], taking the URL.
+pub(crate) fn into_base(base_url: url::Url) -> String {
+    without_final_slashes(String::from(base_url))
+}
+
+/// `text` without its final slashes.
+pub(crate) fn without_final_slashes(mut text: String) -> String {
+    let length = text.trim_end_matches('/').len();
+    text.truncate(length);
+    text
 }
 
 /// Sends the request `make` builds, once more on a connection error, a timeout, or an HTTP 408,
@@ -137,6 +175,18 @@ pub(crate) enum Refusal {
     Status(u16, String),
 }
 
+/// The answer to `request`, sent once (the speech clients never retried), if it is a 2xx.
+pub(crate) async fn successful_once(
+    request: RequestBuilder,
+    base_url: &str,
+) -> Result<Response, Refusal> {
+    let response = request
+        .send()
+        .await
+        .map_err(|error| Refusal::Transport(transport_error(&error, base_url)))?;
+    refused_unless_success(response, base_url).await
+}
+
 /// The answer to the request `make` builds (retried once as the SDKs did), if it is a 2xx.
 pub(crate) async fn successful(
     make: impl Fn() -> RequestBuilder,
@@ -145,6 +195,10 @@ pub(crate) async fn successful(
     let response = send_with_retry(make)
         .await
         .map_err(|error| Refusal::Transport(transport_error(&error, base_url)))?;
+    refused_unless_success(response, base_url).await
+}
+
+async fn refused_unless_success(response: Response, base_url: &str) -> Result<Response, Refusal> {
     if response.status().is_success() {
         return Ok(response);
     }

@@ -85,3 +85,22 @@ pub(crate) fn sdk_status_message(status: u16, body: &str) -> String {
         None => text.to_owned(),
     }
 }
+
+/// The error the `openai` SDK raised for a request that got no 2xx, as Python mapped it:
+/// the SDK's `Error code: …` text in the detail, `secret` kept out of it.
+pub(crate) fn sdk_error(
+    refusal: super::http_client::Refusal,
+    secret: Option<&str>,
+) -> ProviderError {
+    match refusal {
+        super::http_client::Refusal::Transport(error) => error,
+        super::http_client::Refusal::Status(status, text) => {
+            from_status(status, &sdk_status_message(status, &text), secret)
+        }
+    }
+}
+
+/// A body as Python's `json.loads` read it, in `serde_json`'s terms; `None` when it raised.
+pub(crate) fn python_json_body(text: &str) -> Option<serde_json::Value> {
+    python_json::loads(text).map(|value| python_json::to_serde(&value))
+}
