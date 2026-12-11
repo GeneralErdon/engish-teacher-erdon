@@ -6,6 +6,7 @@ pub mod exercise_checks;
 pub mod folder_cache;
 pub mod learner;
 pub mod llm;
+pub mod notebook;
 pub mod provider_gate;
 pub mod session_notebook;
 pub mod speech;

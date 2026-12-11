@@ -7,7 +7,7 @@ mod dotenv;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use url::Url;
@@ -561,8 +561,35 @@ fn http_url(text: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-/// A path as Python's `Path` writes it: no `.` parts, no trailing or repeated separators.
+/// A path as Python's `Path` writes it: no `.` parts, no trailing or repeated separators; on
+/// Unix, as `PurePosixPath`, a leading `//` (exactly two) stays.
 pub(crate) fn python_path(text: &str) -> PathBuf {
+    #[cfg(unix)]
+    {
+        let root = if text.starts_with("//") && !text.starts_with("///") {
+            "//"
+        } else if text.starts_with('/') {
+            "/"
+        } else {
+            ""
+        };
+        let parts: Vec<&str> = text
+            .split('/')
+            .filter(|part| !part.is_empty() && *part != ".")
+            .collect();
+        let written = format!("{root}{}", parts.join("/"));
+        PathBuf::from(if written.is_empty() { "." } else { &written })
+    }
+    #[cfg(not(unix))]
+    {
+        windows_path(text)
+    }
+}
+
+/// `PureWindowsPath`'s spelling, near enough: no `.` parts, no trailing or repeated separators.
+#[cfg(not(unix))]
+fn windows_path(text: &str) -> PathBuf {
+    use std::path::Component;
     let path: PathBuf = Path::new(text)
         .components()
         .filter(|part| *part != Component::CurDir)
