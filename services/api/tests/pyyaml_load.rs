@@ -48,6 +48,14 @@
 //!   links through the pure reader (983 through libyaml), and of `=` keys up to 978 (979).
 //! - Nesting deeper than `MAX_DEPTH` that libyaml reads is "the YAML is nested too deeply", with
 //!   no fallback to the pure reader (Task 2's ruling): Python loaded it.
+//!
+//! Aliases of a long text (Task 9's ruling): Python's aliases share one `str`, a `Value` copies
+//! it, so a small file of many aliases to a long text would exhaust memory where Python read it
+//! in milliseconds. The constructor counts the scalar text the value holds (texts, mapping keys
+//! too, integers' digits, binary data; each alias of a text again) and past `MAX_TEXT` (16 MiB)
+//! refuses with "the YAML's aliases repeat too much text", a `YAMLError` at the root node's
+//! start, from either reader, with no fallback. An alias of a collection shares it, as in
+//! Python, and its text counts once.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -58,6 +66,7 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::Value as Json;
 use vt_api::pydatetime::PyDateTime;
+use vt_api::pyyaml::construct::{MAX_TEXT, TOO_LARGE};
 use vt_api::pyyaml::event::{Event, EventKind};
 use vt_api::pyyaml::load::safe_load;
 use vt_api::pyyaml::pure::parser::Parser;
@@ -1013,4 +1022,135 @@ fn nesting_past_max_depth_is_refused_without_reading_it_again() {
         &format!("{}{}", "[".repeat(1000), "]".repeat(1000)),
     );
     assert_eq!(depth(&value), 1000);
+}
+
+// ---------------------------------------------------------------- aliases of a long text (ruling)
+
+const MIB: usize = 1024 * 1024;
+
+/// The budget of reading a mebibyte of text and refusing its aliases, unoptimised.
+const TEXT_BUDGET: Duration = Duration::from_secs(2);
+
+/// `s: &s <length letters>` and a list of `aliases` aliases of it: the keys `s` and `x` and
+/// `1 + aliases` copies of the text.
+fn aliased(length: usize, aliases: usize) -> String {
+    format!(
+        "s: &s {}\nx: [{}]\n",
+        "a".repeat(length),
+        vec!["*s"; aliases].join(", ")
+    )
+}
+
+fn read_in_time(name: &str, text: &str) -> Result<Value, YamlError> {
+    let started = Instant::now();
+    let outcome = safe_load(text);
+    let elapsed = started.elapsed();
+    assert!(elapsed < TEXT_BUDGET, "{name}: took {elapsed:?}");
+    outcome
+}
+
+/// Refused as [`TOO_LARGE`], a `YAMLError` at the root node's `[index, line, column]`.
+fn refused_as_too_large(name: &str, text: &str, root: [u64; 3]) {
+    match read_in_time(name, text) {
+        Ok(value) => panic!("{name}: read, {}", described(&value)),
+        Err(error) => assert!(
+            error.kind == ErrorKind::Yaml
+                && error.problem.as_deref() == Some(TOO_LARGE)
+                && marks(error.problem_mark.as_ref()) == Some(root)
+                && error.context.is_none()
+                && error.context_mark.is_none(),
+            "{name}: {}, not {TOO_LARGE:?} at {root:?}",
+            described_error(&error)
+        ),
+    }
+}
+
+#[test]
+fn max_text_is_16_mib_and_its_refusal_says_why() {
+    assert_eq!(MAX_TEXT, 16 * MIB);
+    assert_eq!(TOO_LARGE, "the YAML's aliases repeat too much text");
+}
+
+#[test]
+fn a_text_repeated_by_aliases_past_max_text_is_refused() {
+    // 31 MiB of copies: refused at the 15th alias.
+    refused_as_too_large("30 aliases of 1 MiB", &aliased(MIB, 30), [0, 0, 0]);
+    // Through pure PyYAML (libyaml refuses `%YAML 1.3`): its root starts after `---`.
+    refused_as_too_large(
+        "30 aliases of 1 MiB through pure PyYAML",
+        &format!("{PURE_ONLY}{}", aliased(MIB, 30)),
+        [14, 2, 0],
+    );
+    // A document that is a list, the aliases in mappings.
+    let text = format!(
+        "- &s {}\n- {}\n",
+        "b".repeat(MIB),
+        vec!["{k: *s}"; 20].join("\n- ")
+    );
+    refused_as_too_large("aliases as mapping values", &text, [0, 0, 0]);
+    // Binary data: 768 KiB of bytes (`aaa` is `YWFh`), 30 times.
+    let bytes = "YWFh".repeat(768 * 1024 / 3);
+    let text = format!(
+        "b: &b !!binary {bytes}\nx: [{}]\n",
+        vec!["*b"; 30].join(", ")
+    );
+    refused_as_too_large("30 aliases of 768 KiB of binary data", &text, [0, 0, 0]);
+}
+
+#[test]
+fn max_text_itself_is_read_and_one_byte_more_refused() {
+    // `s`, `x`, `p` and 15 copies of a mebibyte: 16 MiB less the pad's 3 bytes short.
+    let exactly = format!("{}p: {}\n", aliased(MIB, 14), "c".repeat(MIB - 3));
+    let value = match read_in_time("exactly MAX_TEXT", &exactly) {
+        Ok(value) => value,
+        Err(error) => panic!("exactly MAX_TEXT: {}", described_error(&error)),
+    };
+    let Value::Map(entries) = &value else {
+        panic!("exactly MAX_TEXT: {}", described(&value));
+    };
+    let lengths: Vec<String> = entries
+        .iter()
+        .map(|(key, item)| match item {
+            Value::Str(text) => format!("{}: {}", key.py_str(), text.len()),
+            Value::Seq(items) => format!("{}: {} items", key.py_str(), items.len()),
+            other => format!("{}: {}", key.py_str(), described(other)),
+        })
+        .collect();
+    assert_eq!(
+        lengths,
+        [
+            format!("s: {MIB}"),
+            "x: 14 items".to_owned(),
+            format!("p: {}", MIB - 3)
+        ]
+    );
+    let one_more = format!("{}p: {}\n", aliased(MIB, 14), "c".repeat(MIB - 2));
+    refused_as_too_large("MAX_TEXT and a byte", &one_more, [0, 0, 0]);
+}
+
+#[test]
+fn aliases_of_a_collection_share_its_text_and_are_read() {
+    // Python reads it, and the list's mebibyte counts once.
+    let text = format!(
+        "l: &l [{}]\nx: [{}]\n",
+        "a".repeat(MIB),
+        vec!["*l"; 30_000].join(", ")
+    );
+    let value = match read_in_time("30,000 aliases of a list", &text) {
+        Ok(value) => value,
+        Err(error) => panic!("30,000 aliases of a list: {}", described_error(&error)),
+    };
+    let Value::Map(entries) = &value else {
+        panic!("30,000 aliases of a list: {}", described(&value));
+    };
+    let Some((_, Value::Seq(items))) = entries.get(1) else {
+        panic!("30,000 aliases of a list: no x");
+    };
+    assert_eq!(items.len(), 30_000);
+    assert!(
+        items
+            .iter()
+            .all(|item| matches!(item, Value::Seq(inner) if inner.len() == 1)),
+        "every alias is the list"
+    );
 }
