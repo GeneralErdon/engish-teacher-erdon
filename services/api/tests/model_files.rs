@@ -59,6 +59,8 @@ use vt_contracts::speech::DownloadProgress;
 use wiremock::matchers::{any, method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
+mod support;
+
 const GOLDEN: &str = include_str!("golden/model_files.json");
 
 /// The Python tests' whole repository, its folder and its one file here.
@@ -5437,4 +5439,75 @@ async fn hub_heads(server: &MockServer) -> usize {
         .iter()
         .filter(|request| request.method.as_str() == "HEAD")
         .count()
+}
+
+// ---------------------------------------------------------------- audit: signed storage URLs
+
+/// A storage host's signed query: a credential for whoever holds the URL (nothing real).
+const SIGNED: &str = concat!(
+    "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=",
+    "feedfacefeedfacefeedfacefeedface",
+    "&Expires=1700000000"
+);
+
+/// A download whose `HEAD` sends it to a signed URL on the storage host, where each of its six
+/// tries fails as `step` says. Its refusal, and every line it logged.
+async fn signed_failure(step: fn() -> Step) -> (SpeechSettingsError, Vec<support::Line>) {
+    let fixture = Fixture::serving(&[model_repo()]).await;
+    let file = fixture.file(MODEL, MODEL_FILE);
+    let signed = format!("{}/blobs/{}?{SIGNED}", fixture.cdn.base, file.blob);
+    Mock::given(method("HEAD"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("Location", signed.as_str())
+                .insert_header("X-Linked-Etag", format!("\"{}\"", file.blob).as_str())
+                .insert_header("X-Linked-Size", TOTAL.to_string().as_str()),
+        )
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+    fixture.cdn.script(std::iter::repeat_with(step).take(6));
+    let files = fixture.files(false);
+
+    let (result, logs) = support::capture(files.download(MODEL)).await;
+
+    assert_eq!(
+        fixture.cdn.gets().len(),
+        6,
+        "every try reached the storage host"
+    );
+    (refusal(result), logs.lines())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transport_failure_never_shows_a_signed_url() {
+    // The 502 is what the speech service keeps as `last_error` and shows; it and the log say
+    // what failed, without the signed query. Python's httpx transport errors named no URL.
+    let (closed, cut) = tokio::join!(
+        signed_failure(Step::closed),
+        signed_failure(|| Step::cut_after(0)),
+    );
+
+    for (case, (error, lines)) in [("closed", closed), ("cut", cut)] {
+        assert_eq!(error.status, 502, "{case}");
+        assert!(
+            error.message.starts_with("Downloading org/m failed: "),
+            "{case}: {}",
+            error.message
+        );
+        for leak in ["?", "X-Amz", "feedface", "Expires="] {
+            assert!(!error.message.contains(leak), "{case}: {}", error.message);
+        }
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.text.contains("Downloading org/m failed")),
+            "{case}: the failure is logged: {lines:?}"
+        );
+        for line in &lines {
+            for leak in ["X-Amz", "feedface", "Expires="] {
+                assert!(!line.text.contains(leak), "{case}: {}", line.text);
+            }
+        }
+    }
 }
