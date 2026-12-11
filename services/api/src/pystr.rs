@@ -53,3 +53,36 @@ pub fn split_whitespace(text: &str) -> Vec<&str> {
 pub fn strip(text: &str) -> &str {
     text.trim_matches(is_space)
 }
+
+/// `str.splitlines(keepends)`: lines end at `\n`, `\r\n`, `\r`, `\x0b`, `\x0c`, `\x1c` to
+/// `\x1e`, NEL, LS and PS; a final line break opens no empty line.
+#[must_use]
+pub fn splitlines(text: &str, keepends: bool) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let after = match c {
+            '\r' => match chars.peek() {
+                Some(&(next, '\n')) => {
+                    chars.next();
+                    next + 1
+                }
+                _ => at + 1,
+            },
+            '\n' | '\u{b}' | '\u{c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}'
+            | '\u{2029}' => at + c.len_utf8(),
+            _ => continue,
+        };
+        lines.push(if keepends {
+            &text[start..after]
+        } else {
+            &text[start..at]
+        });
+        start = after;
+    }
+    if start < text.len() {
+        lines.push(&text[start..]);
+    }
+    lines
+}

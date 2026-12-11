@@ -5,6 +5,7 @@
 
 pub mod compose;
 pub mod construct;
+pub mod emit;
 pub mod event;
 pub mod libyaml;
 pub mod load;
