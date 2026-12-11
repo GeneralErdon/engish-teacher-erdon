@@ -3,6 +3,8 @@
 //! `-0` stay integers, `NaN`, `Infinity` and `-Infinity` are numbers, and a lone surrogate
 //! (`"\ud800"`) is a character.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
 
 /// The deepest nesting read: deeper bodies are not JSON here (Python stopped with a
@@ -322,6 +324,9 @@ impl Parser<'_> {
     fn object_entries(&mut self) -> Parsed<PyValue> {
         self.at += 1;
         let mut entries: Vec<(Vec<u32>, PyValue)> = Vec::new();
+        // Where each key sits in `entries`: a repeated key keeps its first place and takes the
+        // last value (a dict's order), found in constant time.
+        let mut places: HashMap<Vec<u32>, usize> = HashMap::new();
         self.whitespace();
         if self.peek() == Some('}') {
             self.at += 1;
@@ -341,9 +346,12 @@ impl Parser<'_> {
             self.at += 1;
             self.whitespace();
             let value = self.value()?;
-            match entries.iter_mut().find(|(known, _)| *known == key) {
-                Some((_, slot)) => *slot = value,
-                None => entries.push((key, value)),
+            match places.entry(key) {
+                Entry::Occupied(place) => entries[*place.get()].1 = value,
+                Entry::Vacant(place) => {
+                    entries.push((place.key().clone(), value));
+                    place.insert(entries.len() - 1);
+                }
             }
             self.whitespace();
             match self.peek() {

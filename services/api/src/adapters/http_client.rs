@@ -74,7 +74,12 @@ pub(crate) async fn send_with_retry(
     }
 }
 
+/// The SDKs asked only about an answer `raise_for_status` refused: a success is never sent again,
+/// whatever its `x-should-retry` says.
 fn should_retry(response: &Response) -> bool {
+    if response.status().is_success() {
+        return false;
+    }
     match response
         .headers()
         .get("x-should-retry")
