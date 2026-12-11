@@ -86,3 +86,20 @@ pub fn splitlines(text: &str, keepends: bool) -> Vec<&str> {
     }
     lines
 }
+
+/// `str.casefold()`: Unicode's default case folding.
+#[must_use]
+pub fn casefold(text: &str) -> String {
+    caseless::default_case_fold_str(text)
+}
+
+/// NFKD, without the characters `unicodedata.combining` gives a class other than 0: accents
+/// folded off, as `paths._slug` folds them.
+#[must_use]
+pub fn without_marks_nfkd(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization as _;
+    use unicode_normalization::char::canonical_combining_class;
+    text.nfkd()
+        .filter(|&c| canonical_combining_class(c) == 0)
+        .collect()
+}

@@ -2,4 +2,7 @@
 //! note, and the rest of the folder, arrive in milestone 3.
 
 pub mod frontmatter;
+pub mod guides;
+pub mod mistakes;
+pub mod paths;
 pub mod session;
