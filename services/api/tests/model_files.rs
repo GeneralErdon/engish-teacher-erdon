@@ -1791,7 +1791,7 @@ fn child_hub_defaults() {
     if !is_child() {
         return;
     }
-    let hub = Hub::from_env();
+    let hub = Hub::from_env().expect("the default endpoint");
     assert_eq!(
         hub.endpoint.as_str().trim_end_matches('/'),
         "https://huggingface.co"
@@ -1801,11 +1801,11 @@ fn child_hub_defaults() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hub_from_env_reads_hf_endpoint_and_hf_token() {
-    // `HF_ENDPOINT` loses its trailing slash and keeps its path; `HF_TOKEN` loses its
+    // `HF_ENDPOINT` loses its final slashes and keeps its path; `HF_TOKEN` loses its
     // whitespace and line breaks (`_clean_token`).
     let fixture = Fixture::start(&[model_repo()], false, "/mirror").await;
     let variables = [
-        ("HF_ENDPOINT", format!("{}/mirror/", fixture.server.uri())),
+        ("HF_ENDPOINT", format!("{}/mirror//", fixture.server.uri())),
         ("HF_TOKEN", format!(" \t{TOKEN}\r\n")),
     ];
 
@@ -1863,7 +1863,8 @@ async fn child_downloads_from_the_environments_hub() {
         return;
     }
     let (_dir, cache) = folder();
-    let files = HfModelFiles::new(cache, BTreeSet::new(), Hub::from_env(), false);
+    let hub = Hub::from_env().expect("the environment's endpoint");
+    let files = HfModelFiles::new(cache, BTreeSet::new(), hub, false);
 
     files
         .download(MODEL)
@@ -4997,4 +4998,301 @@ async fn a_download_that_ends_leaves_another_one_shown_and_cancellable() {
     assert_eq!(finish(second).await, Err(DownloadFailure::Cancelled));
     assert!(!fixture.repo(KOKORO_REPO).exists());
     second_gate.open();
+}
+
+// ---------------------------------------------------------------- audit: second rulings
+
+/// Each two requests `seconds` apart, and not much more (the system adds well under 1.5 s).
+fn assert_waited(requests: &[CdnRequest], seconds: &[u64]) {
+    assert_eq!(requests.len(), seconds.len() + 1, "{requests:?}");
+    for (pair, &wait) in requests.windows(2).zip(seconds) {
+        let gap = pair[1].at.duration_since(pair[0].at);
+        let least = Duration::from_secs(wait);
+        assert!(
+            gap >= least && gap < least + Duration::from_millis(1500),
+            "{gap:?} between two tries, not {wait} s"
+        );
+    }
+}
+
+/// `HF_ENDPOINT` values that are not an `http://` or `https://` URL with a host.
+const NOT_HTTP_ENDPOINTS: [&str; 6] = [
+    "hf-mirror.example",
+    "localhost:8080",
+    "ftp://x",
+    "ftp://x/",
+    "file:///srv/hub",
+    "http://",
+];
+
+#[test]
+fn hub_from_env_refuses_an_endpoint_that_is_not_an_http_url() {
+    // Ruling: it stops the api's start (Python failed each download; using huggingface.co
+    // instead of the endpoint asked for was worse).
+    for endpoint in NOT_HTTP_ENDPOINTS {
+        in_child(
+            "child_hub_refuses_its_endpoint",
+            &[("HF_ENDPOINT", endpoint.to_owned())],
+        );
+    }
+}
+
+#[test]
+#[ignore = "run by hub_from_env_refuses_an_endpoint_that_is_not_an_http_url, in a child process"]
+fn child_hub_refuses_its_endpoint() {
+    if !is_child() {
+        return;
+    }
+    let endpoint = std::env::var("HF_ENDPOINT").expect("an endpoint");
+
+    let error = Hub::from_env().expect_err("not an http(s) URL");
+
+    assert_eq!(
+        error,
+        format!("HF_ENDPOINT must be an http:// or https:// URL: '{endpoint}'.")
+    );
+}
+
+#[test]
+fn an_empty_hf_endpoint_is_huggingface_co() {
+    in_child("child_hub_defaults", &[("HF_ENDPOINT", String::new())]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn status_retries_start_over_with_each_resume() {
+    // Each resumed `http_get` had an `http_stream_backoff` of its own: after a dropped
+    // connection, a 429 waits 1 s again, not the 4 s the count had reached.
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    fixture.cdn.script([
+        Step::status(429),
+        Step::status(429),
+        Step::cut_after(300),
+        Step::status(429),
+    ]);
+
+    fixture
+        .fetch(MODEL)
+        .await
+        .expect("retried and resumed to the end");
+
+    let gets = fixture.cdn.gets();
+    assert_waited(&gets, &[1, 2, 1, 1]);
+    let file = fixture.file(MODEL, MODEL_FILE);
+    assert_eq!(
+        read(&fixture.repo(REPO).join("blobs").join(&file.blob)),
+        file.data
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_gives_408_and_429_their_five_retries_again() {
+    // Five 429s use up one backoff's retries; after the dropped connection, another 429 is
+    // retried still. `Retry-After: 0` keeps each wait to a second.
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    let limited = || Step::status_with(429, &[("Retry-After", "0")]);
+    fixture.cdn.script(std::iter::repeat_with(limited).take(5));
+    fixture.cdn.script([Step::cut_after(300), limited()]);
+
+    fixture
+        .fetch(MODEL)
+        .await
+        .expect("retried and resumed to the end");
+
+    let gets = fixture.cdn.gets();
+    assert_eq!(gets.len(), 8, "{gets:?}");
+    let file = fixture.file(MODEL, MODEL_FILE);
+    assert_eq!(
+        read(&fixture.repo(REPO).join("blobs").join(&file.blob)),
+        file.data
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spent_rate_limit_waits_its_reset_and_a_second_more() {
+    // `parse_ratelimit_headers`: on a 429, `RateLimit: "api";r=0;t=2` waits t + 1 s.
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    fixture
+        .cdn
+        .script([Step::status_with(429, &[("RateLimit", "\"api\";r=0;t=2")])]);
+
+    fixture.fetch(MODEL).await.expect("retried to the end");
+
+    assert_waited(&fixture.cdn.gets(), &[3]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spent_rate_limit_comes_before_retry_after() {
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    fixture.cdn.script([Step::status_with(
+        429,
+        &[("RateLimit", "\"api\";r=0;t=2"), ("Retry-After", "6")],
+    )]);
+
+    fixture.fetch(MODEL).await.expect("retried to the end");
+
+    assert_waited(&fixture.cdn.gets(), &[3]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limit_is_found_anywhere_in_its_header_and_the_backoff_still_doubles() {
+    // `_RATELIMIT_REGEX.search`, spaces allowed: 3 s. The backoff doubled after that wait, so
+    // a bare 429 then waits 2 s.
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    fixture.cdn.script([
+        Step::status_with(
+            429,
+            &[("RateLimit", "\"x\" ; junk, \"api\" ; r = 0 ; t = 2")],
+        ),
+        Step::status(429),
+    ]);
+
+    fixture.fetch(MODEL).await.expect("retried to the end");
+
+    assert_waited(&fixture.cdn.gets(), &[3, 2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limit_with_requests_left_or_unreadable_is_not_waited_for() {
+    // `r` is not 0: `Retry-After` decides (2 s). Its resource type unquoted: no match, so the
+    // backoff (2 s, doubled once) decides.
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    fixture.cdn.script([
+        Step::status_with(
+            429,
+            &[("RateLimit", "\"api\";r=4;t=9"), ("Retry-After", "1")],
+        ),
+        Step::status_with(429, &[("RateLimit", "api;r=0;t=9")]),
+    ]);
+
+    fixture.fetch(MODEL).await.expect("retried to the end");
+
+    assert_waited(&fixture.cdn.gets(), &[2, 2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_408_waits_its_retry_after_but_not_a_rate_limit() {
+    // A rate limit counts on a 429 only; `Retry-After` on either.
+    let fixture = Fixture::redirecting(&[model_repo()]).await;
+    fixture.cdn.script([
+        Step::status_with(408, &[("RateLimit", "\"api\";r=0;t=5")]),
+        Step::status_with(408, &[("Retry-After", "3")]),
+    ]);
+
+    fixture.fetch(MODEL).await.expect("retried to the end");
+
+    assert_waited(&fixture.cdn.gets(), &[1, 4]);
+}
+
+/// `X-Linked-Etag` values, as sent, that name no plain file once normalised.
+const UNNAMING_ETAGS: [&str; 7] = [
+    "\"\"",
+    "\".\"",
+    "\"..\"",
+    "W/\"..\"",
+    "\"../../escaped\"",
+    "\"a/b\"",
+    "\"/\"",
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_etag_that_cannot_name_a_file_is_refused_before_anything_is_written() {
+    for etag in UNNAMING_ETAGS {
+        let mut file = HubFile::lfs(MODEL_FILE, pattern(1, TOTAL));
+        file.linked = Some((etag.to_owned(), Some(TOTAL.to_string())));
+        let fixture = Fixture::serving(&[HubRepo::new(MODEL, REV, vec![file])]).await;
+        let url = format!(
+            "{}/{MODEL}/resolve/{REV}/{MODEL_FILE}",
+            fixture.server.uri()
+        );
+        let root = fixture
+            .cache
+            .parent()
+            .expect("the temporary folder")
+            .to_path_buf();
+
+        let fetched = fixture.fetch(MODEL).await;
+
+        let written: Vec<Entry> = tree(&root)
+            .into_iter()
+            .filter(|entry| entry.kind != "dir")
+            .collect();
+        assert!(written.is_empty(), "{etag}: {written:?}");
+        let expected = format!("Hugging Face sent an ETag that cannot name a file for {url}.");
+        assert_eq!(
+            fetched,
+            Err(DownloadError::Failed(expected.clone())),
+            "{etag}"
+        );
+
+        let error = refusal(fixture.files(false).download(MODEL).await);
+
+        let message = format!("Downloading org/m failed: {expected}");
+        assert_eq!(
+            error,
+            SpeechSettingsError {
+                status: 502,
+                message
+            },
+            "{etag}"
+        );
+        assert!(!fixture.repo(REPO).exists(), "{etag}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_etag_kept_in_git_that_cannot_name_a_file_is_refused_too() {
+    let mut file = HubFile::in_git("config.json", b"{}".to_vec());
+    file.etag = "\"..\"".to_owned();
+    let fixture = Fixture::serving(&[HubRepo::new(MODEL, REV, vec![file])]).await;
+    let url = format!("{}/{MODEL}/resolve/{REV}/config.json", fixture.server.uri());
+
+    let fetched = fixture.fetch(MODEL).await;
+
+    let expected = format!("Hugging Face sent an ETag that cannot name a file for {url}.");
+    assert_eq!(fetched, Err(DownloadError::Failed(expected)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backslash_names_no_file_on_windows_only() {
+    // On Linux `a\b` is one file name; on Windows it is a folder and a file.
+    let mut file = HubFile::in_git("config.json", b"{}".to_vec());
+    file.etag = "\"a\\b\"".to_owned();
+    let fixture = Fixture::serving(&[HubRepo::new(MODEL, REV, vec![file])]).await;
+
+    let fetched = fixture.fetch(MODEL).await;
+
+    if cfg!(windows) {
+        assert!(
+            matches!(fetched, Err(DownloadError::Failed(_))),
+            "{fetched:?}"
+        );
+    } else {
+        fetched.expect("a file name on this system");
+        assert_eq!(blob_names(&fixture.repo(REPO)), ["a\\b"]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_linked_headers_fall_back_as_python_s_or_did() {
+    // `X-Linked-Etag or ETag` and `X-Linked-Size or Content-Length`: an empty value counts as
+    // none, so the `ETag` names the blob and the `Content-Length` is the size.
+    let mut file = HubFile::lfs(MODEL_FILE, pattern(1, TOTAL));
+    file.linked = Some((String::new(), Some(String::new())));
+    let fixture = Fixture::serving(&[HubRepo::new(MODEL, REV, vec![file.clone()])]).await;
+    let named = file.etag.trim_matches('"').to_owned();
+    let repo = fixture.repo(REPO);
+    std::fs::create_dir_all(repo.join("blobs")).expect("blobs");
+    std::fs::write(
+        repo.join("blobs").join(format!("{named}.incomplete")),
+        &file.data,
+    )
+    .expect("a partial that is complete already");
+
+    fixture.fetch(MODEL).await.expect("the download");
+
+    assert!(
+        fixture.file_gets().await.is_empty(),
+        "the Content-Length said it was complete"
+    );
+    assert_eq!(blob_names(&repo), [named]);
 }
