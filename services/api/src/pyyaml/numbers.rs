@@ -229,7 +229,7 @@ pub fn py_float(text: &str) -> Result<f64, String> {
 /// CPython's `_PyUnicode_TransformDecimalAndSpaceToASCII`, which `int()` and `float()` read
 /// through: a white space past ASCII becomes a space, a decimal digit of any script its ASCII
 /// digit, and any other character past ASCII `?`, which no number holds.
-fn ascii_digits(text: &str) -> String {
+pub(crate) fn ascii_digits(text: &str) -> String {
     text.chars()
         .map(|c| {
             if c.is_ascii() {
@@ -262,6 +262,6 @@ fn decimal(c: char) -> Option<u8> {
 
 /// The ASCII white space C's `isspace` knows, which `int()` and `float()` strip: not `\x1c` to
 /// `\x1f`, which `str.strip()` also strips.
-fn c_strip(text: &str) -> &str {
+pub(crate) fn c_strip(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\u{b}', '\u{c}', '\r'])
 }

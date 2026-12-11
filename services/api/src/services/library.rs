@@ -10,30 +10,40 @@ use std::sync::Arc;
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde_json::{Map, Number, Value as Json};
 use vt_contracts::library::{
-    Dashboard, EntryKind, ExerciseItemView, ExerciseStats, GoalView, LibraryFile, LibraryTree,
-    MistakeView, NoteKind, Protection, RecentNote, SearchResult, SearchResults, SearchSnippet,
-    TreeEntry,
+    Dashboard, EntryKind, ExerciseItemView, ExerciseStats, FileWrite, GoalView, LibraryFile,
+    LibraryTree, MistakeView, MoveRequest, MoveResult, NoteKind, Protection, RecentNote,
+    SearchResult, SearchResults, SearchSnippet, TrashResult, TreeEntry,
 };
 
 use crate::domain::library::dashboard::{exercise_stats, streak, week_figures};
 use crate::domain::library::notes::{note_kind, note_title, version_of};
-use crate::domain::library::paths::{LibraryPathError, NOTE_SUFFIX, library_path, protection};
+use crate::domain::library::paths::{
+    LibraryPathError, NAME_MAX, NOTE_SUFFIX, library_path, protection,
+};
+use crate::domain::library::records::moved;
 use crate::domain::library::search::{fold, search};
 use crate::domain::notebook::exercises::filled_items;
 use crate::domain::notebook::frontmatter::{Meta, split_front_matter};
 use crate::domain::notebook::mistakes::key_counts;
-use crate::domain::notebook::paths::{PROGRESS_FILE, RelPath, exercises_path};
+use crate::domain::notebook::paths::{
+    PROGRESS_FILE, RelPath, SESSIONS_DIR, STATE_FILE, exercises_path,
+};
 use crate::domain::notebook::progress::{GoalStatus, read_progress};
 use crate::domain::notebook::session::{NoteStatus, read_session_meta};
+use crate::domain::notebook::state::dump_state;
 use crate::ports::StorageError;
-use crate::ports::notebook::{FileText, FolderError, FolderStore, Stamp};
+use crate::ports::notebook::{Expected, FileText, FolderError, FolderStore, Stamp};
 use crate::pydatetime::{date_isoformat, from_timestamp_utc};
 use crate::pyyaml::Value;
+use crate::pyyaml::numbers::{ascii_digits, c_strip};
+use crate::services::exercise_checks::{filled, with_verdicts, write_verdicts_guarded};
 use crate::services::folder_cache::{FolderCache, SearchView};
 use crate::services::notebook::{NoteTaker, NotebookService, read_state};
 use crate::services::notebook_worker::NotebookWorker;
 
 pub const GOALS_SHOWN: usize = 5;
+/// The refusal of a rename into another folder.
+pub const SAME_FOLDER: &str = "Rename keeps an entry in its folder.";
 pub const MISTAKES_SHOWN: usize = 5;
 pub const RECENT_SHOWN: usize = 8;
 
@@ -191,6 +201,60 @@ pub fn properties_json(meta: &Meta) -> Map<String, Json> {
         object.insert(key.clone(), convert(value, &mut left));
     }
     object
+}
+
+/// `_check_new_name`: a name the learner gives now (a new note or folder, a rename) is at most
+/// [`NAME_MAX`] characters; names already on disk are left as they are.
+///
+/// # Errors
+/// "The name is longer than 120 characters."
+pub fn check_new_name(path: &RelPath) -> Result<(), LibraryPathError> {
+    if path.name().chars().count() > NAME_MAX {
+        return Err(LibraryPathError(format!(
+            "The name is longer than {NAME_MAX} characters."
+        )));
+    }
+    Ok(())
+}
+
+/// Python's `int(text)`: white space and decimal digits of any script read as ASCII, the
+/// white space C knows stripped, a sign, digits with single underscores between them, at most
+/// 4300 digits; `None` where Python raised, or past `i128`.
+fn python_int(text: &str) -> Option<i128> {
+    let ascii = ascii_digits(text);
+    let stripped = c_strip(&ascii);
+    let (negative, unsigned) = match stripped.as_bytes().first() {
+        Some(b'-') => (true, &stripped[1..]),
+        Some(b'+') => (false, &stripped[1..]),
+        _ => (false, stripped),
+    };
+    let grouped = !unsigned.is_empty()
+        && unsigned
+            .split('_')
+            .all(|group| !group.is_empty() && group.bytes().all(|byte| byte.is_ascii_digit()));
+    if !grouped {
+        return None;
+    }
+    let digits: String = unsigned.chars().filter(|c| *c != '_').collect();
+    if digits.len() > 4300 {
+        return None;
+    }
+    let value: i128 = digits.parse().ok()?;
+    Some(if negative { -value } else { value })
+}
+
+/// `_stamp_of`: the stamp a version was built from (`None`: only if absent); one that cannot
+/// be read, or that no file can have, matches no file.
+#[must_use]
+pub fn stamp_of(version: Option<&str>) -> Expected {
+    let Some(version) = version else {
+        return Expected::Absent;
+    };
+    let (mtime, size) = version.split_once('-').unwrap_or((version, ""));
+    let stamp = python_int(mtime).zip(python_int(size).and_then(|size| u64::try_from(size).ok()));
+    stamp.map_or(Expected::Never, |(mtime_ns, size)| {
+        Expected::Stamp(Stamp { mtime_ns, size })
+    })
 }
 
 fn protection_of(path: &RelPath, kind: EntryKind) -> Protection {
@@ -351,6 +415,187 @@ impl LibraryService {
             notes_pending: meta.is_some_and(|meta| meta.notes == NoteStatus::Pending),
             protection: protection_of(path, EntryKind::File),
         })
+    }
+
+    async fn current(
+        &self,
+        store: &dyn FolderStore,
+        path: &RelPath,
+    ) -> Result<Option<LibraryFile>, FolderError> {
+        match store.read(path).await? {
+            Some(read) => Ok(Some(self.view(store, path, &read).await?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Writes the note only over the version it was based on (`None`: only if absent).
+    ///
+    /// # Errors
+    /// `Conflict` with the note as it is now; `Path`; the folder's, the database's.
+    pub async fn write(&self, body: FileWrite) -> Result<LibraryFile, LibraryError> {
+        let note = library_path(&body.path, true)?;
+        if body.version.is_none() {
+            check_new_name(&note)?;
+        }
+        let store = self.notebook.store().await?;
+        let expected = stamp_of(body.version.as_deref());
+        if !store
+            .write_if_unchanged(&note, &body.text, expected)
+            .await?
+        {
+            let current = self.current(&*store, &note).await?;
+            return Err(LibraryError::Conflict(Box::new(current)));
+        }
+        match self.current(&*store, &note).await? {
+            Some(current) => Ok(current),
+            // Deleted in the instant after the write.
+            None => Err(LibraryError::Conflict(Box::new(None))),
+        }
+    }
+
+    /// Makes a folder.
+    ///
+    /// # Errors
+    /// `Exists`, `Path`, the folder's, the database's.
+    pub async fn make_folder(&self, path: &str) -> Result<(), LibraryError> {
+        let folder = library_path(path, false)?;
+        check_new_name(&folder)?;
+        let store = self.notebook.store().await?;
+        match store.make_folder(&folder).await {
+            Ok(()) => Ok(()),
+            Err(error @ FolderError::Exists(_)) => Err(LibraryError::Exists(error.to_string())),
+            Err(other) => Err(other.into()),
+        }
+    }
+
+    /// `_kind`: the entry's kind from one scan; a file must be a note.
+    async fn kind(
+        &self,
+        store: &dyn FolderStore,
+        path: &RelPath,
+    ) -> Result<EntryKind, LibraryError> {
+        self.cache
+            .entries(store)
+            .await?
+            .into_iter()
+            .find(|entry| {
+                entry.path == *path && (entry.kind == EntryKind::Folder || is_note(&entry.path))
+            })
+            .map(|entry| entry.kind)
+            .ok_or_else(|| LibraryError::NotFound(format!("{path} does not exist.")))
+    }
+
+    /// Renames a note or a folder within its folder. The note-taker's records follow, under the
+    /// `state.json` lock, so it never takes the old name for a deletion.
+    ///
+    /// # Errors
+    /// `Path` (`SAME_FOLDER` among them), `NotFound`, `Protected`, `Exists`, the folder's, the
+    /// database's.
+    pub async fn move_entry(&self, body: MoveRequest) -> Result<MoveResult, LibraryError> {
+        let source = library_path(&body.source, false)?;
+        let target = library_path(&body.target, false)?;
+        if source.parent() != target.parent() {
+            return Err(LibraryPathError(SAME_FOLDER.to_owned()).into());
+        }
+        let store = self.notebook.store().await?;
+        let kind = self.kind(&*store, &source).await?;
+        if kind == EntryKind::File {
+            library_path(&body.target, true)?;
+        }
+        check_new_name(&target)?;
+        if let (Some(refused), _) = protection(&source, kind) {
+            return Err(LibraryError::Protected(refused.to_owned()));
+        }
+        {
+            let lock = self.notebook.state_lock();
+            let _changing = lock.lock().await;
+            match store.move_entry(&source, &target).await {
+                Ok(()) => {}
+                Err(error @ FolderError::Missing(_)) => {
+                    return Err(LibraryError::NotFound(error.to_string()));
+                }
+                Err(error @ FolderError::Exists(_)) => {
+                    return Err(LibraryError::Exists(error.to_string()));
+                }
+                Err(other) => return Err(other.into()),
+            }
+            let (state, broken) = read_state(&*store).await?;
+            if !broken && let Some(after) = moved(&state, &source, &target) {
+                store
+                    .write(&RelPath::new(STATE_FILE), &dump_state(&after))
+                    .await?;
+            }
+        }
+        if kind == EntryKind::File
+            && target.parent() == RelPath::new(SESSIONS_DIR)
+            && let Some(read) = store.read(&target).await?
+            && let Ok(Some(meta)) = read_session_meta(&target, &read.text, self.cache.zone())
+            && meta.notes == NoteStatus::Pending
+        {
+            self.worker.enqueue_notes(store.root(), target.clone());
+        }
+        Ok(MoveResult {
+            path: target.to_string(),
+        })
+    }
+
+    /// Moves the entry into `.trash/`: nothing is ever erased.
+    ///
+    /// # Errors
+    /// `NotFound`, `Protected`, `Path`, the folder's, the database's.
+    pub async fn delete(&self, path: &str) -> Result<TrashResult, LibraryError> {
+        let entry = library_path(path, false)?;
+        let store = self.notebook.store().await?;
+        let kind = self.kind(&*store, &entry).await?;
+        if let (_, Some(refused)) = protection(&entry, kind) {
+            return Err(LibraryError::Protected(refused.to_owned()));
+        }
+        match store.trash(&entry).await {
+            Ok(trashed) => Ok(TrashResult {
+                trashed_to: trashed.to_string(),
+            }),
+            Err(error @ FolderError::Missing(_)) => Err(LibraryError::NotFound(error.to_string())),
+            Err(other) => Err(other.into()),
+        }
+    }
+
+    /// Grades the exact answers now and hands the rest to the note-taker's Notes model.
+    ///
+    /// # Errors
+    /// `NotFound`, `Path`, the folder's, the database's.
+    pub async fn check(&self, path: &str) -> Result<LibraryFile, LibraryError> {
+        let note = library_path(path, true)?;
+        let store = self.notebook.store().await?;
+        if store.read(&note).await?.is_none() {
+            return Err(LibraryError::NotFound(format!("{note} does not exist.")));
+        }
+        let to_check = {
+            let lock = self.notebook.state_lock();
+            let _changing = lock.lock().await;
+            let (state, broken) = read_state(&*store).await?;
+            let (to_check, matched) = filled(&*store, &state, Some(&note)).await?;
+            let judged = if matched.is_empty() {
+                HashMap::new()
+            } else {
+                write_verdicts_guarded(&*store, &matched).await?
+            };
+            if !judged.is_empty() && !broken {
+                let (fresh, _) = read_state(&*store).await?;
+                store
+                    .write(
+                        &RelPath::new(STATE_FILE),
+                        &dump_state(&with_verdicts(fresh, &judged)),
+                    )
+                    .await?;
+            }
+            to_check
+        };
+        if !to_check.is_empty() {
+            self.worker.enqueue_check(store.root(), note.clone());
+        }
+        self.current(&*store, &note)
+            .await?
+            .ok_or_else(|| LibraryError::NotFound(format!("{note} does not exist.")))
     }
 
     async fn notes(&self, store: &dyn FolderStore) -> Result<Vec<Note>, FolderError> {
