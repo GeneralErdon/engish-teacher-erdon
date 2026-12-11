@@ -6,6 +6,7 @@ use http::header::CONTENT_TYPE;
 use http::{HeaderValue, StatusCode};
 use serde_json::json;
 use vt_contracts::llm::ProviderInUse;
+use vt_contracts::python::float_repr;
 use vt_contracts::validate::Issue;
 
 use crate::domain::llm::SettingsError;
@@ -43,8 +44,8 @@ pub(crate) fn json_response(status: StatusCode, body: &impl serde::Serialize) ->
 }
 
 /// A JSON answer as Starlette's `JSONResponse` writes one (`json.dumps`, compact): as
-/// [`json_response`], but a float in exponent form as Python's `repr()` writes it, its exponent
-/// signed and at least two digits long (`1e-07`, where pydantic writes `1e-7`).
+/// [`json_response`], but a float as Python's `repr()` writes it (`1e-05`, where pydantic writes
+/// `0.00001`).
 pub(crate) fn dumps_response(status: StatusCode, body: &impl serde::Serialize) -> Response {
     let mut bytes = Vec::new();
     let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, PythonFloats);
@@ -58,7 +59,7 @@ pub(crate) fn dumps_response(status: StatusCode, body: &impl serde::Serialize) -
     response
 }
 
-/// `json.dumps`' floats: `float.__repr__`.
+/// `json.dumps`' floats: `float.__repr__` (a JSON value holds no NaN or infinity).
 struct PythonFloats;
 
 impl serde_json::ser::Formatter for PythonFloats {
@@ -67,23 +68,7 @@ impl serde_json::ser::Formatter for PythonFloats {
         writer: &mut W,
         value: f64,
     ) -> std::io::Result<()> {
-        let mut text = Vec::new();
-        serde_json::ser::CompactFormatter.write_f64(&mut text, value)?;
-        let Some(at) = text.iter().position(|byte| matches!(byte, b'e' | b'E')) else {
-            return writer.write_all(&text);
-        };
-        let (mantissa, exponent) = (&text[..at], &text[at + 1..]);
-        let (sign, digits) = match exponent.split_first() {
-            Some((b'-', digits)) => (b'-', digits),
-            Some((b'+', digits)) => (b'+', digits),
-            _ => (b'+', exponent),
-        };
-        writer.write_all(mantissa)?;
-        writer.write_all(&[b'e', sign])?;
-        if digits.len() < 2 {
-            writer.write_all(b"0")?;
-        }
-        writer.write_all(digits)
+        writer.write_all(float_repr(value).as_bytes())
     }
 }
 
