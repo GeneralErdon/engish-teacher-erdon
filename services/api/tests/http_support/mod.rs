@@ -1,6 +1,11 @@
-//! The HTTP tests' helpers (`http_app`, `learner_api`, `llm_api`, `speech_api`, `contract`): the
-//! app on a real port ([`spawn_app`]), its logs, and containers built from the fakes of
-//! `super::support`.
+//! The HTTP tests' helpers (`http_app`, `learner_api`, `llm_api`, `speech_api`, `notebook_api`,
+//! `library_api`, `contract`): the app on a real port ([`spawn_app`]), its logs, and containers
+//! built from the fakes of `super::support`.
+//!
+//! Every container carries the learning folder as `build_container` wires it ([`learning`]): the
+//! real notebook service, note-taker and library over a real folder in a temporary directory,
+//! which lives as long as the container does. The note-taker is not running unless a test starts
+//! it (`NotebookService::start`).
 //!
 //! Every JSON answer of a documented operation is recorded, and checked against the committed
 //! `OpenAPI` document when the app is dropped ([`contract_violations`]).
@@ -27,8 +32,10 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tracing::instrument::WithSubscriber as _;
 use url::Url;
+use vt_api::adapters::folder_browser::LocalFolderBrowser;
 use vt_api::adapters::hf_download::{Hub, repo_folder_name};
 use vt_api::adapters::http_client;
+use vt_api::adapters::local_folder::LocalFolderStore;
 use vt_api::adapters::model_files::HfModelFiles;
 use vt_api::adapters::openai_stt::OpenAiSpeechToText;
 use vt_api::adapters::openai_tts::{OpenAiTextToSpeech, TtsOptions};
@@ -41,14 +48,23 @@ use vt_api::app::router;
 use vt_api::config::Settings;
 use vt_api::container::{Container, Resources, StartError, build_container};
 use vt_api::domain::llm::environment_config;
+use vt_api::domain::notebook::paths::RelPath;
 use vt_api::domain::speech::{DEFAULT_GPU_MODEL, single_file_repos, split_model_id};
 use vt_api::http::openapi::DOCUMENT;
+use vt_api::ports::notebook::{
+    Entry, Expected, FileText, FolderBrowser, FolderError, FolderStore, FolderStoreFactory, Homes,
+    NotebookSettingsRepository, ProviderWait,
+};
 use vt_api::ports::speech::{ModelFiles, SpeechSettingsRepository};
+use vt_api::pydatetime::system_zone;
 use vt_api::secret::Secret;
+use vt_api::services::folder_cache::FolderCache;
 use vt_api::services::learner::LearnerService;
+use vt_api::services::library::{LibraryService, LibraryWorker};
 use vt_api::services::llm::{LlmDeps, LlmService};
+use vt_api::services::notebook::{NoteTaker, NotebookDeps, NotebookService};
+use vt_api::services::notebook_worker::{NotebookWorker, WorkerDeps};
 use vt_api::services::provider_gate::ProviderGate;
-use vt_api::services::session_notebook::GateOnlyNotebook;
 use vt_api::services::speech::{Clock, SpeechDeps, SpeechService};
 use vt_contracts::learner::{CefrLevel, ExplanationLanguage, LearnerProfile};
 use vt_contracts::llm::ProviderKind;
@@ -57,8 +73,8 @@ use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::support::{
-    BrokenStore, Logs, MemoryLearnerRepository, MemoryRepository, MemorySpeechRepository,
-    ScriptedFactory, capture_into, sequential_ids,
+    BrokenStore, Logs, MemoryLearnerRepository, MemoryNotebookSettings, MemoryRepository,
+    MemorySpeechRepository, ScriptedFactory, capture_into, sequential_ids,
 };
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -189,10 +205,15 @@ pub fn spawn_app_with(
 
 /// Serves `app` as [`spawn_app`] serves the api's router.
 pub fn serve(app: axum::Router) -> TestApp {
+    serve_on(app, 2)
+}
+
+/// Serves `app` on a runtime of `workers` worker threads (and the blocking ones).
+pub fn serve_on(app: axum::Router, workers: usize) -> TestApp {
     let logs = Logs::default();
     let dispatch = dispatch_into(&logs);
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(workers)
         .enable_all()
         .on_thread_start(move || {
             // For the thread's whole life: a guard dropped would restore the previous default.
@@ -481,6 +502,267 @@ pub const NATIVE_LANGUAGE: &str = "es";
 pub const FAKE_ENV_URL: &str = "http://llm:8080/v1";
 pub const FAKE_ENV_MODEL: &str = "gemma-3-4b-it-q4";
 
+// ---------------------------------------------------------------- the learning folder
+
+/// The users' homes as given: `~` is `home`, and no `~name` has one.
+pub struct GivenHome(pub Option<PathBuf>);
+
+impl Homes for GivenHome {
+    fn home(&self) -> Option<PathBuf> {
+        self.0.clone()
+    }
+
+    fn user_home(&self, _name: &str) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// What the learning folder of a container is built on, besides the LLM and learner services
+/// and the gate.
+pub struct LearningSetup {
+    /// `VT_NOTES_DIR`: the folder in use while no other is saved.
+    pub notes_dir: PathBuf,
+    pub settings: Arc<dyn NotebookSettingsRepository>,
+    /// Settings' folder browser: the local disk's, or none.
+    pub browser: Option<Arc<dyn FolderBrowser>>,
+    pub homes: Arc<dyn Homes>,
+    /// The api's working folder.
+    pub cwd: PathBuf,
+    /// The temporary folder the paths above are in, kept as long as the folder stores are.
+    pub keep: Option<Arc<TempDir>>,
+    /// The folders: the local disk's ([`local_disk`]), or a test's.
+    pub folders: FolderStoreFactory,
+}
+
+/// The local disk's folders, as the api makes them (`LocalFolderStore`).
+pub fn local_disk() -> FolderStoreFactory {
+    Arc::new(|root: &Path| -> Arc<dyn FolderStore> {
+        Arc::new(LocalFolderStore::new(root.to_path_buf()))
+    })
+}
+
+impl LearningSetup {
+    /// In a temporary folder of its own: `VT_NOTES_DIR` is `<folder>/notes` (not created), the
+    /// api runs in `<folder>`, and its user's home is `<folder>/home` (not created); the local
+    /// disk's folder browser.
+    pub fn in_temporary_folder(settings: Arc<dyn NotebookSettingsRepository>) -> Self {
+        let folder = Arc::new(TempDir::new().expect("a temporary folder"));
+        Self {
+            notes_dir: folder.path().join("notes"),
+            settings,
+            browser: Some(Arc::new(LocalFolderBrowser)),
+            homes: Arc::new(GivenHome(Some(folder.path().join("home")))),
+            cwd: folder.path().to_path_buf(),
+            keep: Some(folder),
+            folders: local_disk(),
+        }
+    }
+
+    /// The temporary folder the paths are in, when there is one.
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.keep.as_ref().map(|folder| folder.path().to_path_buf())
+    }
+}
+
+/// The notebook, its note-taker and the library.
+pub struct Learning {
+    pub notebook: Arc<NotebookService>,
+    pub worker: Arc<NotebookWorker>,
+    pub library: Arc<LibraryService>,
+}
+
+/// The learning folder as `container.py`'s `_notebook` wires it: the note-taker built first,
+/// reading Automatic material from the settings; one `gate`, one `state.json` lock and one read
+/// cache for the service, the note-taker and the library. Ids are `w1`, `r2`…: the note-taker's
+/// and the service's from one count.
+pub fn learning(
+    llm: &Arc<LlmService>,
+    learner: &Arc<LearnerService>,
+    gate: &Arc<ProviderGate>,
+    setup: LearningSetup,
+) -> Learning {
+    let keep = setup.keep;
+    let stores = setup.folders;
+    let folders: FolderStoreFactory = Arc::new(move |root: &Path| -> Arc<dyn FolderStore> {
+        let _kept = &keep;
+        stores(root)
+    });
+    let state_lock = Arc::new(tokio::sync::Mutex::new(()));
+    let cache = Arc::new(FolderCache::new(system_zone()));
+    let now: Arc<dyn Fn() -> chrono::DateTime<chrono::FixedOffset> + Send + Sync> =
+        Arc::new(|| chrono::Local::now().fixed_offset());
+    let ids = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+    let count = |prefix: &'static str| -> Arc<dyn Fn() -> String + Send + Sync> {
+        let ids = Arc::clone(&ids);
+        Arc::new(move || {
+            format!(
+                "{prefix}{}",
+                ids.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            )
+        })
+    };
+    let settings = Arc::clone(&setup.settings);
+    let worker = NotebookWorker::new(WorkerDeps {
+        llm: Arc::clone(llm),
+        learner: Arc::clone(learner),
+        folders: Arc::clone(&folders),
+        gate: Arc::clone(gate) as Arc<dyn ProviderWait>,
+        auto_material: Arc::new(move || {
+            let settings = Arc::clone(&settings);
+            Box::pin(async move {
+                Ok(settings
+                    .load()
+                    .await?
+                    .is_some_and(|saved| saved.auto_material))
+            })
+        }),
+        now: Arc::clone(&now),
+        new_id: count("w"),
+        state_lock: Arc::clone(&state_lock),
+        cache: Arc::clone(&cache),
+    });
+    let notebook = NotebookService::new(NotebookDeps {
+        repository: setup.settings,
+        folders,
+        default_folder: setup.notes_dir,
+        worker: Arc::clone(&worker) as Arc<dyn NoteTaker>,
+        gate: Arc::clone(gate),
+        now: Arc::clone(&now),
+        new_id: count("r"),
+        state_lock,
+        cache: Arc::clone(&cache),
+        browser: setup.browser,
+        homes: setup.homes,
+        cwd: setup.cwd,
+    });
+    let library = LibraryService::new(
+        Arc::clone(&notebook),
+        Arc::clone(&worker) as Arc<dyn LibraryWorker>,
+        cache,
+        now,
+    );
+    Learning {
+        notebook,
+        worker,
+        library,
+    }
+}
+
+/// The container of these services, the gate and the learning folder.
+pub fn container_with(
+    llm: Arc<LlmService>,
+    learner: Arc<LearnerService>,
+    speech: Arc<SpeechService>,
+    gate: Arc<ProviderGate>,
+    learning: &Learning,
+) -> Container {
+    Container {
+        llm,
+        learner,
+        speech,
+        gate,
+        notebook: Arc::clone(&learning.notebook),
+        library: Arc::clone(&learning.library),
+    }
+}
+
+/// A local folder in a race: reading `read`'s path, or writing `write`'s, fails with its error
+/// (another app making or removing that entry in the instant between the service's look and
+/// its step). Everything else is the local disk's.
+pub struct RacingStore {
+    inner: LocalFolderStore,
+    read: Option<(RelPath, FolderError)>,
+    write: Option<(RelPath, FolderError)>,
+}
+
+impl RacingStore {
+    /// The factory of these stores.
+    pub fn factory(
+        read: Option<(&str, FolderError)>,
+        write: Option<(&str, FolderError)>,
+    ) -> FolderStoreFactory {
+        let read = read.map(|(path, error)| (RelPath::new(path), error));
+        let write = write.map(|(path, error)| (RelPath::new(path), error));
+        Arc::new(move |root: &Path| -> Arc<dyn FolderStore> {
+            Arc::new(Self {
+                inner: LocalFolderStore::new(root.to_path_buf()),
+                read: read.clone(),
+                write: write.clone(),
+            })
+        })
+    }
+
+    fn failing(
+        planted: Option<&(RelPath, FolderError)>,
+        path: &RelPath,
+    ) -> Result<(), FolderError> {
+        match planted {
+            Some((at, error)) if at == path => Err(error.clone()),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FolderStore for RacingStore {
+    fn root(&self) -> &Path {
+        self.inner.root()
+    }
+
+    async fn ensure(&self) -> Result<(), FolderError> {
+        self.inner.ensure().await
+    }
+
+    async fn read(&self, path: &RelPath) -> Result<Option<FileText>, FolderError> {
+        Self::failing(self.read.as_ref(), path)?;
+        self.inner.read(path).await
+    }
+
+    async fn write(&self, path: &RelPath, text: &str) -> Result<(), FolderError> {
+        Self::failing(self.write.as_ref(), path)?;
+        self.inner.write(path, text).await
+    }
+
+    async fn write_if_unchanged(
+        &self,
+        path: &RelPath,
+        text: &str,
+        expected: Expected,
+    ) -> Result<bool, FolderError> {
+        Self::failing(self.write.as_ref(), path)?;
+        self.inner.write_if_unchanged(path, text, expected).await
+    }
+
+    async fn list(
+        &self,
+        directory: &RelPath,
+        recursive: bool,
+    ) -> Result<Vec<RelPath>, FolderError> {
+        self.inner.list(directory, recursive).await
+    }
+
+    async fn scan(&self, directory: &RelPath, recursive: bool) -> Result<Vec<Entry>, FolderError> {
+        self.inner.scan(directory, recursive).await
+    }
+
+    async fn make_folder(&self, path: &RelPath) -> Result<(), FolderError> {
+        Self::failing(self.write.as_ref(), path)?;
+        self.inner.make_folder(path).await
+    }
+
+    async fn move_entry(&self, source: &RelPath, target: &RelPath) -> Result<(), FolderError> {
+        Self::failing(self.write.as_ref(), target)?;
+        self.inner.move_entry(source, target).await
+    }
+
+    async fn trash(&self, path: &RelPath) -> Result<RelPath, FolderError> {
+        Self::failing(self.write.as_ref(), path)?;
+        self.inner.trash(path).await
+    }
+}
+
+// ---------------------------------------------------------------- containers on fakes
+
 /// A container on fakes, and the fakes, to script or inspect.
 pub struct FakeContainer {
     pub container: Arc<Container>,
@@ -491,38 +773,47 @@ pub struct FakeContainer {
     pub speech_settings: Arc<MemorySpeechRepository>,
     /// The container's provider gate, shared with its notebook.
     pub gate: Arc<ProviderGate>,
-    /// The container's notebook: milestone 2's stand-in, whose saved records are kept.
-    pub notebook: Arc<GateOnlyNotebook>,
+    /// The container's notebook: the real service, its note-taker not running.
+    pub notebook: Arc<NotebookService>,
+    pub worker: Arc<NotebookWorker>,
+    pub library: Arc<LibraryService>,
+    /// Where the notebook keeps its settings.
+    pub notebook_settings: Arc<MemoryNotebookSettings>,
+    /// The temporary folder of the learning folder ([`LearningSetup::in_temporary_folder`]).
+    pub folder: PathBuf,
+    /// `VT_NOTES_DIR`: `<folder>/notes`, not created.
+    pub notes_dir: PathBuf,
 }
 
-/// A container of `llm`, `learner` and `speech`, with a provider gate of its own and milestone
-/// 2's notebook on that gate ([`GateOnlyNotebook`]).
+/// A container of `llm`, `learner` and `speech`, with a provider gate of its own and the
+/// learning folder on that gate, in a temporary folder ([`LearningSetup::in_temporary_folder`]),
+/// its settings in memory.
 pub fn container_of(
     llm: Arc<LlmService>,
     learner: Arc<LearnerService>,
     speech: Arc<SpeechService>,
 ) -> Container {
     let gate = Arc::new(ProviderGate::new());
-    let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
-    Container {
-        llm,
-        learner,
-        speech,
-        gate,
-        notebook,
-    }
+    let learning = learning(
+        &llm,
+        &learner,
+        &gate,
+        LearningSetup::in_temporary_folder(MemoryNotebookSettings::new()),
+    );
+    container_with(llm, learner, speech, gate, &learning)
 }
 
 /// The LLM service over a [`MemoryRepository`] and a [`ScriptedFactory`] (the environment's
 /// provider: [`FAKE_ENV_URL`], [`FAKE_ENV_MODEL`], no key; ids `p1`, `p2`…), the learner service
 /// over a [`MemoryLearnerRepository`] ([`learner_environment`], [`NATIVE_LANGUAGE`]), the speech
-/// service with no server running over a [`MemorySpeechRepository`] ([`quiet_speech`]), and a
-/// [`GateOnlyNotebook`] on the container's gate.
+/// service with no server running over a [`MemorySpeechRepository`] ([`quiet_speech`]), and the
+/// learning folder on the container's gate, in a temporary folder
+/// ([`LearningSetup::in_temporary_folder`]), its settings in a [`MemoryNotebookSettings`].
 pub fn fake_container() -> FakeContainer {
     let factory = ScriptedFactory::new();
     let llm_settings = MemoryRepository::new();
     let learner_profile = MemoryLearnerRepository::new();
-    let llm = LlmService::new(LlmDeps {
+    let llm = Arc::new(LlmService::new(LlmDeps {
         repository: llm_settings.clone(),
         chat_models: factory.clone(),
         environment: environment_config(
@@ -534,33 +825,44 @@ pub fn fake_container() -> FakeContainer {
         ),
         new_id: sequential_ids(),
         warm_up: None,
-    });
-    let learner = LearnerService::new(
+    }));
+    let learner = Arc::new(LearnerService::new(
         learner_profile.clone(),
         learner_environment(),
         NATIVE_LANGUAGE.to_owned(),
-    );
+    ));
     let speech_settings = MemorySpeechRepository::new();
     let gate = Arc::new(ProviderGate::new());
-    let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
+    let notebook_settings = MemoryNotebookSettings::new();
+    let setup = LearningSetup::in_temporary_folder(notebook_settings.clone());
+    let folder = setup.folder().expect("a temporary folder");
+    let notes_dir = setup.notes_dir.clone();
+    let learning = learning(&llm, &learner, &gate, setup);
+    let container = container_with(
+        llm,
+        learner,
+        quiet_speech(speech_settings.clone()),
+        Arc::clone(&gate),
+        &learning,
+    );
     FakeContainer {
-        container: Arc::new(Container {
-            llm: Arc::new(llm),
-            learner: Arc::new(learner),
-            speech: quiet_speech(speech_settings.clone()),
-            gate: Arc::clone(&gate),
-            notebook: notebook.clone(),
-        }),
+        container: Arc::new(container),
         factory,
         llm_settings,
         learner_profile,
         speech_settings,
         gate,
-        notebook,
+        notebook: learning.notebook,
+        worker: learning.worker,
+        library: learning.library,
+        notebook_settings,
+        folder,
+        notes_dir,
     }
 }
 
-/// A container whose stores always fail ([`BrokenStore`]), the speech settings' included.
+/// A container whose stores always fail ([`BrokenStore`]), the speech and notebook settings'
+/// included.
 pub fn broken_container() -> Arc<Container> {
     let llm = LlmService::new(LlmDeps {
         repository: Arc::new(BrokenStore),
@@ -575,15 +877,25 @@ pub fn broken_container() -> Arc<Container> {
         new_id: sequential_ids(),
         warm_up: None,
     });
-    let learner = LearnerService::new(
+    let learner = Arc::new(LearnerService::new(
         Arc::new(BrokenStore),
         learner_environment(),
         NATIVE_LANGUAGE.to_owned(),
+    ));
+    let llm = Arc::new(llm);
+    let gate = Arc::new(ProviderGate::new());
+    let learning = learning(
+        &llm,
+        &learner,
+        &gate,
+        LearningSetup::in_temporary_folder(Arc::new(BrokenStore)),
     );
-    Arc::new(container_of(
-        Arc::new(llm),
-        Arc::new(learner),
+    Arc::new(container_with(
+        llm,
+        learner,
         quiet_speech(Arc::new(BrokenStore)),
+        gate,
+        &learning,
     ))
 }
 

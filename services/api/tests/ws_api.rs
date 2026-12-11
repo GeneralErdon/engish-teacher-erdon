@@ -1,8 +1,9 @@
 //! `/ws/session` end to end, translated from `tests/integration/test_ws_api.py`, through a real
 //! WebSocket client (`tokio-tungstenite`, `ws_support`) against the api on a port of its own:
 //! the real session, services and adapters, the settings in a real database; the providers are
-//! faked at their HTTP API (Python faked them at the transport), and the conversations are kept
-//! by milestone 2's notebook (`GateOnlyNotebook`).
+//! faked at their HTTP API (Python faked them at the transport), and the conversations are saved
+//! in a learning folder of their own by the real notebook (`learning_support::Learning`, as
+//! `container.rs` wires it), whose note-taker runs only where a test starts it.
 //!
 //! Every test of that file is here, with its name and lines, but one. What changes:
 //! - **The providers** are one fake server ([`Providers`]), which Python's mock transport was:
@@ -12,14 +13,11 @@
 //!   clients had `max_retries=0`, and the Rust adapters retry a 5xx once otherwise. Speaches'
 //!   model servers are the real adapters on the same fake (Python's were autospec mocks): the
 //!   defaults they serve are never checked.
-//! - **The learning folder arrives in milestone 3.** A conversation's record is checked as
-//!   `GateOnlyNotebook::saved` keeps it, and the provider gate on the container's own gate:
-//!   `ws_conversation_writes_a_note` (450-493), `session_end_saves_the_note_before_the_socket_closes`
-//!   (513-539) and `two_conversations_on_one_provider_keep_the_note_taker_off_it_until_both_close`
-//!   (542-592) keep their record and gate checks; their note-taker's (the note completed, the
-//!   Notes calls, `/v1/notebook`) wait for milestone 3. The test of a hung learning folder
-//!   (595-632) needs the real folder adapter: it waits too (the memory's timeout is the session
-//!   tests').
+//! - **The learning folder** (milestone 3, Task 20): `test_ws_api.py:450-633` in full. The
+//!   status Python read with `GET /v1/notebook` is the notebook's own `view()` (the route is
+//!   `notebook_api.rs`'). In the hung-folder test the memory's timeout is the api's own 5 s
+//!   (`MEMORY_TIMEOUT`; Python patched it to 0.2 s): `session.ready` comes within it. Task 20's
+//!   `one_conversation_counts_once_on_the_gate` is new.
 //! - **The test client** (Starlette's) answered a close before accept as a close with 1008; under
 //!   uvicorn it was an HTTP 403, which the api answers.
 //! - **Logs:** the api's own threads (`TestApp::logs`), every level.
@@ -42,13 +40,15 @@
 //!   own words); the keepalive's is (`keepalive ping timeout`, Task 13).
 
 mod http_support;
+mod learning_support;
+mod notebook_support;
 mod support;
 mod ws_support;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -61,6 +61,7 @@ use http_support::{
     NATIVE_LANGUAGE, TestApp, broken_container, fake_container, learner_environment, refused_base,
     serve, spawn_app, test_master_key,
 };
+use learning_support::{Learning, local_folders, notes_within};
 use serde_json::{Value, json};
 use support::{Logs, capture_into, sequential_ids};
 use tempfile::TempDir;
@@ -80,20 +81,19 @@ use vt_api::adapters::sql::speech_settings::SqlSpeechSettingsRepository;
 use vt_api::adapters::whispercpp::{CONNECT_TIMEOUT_S, WhisperCppSpeechToText};
 use vt_api::app::router;
 use vt_api::config::Settings;
-use vt_api::container::{Container, StartError};
+use vt_api::container::StartError;
 use vt_api::domain::llm::{
     RegisteredProvider, SavedLlmSettings, TaskAssignment, environment_config,
 };
-use vt_api::domain::notebook::session::SessionRecord;
 use vt_api::domain::speech::single_file_repos;
 use vt_api::ports::llm::LlmConfigRepository as _;
+use vt_api::ports::notebook::FolderStoreFactory;
 use vt_api::ports::speech::ModelFiles;
+use vt_api::realtime::session::MEMORY_TIMEOUT;
 use vt_api::secret::Secret;
 use vt_api::server::{GRACEFUL_SHUTDOWN, RunningApi};
 use vt_api::services::learner::LearnerService;
 use vt_api::services::llm::{LlmDeps, LlmService};
-use vt_api::services::provider_gate::ProviderGate;
-use vt_api::services::session_notebook::GateOnlyNotebook;
 use vt_api::services::speech::{SpeechDeps, SpeechService};
 use vt_contracts::learner::CefrLevel;
 use vt_contracts::llm::{ENVIRONMENT_PROVIDER_ID, LlmTask, ProviderKind};
@@ -134,8 +134,23 @@ const PING_INTERVAL: Duration = Duration::from_secs(20);
 const PING_TIMEOUT: Duration = Duration::from_secs(20);
 /// The adapters' HTTP client in these tests.
 const PATIENT: Duration = Duration::from_secs(30);
-/// The line `GateOnlyNotebook::save_session` logs at DEBUG.
-const SAVED_LINE: &str = "The conversation's note is not written";
+/// What the Notes model answers for any conversation (Python's `NOTES_ANSWER`).
+fn notes_answer() -> Value {
+    json!({
+        "title": "A day at the beach",
+        "summary": "Habló de un día en la playa y practicó el pasado simple.",
+        "topic": "Beach day",
+        "mistakes": [{
+            "key": "past-simple-irregular",
+            "label": "Pasado simple irregular",
+            "examples": ["I have went → I went"],
+        }],
+        "vocabulary": [],
+        "progress": {},
+        "verdicts": [],
+        "requests": [],
+    })
+}
 
 /// 0.1 s of PCM16 at 24 kHz: what the fake voice says for any sentence.
 fn voice() -> Vec<u8> {
@@ -181,6 +196,8 @@ struct Fake {
     hold_replies: AtomicBool,
     /// How long a correction takes.
     correction_delay: Mutex<Duration>,
+    /// The host of each Notes call, in order.
+    notes_calls: Mutex<Vec<String>>,
 }
 
 /// The providers' servers on one fake: `<base>/<host>/v1`.
@@ -198,6 +215,7 @@ impl Providers {
             refused: watch::Sender::new(0),
             hold_replies: AtomicBool::new(false),
             correction_delay: Mutex::new(Duration::ZERO),
+            notes_calls: Mutex::new(Vec::new()),
         });
         let app = axum::Router::new()
             .fallback(answer)
@@ -234,6 +252,11 @@ impl Providers {
 
     fn delay_corrections(&self, delay: Duration) {
         *lock(&self.fake.correction_delay) = delay;
+    }
+
+    /// The host of each Notes call so far, in order.
+    fn notes_calls(&self) -> Vec<String> {
+        lock(&self.fake.notes_calls).clone()
     }
 }
 
@@ -307,6 +330,10 @@ impl Fake {
             .unwrap_or_default()
             .to_owned();
         lock(&self.served).push((host.to_owned(), model));
+        if system.starts_with(learning_support::notes_prompt()) {
+            lock(&self.notes_calls).push(host.to_owned());
+            return sse(&[&notes_answer().to_string()]);
+        }
         let correcting = system.contains(CORRECTION_MARKER);
         let failing = lock(&self.failing).clone();
         if let Some((status, key)) = failing {
@@ -357,6 +384,8 @@ struct Options {
     models_folder: bool,
     /// The LLM settings saved before the api starts.
     saved: Option<SavedLlmSettings>,
+    /// The learning folder's stores (the local folder when `None`).
+    folders: Option<FolderStoreFactory>,
 }
 
 impl Default for Options {
@@ -365,18 +394,19 @@ impl Default for Options {
             stt_engine: SttEngine::Openai,
             models_folder: false,
             saved: None,
+            folders: None,
         }
     }
 }
 
 /// The api on the real services (Python's `_wiring`): every provider answers from
 /// [`Providers`]; the environment's provider is `<fake>/llm/v1` with the model `m` and no key;
-/// the settings live in a database of their own; conversations are kept by the notebook.
+/// the settings live in a database of their own; conversations are saved in `notes/` of the
+/// wiring's folder (`VT_NOTES_DIR`); the note-taker is not running until a test starts it.
 struct Wiring {
     app: TestApp,
     providers: Providers,
-    notebook: Arc<GateOnlyNotebook>,
-    gate: Arc<ProviderGate>,
+    learning: Learning,
     _database: Arc<Database>,
     _folder: TempDir,
 }
@@ -444,20 +474,19 @@ impl Wiring {
             )) as Arc<dyn ModelFiles>
         });
         let speech = speech_service(&database, &providers, options.stt_engine, files);
-        let gate = Arc::new(ProviderGate::new());
-        let notebook = Arc::new(GateOnlyNotebook::new(Arc::clone(&gate)));
-        let container = Container {
-            llm: Arc::new(llm),
-            learner: Arc::new(learner),
-            speech,
-            gate: Arc::clone(&gate),
-            notebook: notebook.clone(),
-        };
+        let (llm, learner) = (Arc::new(llm), Arc::new(learner));
+        let learning = learning_support::learning(
+            &database,
+            Arc::clone(&llm),
+            Arc::clone(&learner),
+            &folder.path().join("notes"),
+            options.folders.unwrap_or_else(local_folders),
+        );
+        let container = learning_support::container(llm, learner, speech, &learning);
         Self {
             app: spawn_app(&Settings::defaults(), Arc::new(container)),
             providers,
-            notebook,
-            gate,
+            learning,
             _database: database,
             _folder: folder,
         }
@@ -471,25 +500,45 @@ impl Wiring {
         open(&self.url(), &[]).await
     }
 
-    /// The records saved, once there are `count` (panics after [`TIMEOUT`]).
-    async fn saved(&self, count: usize) -> Vec<SessionRecord> {
-        let deadline = Instant::now() + TIMEOUT;
-        loop {
-            let saved = self.notebook.saved();
-            if saved.len() >= count {
-                return saved;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{} record(s) saved in {TIMEOUT:?}, {count} expected",
-                saved.len()
-            );
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    /// `VT_NOTES_DIR`: where conversations are saved.
+    fn notes_dir(&self) -> &std::path::Path {
+        &self.learning.notes_dir
+    }
+
+    /// The notes saved, once there are `count` (panics after [`TIMEOUT`]): their front matter
+    /// and body, oldest first.
+    async fn saved(&self, count: usize) -> Vec<(Value, String)> {
+        notes_within(self.notes_dir(), count, TIMEOUT).await
+    }
+
+    /// The notes saved so far (Python's `_notes`).
+    fn notes(&self) -> Vec<(Value, String)> {
+        learning_support::notes(self.notes_dir())
     }
 
     fn environment_busy(&self) -> bool {
-        self.gate.busy(ENVIRONMENT_PROVIDER_ID)
+        self.learning.gate.busy(ENVIRONMENT_PROVIDER_ID)
+    }
+
+    /// Waits until every note saved so far is `notes: done` (the note-taker drained), or panics
+    /// after [`TIMEOUT`].
+    async fn notes_taken(&self, count: usize) {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let notes = self.notes();
+            if notes.len() >= count && notes.iter().all(|(meta, _)| meta["notes"] == "done") {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "notes not taken within {TIMEOUT:?}: {:?}",
+                notes
+                    .iter()
+                    .map(|(meta, _)| meta["notes"].clone())
+                    .collect::<Vec<_>>()
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     /// A whole session of one typed turn: its raw frames, `session.ready` first (Python's
@@ -706,7 +755,7 @@ async fn a_session_on_a_stopped_gpu_engine_warns_and_uses_speaches() {
     let options = Options {
         stt_engine: SttEngine::Whispercpp,
         models_folder: true,
-        saved: None,
+        ..Options::default()
     };
     let wiring = Wiring::with(Providers::start(), options).await;
     let mut ws = wiring.open().await;
@@ -785,48 +834,66 @@ async fn the_tutor_speaks() {
 
 #[tokio::test]
 async fn ws_conversation_writes_a_note() {
-    // test_ws_api.py:450-493 (spec "The pipeline"), until milestone 3: two typed turns, then the
-    // socket goes away (no `session.end`). The conversation's record is saved with both turns,
-    // and its provider let go; the note-taker's part waits for the learning folder.
+    // test_ws_api.py:450-493 (spec "The pipeline"): two typed turns, then the socket goes away
+    // (no `session.end`). The conversation's note is saved in `VT_NOTES_DIR` with both turns and
+    // handed to the real note-taker, which works on the conversation's own provider (so only once
+    // it closed) and completes the note.
     let wiring = Wiring::start().await;
+    wiring.learning.start().await;
     let mut ws = wiring.open().await;
     let ready = ws.start().await;
     ws.text_turn("I have went to the beach").await;
     ws.text_turn("I have saw a dolphin").await;
     ws.leave().await;
-    let saved = wiring.saved(1).await;
+    wiring.saved(1).await; // the note was queued once saved
+    wiring.notes_taken(1).await;
+    let status = wiring.learning.notebook.view().await.expect("the status");
+    wiring.learning.stop().await;
 
     assert_eq!(ready.tag(), "session.ready");
-    let [record] = <[SessionRecord; 1]>::try_from(saved).expect("one record");
-    assert_eq!(record.level, CefrLevel::B1);
-    assert_eq!(record.conversation_model, format!("{ENV_PROVIDER} · m"));
-    let learner: Vec<&str> = record
-        .turns()
-        .iter()
-        .map(|turn| turn.learner.as_str())
-        .collect();
+    let [(meta, body)] = &wiring.notes()[..] else {
+        panic!("one note: {:?}", wiring.notes());
+    };
+    assert_eq!(meta["notes"], "done");
     assert_eq!(
-        learner,
-        ["I have went to the beach", "I have saw a dolphin"]
+        (meta["type"].clone(), meta["level"].clone()),
+        (json!("session"), json!("B1"))
     );
-    let tutor: Vec<&str> = record
-        .turns()
+    assert_eq!(meta["conversation_model"], format!("{ENV_PROVIDER} · m"));
+    assert_eq!(meta["title"], notes_answer()["title"]);
+    let keys: Vec<Value> = meta["mistakes"]
+        .as_array()
+        .expect("a list")
         .iter()
-        .map(|turn| turn.tutor.as_str())
+        .map(|mistake| mistake["key"].clone())
         .collect();
-    assert_eq!(tutor, [REPLY, REPLY]);
+    assert_eq!(keys, [json!("past-simple-irregular")]);
+    assert!(body.contains("**You:** I have went to the beach"), "{body}");
+    assert!(body.contains("**You:** I have saw a dolphin"), "{body}");
     assert!(
-        !wiring.environment_busy(),
-        "the conversation's provider is let go"
+        body.find("I have went to the beach") < body.find("I have saw a dolphin"),
+        "{body}"
+    );
+    assert_eq!(
+        body.matches(&format!("**Tutor:** {REPLY}")).count(),
+        2,
+        "{body}"
+    );
+    assert_eq!(
+        (
+            status.folder.as_str(),
+            status.pending_notes,
+            status.last_error.as_deref()
+        ),
+        (wiring.notes_dir().display().to_string().as_str(), 0, None)
     );
 }
 
 #[tokio::test]
 async fn session_end_saves_the_note_before_the_socket_closes() {
-    // test_ws_api.py:513-539 (Review Focus 1 over the socket), until milestone 3: the client
-    // sends `session.end` and waits. The api saves the conversation's record (turn, reply and
-    // correction) and only then closes the socket, with 1000; the route's second `close()` saves
-    // nothing more.
+    // test_ws_api.py:513-539 (Review Focus 1 over the socket): the client sends `session.end`
+    // and waits. The api writes the conversation's note (turn, reply and correction) and only
+    // then closes the socket, with 1000; the route's second `close()` writes nothing more.
     let wiring = Wiring::start().await;
     let mut ws = wiring.open().await;
     ws.start().await;
@@ -835,61 +902,152 @@ async fn session_end_saves_the_note_before_the_socket_closes() {
         frames.push(text_of(ws.next().await)); // the correction, if still on its way
     }
     let closed = ws.end_cleanly().await;
-    let on_close = wiring.notebook.saved(); // there when the socket closed
+    let on_disk = learning_support::note_paths(wiring.notes_dir()); // there when it closed
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let later = wiring.notebook.saved();
+    let status = wiring.learning.notebook.view().await.expect("the status");
 
     assert_eq!(closed, Frame::Close(Some(1000), String::new()));
-    let [record] = <[SessionRecord; 1]>::try_from(on_close).expect("one record at the close");
-    let [turn] = record.turns() else {
-        panic!("one turn: {:?}", record.turns());
+    let [note] = &on_disk[..] else {
+        panic!("one note when the socket closed: {on_disk:?}");
     };
-    assert_eq!(turn.learner, "I have went to the beach");
-    assert_eq!(turn.tutor, REPLY);
-    let corrected = turn
-        .correction
-        .as_ref()
-        .map(|correction| correction.corrected.as_str());
-    assert_eq!(corrected, Some(CORRECTED));
-    assert_eq!(later.len(), 1, "saved again after the close");
+    let (meta, body) = learning_support::read_note(note);
+    assert_eq!(
+        (meta["notes"].clone(), meta["notes_attempts"].clone()),
+        (json!("pending"), json!(0))
+    ); // the note-taker is off
+    assert!(body.contains("**You:** I have went to the beach"), "{body}");
+    assert!(body.contains(&format!("**Tutor:** {REPLY}")), "{body}");
+    assert!(body.contains(CORRECTED), "{body}"); // the correction
+    assert_eq!(learning_support::note_paths(wiring.notes_dir()), on_disk);
+    assert_eq!(status.pending_notes, 1);
 }
 
 #[tokio::test]
 async fn two_conversations_on_one_provider_keep_the_note_taker_off_it_until_both_close() {
-    // test_ws_api.py:542-592 (spec "It gives way to conversations"), until milestone 3: two
-    // windows, two conversations on the same provider. The first one ends: its record is saved
-    // at once, and the provider stays held while the second is open. Once the second ends, both
-    // are saved and the provider is free (the note-taker's calls wait for milestone 3).
+    // test_ws_api.py:542-592 (spec "It gives way to conversations"): two windows, two
+    // conversations on the same provider. The first one ends: its note is saved at once, but the
+    // note-taker makes no call to the provider while the second is still open. Once the second
+    // ends, both notes are taken.
     let wiring = Wiring::start().await;
+    wiring.learning.start().await;
     let mut first = wiring.open().await;
     let mut second = wiring.open().await;
     first.start().await;
     second.start().await;
     first.text_turn("I have went to the beach").await;
     second.text_turn("I have saw a dolphin").await;
-    let busy_while_both = wiring.environment_busy();
 
     let first_closed = first.end_cleanly().await;
-    let held = wiring.notebook.saved();
+    tokio::time::timeout(TIMEOUT, wiring.learning.held_back.wait())
+        .await
+        .expect("the note-taker never waited");
+    let held = wiring.notes();
+    let calls_while_open = wiring.providers.notes_calls();
     let busy = wiring.environment_busy();
     let second_closed = second.end_cleanly().await;
+    wiring.notes_taken(2).await;
+    let status = wiring.learning.notebook.view().await.expect("the status");
+    wiring.learning.stop().await;
 
-    assert!(busy_while_both);
     assert_eq!(first_closed.close_code(), Some(1000));
     assert_eq!(second_closed.close_code(), Some(1000));
-    let learners = |records: &[SessionRecord]| -> Vec<String> {
-        records
-            .iter()
-            .flat_map(|record| record.turns().iter().map(|turn| turn.learner.clone()))
-            .collect()
-    };
-    assert_eq!(learners(&held), ["I have went to the beach"]); // saved, the provider held
+    let held: Vec<Value> = held.iter().map(|(meta, _)| meta["notes"].clone()).collect();
+    assert_eq!(held, [json!("pending")]); // saved, waiting for the provider
     assert!(busy);
-    assert_eq!(
-        learners(&wiring.notebook.saved()),
-        ["I have went to the beach", "I have saw a dolphin"]
-    );
+    assert_eq!(calls_while_open, Vec::<String>::new());
+    let done: Vec<Value> = wiring
+        .notes()
+        .iter()
+        .map(|(meta, _)| meta["notes"].clone())
+        .collect();
+    assert_eq!(done, [json!("done"), json!("done")]);
+    assert_eq!(wiring.providers.notes_calls(), ["llm", "llm"]);
     assert!(!wiring.environment_busy());
+    assert_eq!((status.pending_notes, status.last_error), (0, None));
+}
+
+#[tokio::test]
+async fn a_hung_learning_folder_does_not_hold_up_session_ready() {
+    // test_ws_api.py:595-632: the memory read at the start is bounded by the memory's timeout,
+    // through the real folder adapter, whose reads run on blocking threads: a drive that stops
+    // answering (a network share gone to sleep) does not keep `session.ready` from coming, and
+    // the conversation goes on without memory. Python patched the timeout to 0.2 s; the api's
+    // own is `MEMORY_TIMEOUT`, 5 s.
+    // Every read of the learning folder waits until the drive wakes (`release`).
+    let hung: Arc<OnceLock<Arc<notebook_support::HungStore>>> = Arc::default();
+    let reads_hang: FolderStoreFactory = {
+        let hung = Arc::clone(&hung);
+        Arc::new(
+            move |root: &std::path::Path| -> Arc<dyn vt_api::ports::notebook::FolderStore> {
+                let store = hung.get_or_init(|| {
+                    Arc::new(notebook_support::HungStore::when(root, |call| {
+                        matches!(call, notebook_support::Call::Read(_))
+                    }))
+                });
+                Arc::clone(store) as Arc<dyn vt_api::ports::notebook::FolderStore>
+            },
+        )
+    };
+    let wiring = Wiring::with(
+        Providers::start(),
+        Options {
+            folders: Some(reads_hang),
+            ..Options::default()
+        },
+    )
+    .await;
+    let mut ws = wiring.open().await;
+    let began = Instant::now();
+    let ready = ws.start().await;
+    let took = began.elapsed();
+    let held = hung.get().map_or(0, |store| store.held());
+    if let Some(store) = hung.get() {
+        store.release();
+    }
+    let frames = ws.text_turn("I have went to the beach").await;
+    let closed = ws.end_cleanly().await;
+
+    assert_eq!(ready.tag(), "session.ready");
+    assert!(
+        took < MEMORY_TIMEOUT + Duration::from_secs(2),
+        "session.ready took {took:?}"
+    );
+    assert!(held > 0, "nothing read the folder: the test proved nothing");
+    assert_eq!(
+        parse_event(frames.last().expect("frames")).tag(),
+        "turn.metrics"
+    );
+    assert_eq!(closed.close_code(), Some(1000));
+    let [(_, body)] = &wiring.notes()[..] else {
+        panic!("one note: {:?}", wiring.notes());
+    };
+    assert!(body.contains("I have went to the beach"), "{body}");
+}
+
+#[tokio::test]
+async fn one_conversation_counts_once_on_the_gate() {
+    // Task 20: the handler opens and closes the gate only through the notebook
+    // (`SessionNotebook`), never through the container's gate as well. While the conversation
+    // runs its provider is busy; one close (the test's own) frees it, so it was counted once;
+    // after the conversation ends the provider is free.
+    let wiring = Wiring::start().await;
+    let mut ws = wiring.open().await;
+    ws.start().await;
+    ws.text_turn("I have went to the beach").await;
+
+    let busy = wiring.environment_busy();
+    wiring.learning.gate.closed(ENVIRONMENT_PROVIDER_ID);
+    let counted_twice = wiring.environment_busy();
+    wiring.learning.gate.opened(ENVIRONMENT_PROVIDER_ID); // as it was
+    let closed = ws.end_cleanly().await;
+
+    assert!(busy, "the conversation's provider is not held");
+    assert!(
+        !counted_twice,
+        "the conversation is counted twice on the gate"
+    );
+    assert_eq!(closed.close_code(), Some(1000));
+    assert!(!wiring.environment_busy(), "the provider is still held");
 }
 
 #[tokio::test]
@@ -1236,18 +1394,16 @@ async fn a_client_gone_mid_reply_leaves_the_partial_reply_saved_and_the_provider
     }
 
     ws.leave().await;
-    let saved = wiring.saved(1).await;
+    wiring.saved(1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    let [record] = <[SessionRecord; 1]>::try_from(saved).expect("one record");
-    let [turn] = record.turns() else {
-        panic!("one turn: {:?}", record.turns());
+    let [(_, body)] = &wiring.notes()[..] else {
+        panic!("one note, saved once: {:?}", wiring.notes());
     };
-    assert_eq!(
-        (turn.tutor.as_str(), turn.interrupted),
-        (REPLY_CHUNKS[0], true)
+    assert!(
+        body.contains(&format!("**Tutor:** {} *(interrupted)*", REPLY_CHUNKS[0])),
+        "{body}"
     );
-    assert_eq!(wiring.notebook.saved().len(), 1, "saved once");
     assert!(!wiring.environment_busy());
 }
 
@@ -1945,6 +2101,7 @@ async fn shutdown_closes_open_conversations_with_1012_and_waits_for_them() {
     let correction_takes = Duration::from_secs(2);
     providers.delay_corrections(correction_takes);
     let folder = TempDir::new().expect("a temporary folder");
+    let notes_dir = folder.path().join("notes");
     let settings = Settings {
         llm_provider: ProviderKind::OpenaiCompatible,
         llm_base_url: url_of(&providers.url("llm")),
@@ -1985,21 +2142,20 @@ async fn shutdown_closes_open_conversations_with_1012_and_waits_for_them() {
         "the shutdown did not wait for the correction: {took:?}"
     );
     assert!(took < GRACEFUL_SHUTDOWN, "{took:?}");
-    let texts: Vec<String> = api.logs.lines().into_iter().map(|line| line.text).collect();
-    let saved = texts.iter().position(|text| text.contains(SAVED_LINE));
-    let waiting = texts
-        .iter()
-        .position(|text| text.contains("Waiting for application shutdown."));
-    assert!(
-        saved.is_some(),
-        "the record was never saved:\n{}",
-        texts.join("\n")
-    );
-    assert!(
-        saved < waiting,
-        "the record was saved after the container's close began:\n{}",
-        texts.join("\n")
-    );
+    let [(meta, body)] = &learning_support::notes(&notes_dir)[..] else {
+        panic!(
+            "one note in {}:\n{}",
+            notes_dir.display(),
+            api.logs
+                .lines()
+                .into_iter()
+                .map(|line| line.text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    };
+    assert_eq!(meta["type"], "session");
+    assert!(body.contains("**You:** I have went to the beach"), "{body}");
     assert_eq!(
         GOLDEN["closes"]["shutdown"],
         json!([[8, [1012, ""]], "eof"])
@@ -2129,52 +2285,50 @@ async fn bad_events_are_answered_as_python_wrote_them() {
     }
 }
 
-/// Milestone 2's notebook, its memory slow to read (a learning folder on a sleepy drive).
-struct SlowMemory {
-    inner: GateOnlyNotebook,
+/// The learning folder's first look takes `delay` (a drive spinning up): the memory a
+/// conversation's start reads is slow to come.
+struct SlowFirst {
     delay: Duration,
+    slept: Arc<AtomicBool>,
 }
 
 #[async_trait::async_trait]
-impl vt_api::ports::notebook::SessionNotebook for SlowMemory {
-    async fn memory(&self) -> String {
-        tokio::time::sleep(self.delay).await;
-        self.inner.memory().await
-    }
-
-    async fn save_session(&self, record: SessionRecord) {
-        self.inner.save_session(record).await;
-    }
-
-    fn conversation_opened(&self, provider_id: &str) {
-        self.inner.conversation_opened(provider_id);
-    }
-
-    fn conversation_closed(&self, provider_id: &str) {
-        self.inner.conversation_closed(provider_id);
+impl notebook_support::Behaviour for SlowFirst {
+    async fn before(
+        &self,
+        _call: &notebook_support::Call,
+    ) -> Result<(), vt_api::ports::notebook::FolderError> {
+        if !self.slept.swap(true, Ordering::SeqCst) {
+            tokio::time::sleep(self.delay).await;
+        }
+        Ok(())
     }
 }
 
-/// The fake container with a [`SlowMemory`] notebook on its gate; the notebook and the gate.
-fn slow_memory_app(delay: Duration) -> (TestApp, Arc<SlowMemory>, Arc<ProviderGate>) {
-    let fake = fake_container();
-    let gate = Arc::new(ProviderGate::new());
-    let notebook = Arc::new(SlowMemory {
-        inner: GateOnlyNotebook::new(Arc::clone(&gate)),
-        delay,
-    });
-    let container = Container {
-        llm: Arc::clone(&fake.container.llm),
-        learner: Arc::clone(&fake.container.learner),
-        speech: Arc::clone(&fake.container.speech),
-        gate: Arc::clone(&gate),
-        notebook: notebook.clone(),
-    };
-    (
-        spawn_app(&Settings::defaults(), Arc::new(container)),
-        notebook,
-        gate,
+/// The wiring with a learning folder whose first look takes `delay`.
+async fn slow_memory_app(delay: Duration) -> Wiring {
+    let slept = Arc::new(AtomicBool::new(false));
+    let folders: FolderStoreFactory = Arc::new(
+        move |root: &std::path::Path| -> Arc<dyn vt_api::ports::notebook::FolderStore> {
+            Arc::new(notebook_support::Double::over(
+                Arc::new(vt_api::adapters::local_folder::LocalFolderStore::new(
+                    root.to_path_buf(),
+                )),
+                SlowFirst {
+                    delay,
+                    slept: Arc::clone(&slept),
+                },
+            ))
+        },
+    );
+    Wiring::with(
+        Providers::start(),
+        Options {
+            folders: Some(folders),
+            ..Options::default()
+        },
     )
+    .await
 }
 
 #[tokio::test]
@@ -2182,22 +2336,16 @@ async fn a_client_gone_before_its_answer_is_not_an_exception() {
     // ws.py:61-66: the client leaves while `session.start` reads the learning folder. Sending
     // `session.ready` then fails; Starlette raised that as `WebSocketDisconnect`, which the route
     // suppressed: no "Exception in ASGI application" (that was for a real failure, as a settings
-    // store's), and the conversation is closed and saved all the same.
-    let (app, notebook, gate) = slow_memory_app(Duration::from_millis(300));
-    let mut ws = open(&format!("ws://{}/ws/session", app.address), &[]).await;
+    // store's), and the conversation is closed all the same. It had no turn: the notebook keeps
+    // no note of it (`save_session` skips an empty record, as Python's did).
+    let wiring = slow_memory_app(Duration::from_millis(300)).await;
+    let mut ws = open(&format!("ws://{}/ws/session", wiring.app.address), &[]).await;
     ws.send_json(&start()).await;
     ws.leave().await;
-    let deadline = Instant::now() + TIMEOUT;
-    while notebook.inner.saved().is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "the conversation was never saved"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::sleep(Duration::from_millis(800)).await; // the memory's 0.3 s, then the close
 
-    let errors: Vec<String> = app
+    let errors: Vec<String> = wiring
+        .app
         .logs()
         .lines()
         .into_iter()
@@ -2205,15 +2353,16 @@ async fn a_client_gone_before_its_answer_is_not_an_exception() {
         .map(|line| format!("{}: {}", line.target, line.text))
         .collect();
     assert_eq!(errors, Vec::<String>::new());
-    assert!(!gate.busy(ENVIRONMENT_PROVIDER_ID));
+    assert!(!wiring.environment_busy());
+    assert_eq!(wiring.notes(), Vec::<(Value, String)>::new());
 }
 
 #[tokio::test]
 async fn a_ping_while_an_event_is_handled_is_answered() {
     // uvicorn read the socket again as soon as the route took an event: a ping that comes while
     // `session.start` reads the learning folder is answered at once, before `session.ready`.
-    let (app, _notebook, _gate) = slow_memory_app(Duration::from_secs(2));
-    let mut socket = RawSocket::open(app.address, "/ws/session").await;
+    let wiring = slow_memory_app(Duration::from_secs(2)).await;
+    let mut socket = RawSocket::open(wiring.app.address, "/ws/session").await;
     socket
         .send(TEXT, true, br#"{"type": "session.start", "v": 1}"#)
         .await;
@@ -2260,7 +2409,7 @@ async fn a_close_from_the_client_mid_reply_is_echoed_and_ends_the_conversation()
 
     socket.send(CLOSE, true, &1000_u16.to_be_bytes()).await;
     let frames = socket.frames_to_the_end(TIMEOUT).await;
-    let saved = wiring.saved(1).await;
+    wiring.saved(1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let (last, before) = frames.split_last().expect("the close's echo");
@@ -2269,15 +2418,13 @@ async fn a_close_from_the_client_mid_reply_is_echoed_and_ends_the_conversation()
         before.iter().all(|frame| frame.opcode == TEXT),
         "{frames:?}"
     );
-    let [record] = <[SessionRecord; 1]>::try_from(saved).expect("one record");
-    let [turn] = record.turns() else {
-        panic!("one turn: {:?}", record.turns());
+    let [(_, body)] = &wiring.notes()[..] else {
+        panic!("one note, saved once: {:?}", wiring.notes());
     };
-    assert_eq!(
-        (turn.tutor.as_str(), turn.interrupted),
-        (REPLY_CHUNKS[0], true)
+    assert!(
+        body.contains(&format!("**Tutor:** {} *(interrupted)*", REPLY_CHUNKS[0])),
+        "{body}"
     );
-    assert_eq!(wiring.notebook.saved().len(), 1, "saved once");
     assert!(!wiring.environment_busy());
 }
 
@@ -2383,8 +2530,8 @@ async fn a_client_cannot_queue_frames_while_an_event_is_handled() {
     // (`pause_reading`, until the route took it): a client that streams audio while
     // `session.start` is handled is held back by TCP (its buffers, some tens of MiB here), not
     // queued without end in the api.
-    let (app, _notebook, _gate) = slow_memory_app(Duration::from_secs(3));
-    let socket = RawSocket::open(app.address, "/ws/session").await;
+    let wiring = slow_memory_app(Duration::from_secs(3)).await;
+    let socket = RawSocket::open(wiring.app.address, "/ws/session").await;
     socket
         .send(TEXT, true, br#"{"type": "session.start", "v": 1}"#)
         .await;

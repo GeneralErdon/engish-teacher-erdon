@@ -1,5 +1,6 @@
 //! Fakes shared by the service tests (`llm_service`, `learner_service`): in-memory
-//! repositories (the speech settings' too, for the HTTP tests' containers), a scripted chat model
+//! repositories (the speech and notebook settings' too, for the HTTP tests' containers), a
+//! scripted chat model
 //! and the factory that builds it, the warm-ups local mode asks for, a store that always fails,
 //! and the logs an async call writes.
 //!
@@ -21,9 +22,11 @@ use vt_api::domain::llm::{ChatMessage, ProviderConfig, ProviderError, SavedLlmSe
 use vt_api::ports::StorageError;
 use vt_api::ports::learner::LearnerProfileRepository;
 use vt_api::ports::llm::{ChatModel, ChatModelFactory, LlmConfigRepository};
+use vt_api::ports::notebook::NotebookSettingsRepository;
 use vt_api::ports::speech::SpeechSettingsRepository;
 use vt_api::services::llm::WarmUp;
 use vt_contracts::learner::LearnerProfile;
+use vt_contracts::notebook::NotebookSettings;
 use vt_contracts::speech::SpeechSettings;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -198,6 +201,41 @@ impl SpeechSettingsRepository for MemorySpeechRepository {
     }
 }
 
+// ---------------------------------------------------------------- the notebook settings store
+
+/// The notebook settings in memory: `None` until a save (`VT_NOTES_DIR`, the switch off).
+#[derive(Default)]
+pub struct MemoryNotebookSettings {
+    saved: Mutex<Option<NotebookSettings>>,
+}
+
+impl MemoryNotebookSettings {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn saved(&self) -> Option<NotebookSettings> {
+        lock(&self.saved).clone()
+    }
+
+    /// Saved by hand, as another run of the api would have.
+    pub fn set(&self, settings: Option<NotebookSettings>) {
+        *lock(&self.saved) = settings;
+    }
+}
+
+#[async_trait]
+impl NotebookSettingsRepository for MemoryNotebookSettings {
+    async fn load(&self) -> Result<Option<NotebookSettings>, StorageError> {
+        Ok(self.saved())
+    }
+
+    async fn save(&self, settings: &NotebookSettings) -> Result<(), StorageError> {
+        *lock(&self.saved) = Some(settings.clone());
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------- a store that fails
 
 /// The settings database is gone (the api is shutting down): every operation fails.
@@ -239,6 +277,17 @@ impl SpeechSettingsRepository for BrokenStore {
     }
 
     async fn save(&self, _settings: &SpeechSettings) -> Result<(), StorageError> {
+        Err(StorageError::Closed)
+    }
+}
+
+#[async_trait]
+impl NotebookSettingsRepository for BrokenStore {
+    async fn load(&self) -> Result<Option<NotebookSettings>, StorageError> {
+        Err(StorageError::Closed)
+    }
+
+    async fn save(&self, _settings: &NotebookSettings) -> Result<(), StorageError> {
         Err(StorageError::Closed)
     }
 }

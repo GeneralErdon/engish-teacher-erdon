@@ -14,6 +14,11 @@
 //!   service and adapters on fake servers. The document is `FastAPI`'s, which lists no
 //!   `HTTPException` answer: the speech service's refusals (404, 409, 502, and its 422
 //!   `{"detail": "<message>"}`) are not in it, and `speech_api` checks them as Python answered.
+//!   The notebook and library routes answer from the fake container's learning folder (the real
+//!   services on a temporary folder): their documented answers name their refusals. A learning
+//!   folder under a regular file gives the 422 of each route that writes; a `.tutor/state.json`
+//!   that is a folder the 422 of those that read it; a folder that cannot be read the tree's
+//!   (unix, not as root: elsewhere that answer is not reached).
 //! - Request bodies: replayed from `tests/golden/http_app.json` (`bodies`), recorded from the
 //!   `FastAPI` app by `tests/golden/record_http_app.py`: broken JSON, an empty body, a body that is
 //!   JSON but not an object, the `Content-Type`s `FastAPI` reads as JSON and the ones it does not.
@@ -23,6 +28,8 @@ mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
 use std::time::Duration;
 
 use http_support::{
@@ -32,34 +39,23 @@ use http_support::{
 use serde_json::{Value, json};
 use vt_api::config::Settings;
 use vt_api::domain::llm::{ProviderError, ProviderErrorReason};
+use vt_api::domain::notebook::state::{FailedRequest, NotebookState, dump_state};
 use vt_api::http::body::PathLiteral;
 use vt_api::http::openapi::{DOCUMENT, LOCAL_PATHS, ROUTES, document};
 use vt_contracts::llm::LlmTask;
+use vt_contracts::notebook::NotebookSettings;
 
 const GOLDEN: &str = include_str!("golden/http_app.json");
 
 const KEY: &str = concat!("fake", "fake", "fake", "3456");
 
-/// Documented operations this build does not serve yet; later milestones shrink it to nothing.
+/// Documented operations this build does not serve yet: local mode's; later milestones shrink it
+/// to nothing.
 const NOT_YET_PORTED: &[(&str, &str)] = &[
-    ("POST", "/v1/library/check"),
-    ("GET", "/v1/library/dashboard"),
-    ("DELETE", "/v1/library/entries"),
-    ("GET", "/v1/library/file"),
-    ("PUT", "/v1/library/file"),
-    ("POST", "/v1/library/folders"),
-    ("POST", "/v1/library/move"),
-    ("GET", "/v1/library/search"),
-    ("GET", "/v1/library/tree"),
     ("GET", "/v1/llm/local-models"),
     ("DELETE", "/v1/llm/local-models/{key}"),
     ("DELETE", "/v1/llm/local-models/{key}/download"),
     ("POST", "/v1/llm/local-models/{key}/download"),
-    ("GET", "/v1/notebook"),
-    ("PUT", "/v1/notebook"),
-    ("GET", "/v1/notebook/folders"),
-    ("POST", "/v1/notebook/requests"),
-    ("DELETE", "/v1/notebook/requests/{request_id}"),
     ("DELETE", "/v1/setup"),
     ("GET", "/v1/setup"),
     ("POST", "/v1/setup"),
@@ -454,6 +450,466 @@ async fn speech_answers(app: &TestApp) {
     run(app, &calls).await;
 }
 
+/// `value` as a query value.
+fn query(value: &str) -> String {
+    url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().expect("a parent")).expect("the folders");
+    fs::write(path, text).expect("written");
+}
+
+/// `state.json` holding one request that failed too often, `r9`.
+fn failed_request_state() -> String {
+    dump_state(&NotebookState {
+        failed: vec![FailedRequest {
+            id: "r9".to_owned(),
+            text: "phrasal verbs".to_owned(),
+            error: "The server is overloaded.".to_owned(),
+        }],
+        ..NotebookState::default()
+    })
+}
+
+/// Whether permissions stop this process (they do not stop root).
+#[cfg(unix)]
+fn permissions_apply() -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    let probe = tempfile::TempDir::new().expect("a temporary folder");
+    let locked = probe.path().join("locked");
+    fs::create_dir(&locked).expect("made");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+    let applies = fs::read_dir(&locked).is_err();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod");
+    applies
+}
+
+/// The tree of a learning folder that cannot be read: 422 (not as root). Whether it was reached.
+#[cfg(unix)]
+async fn unreadable_tree(app: &TestApp, folder: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    if !permissions_apply() {
+        return false;
+    }
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o000)).expect("chmod");
+    let response = app.get("/v1/library/tree").await;
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert_eq!(response.status, 422, "{}", response.text());
+    true
+}
+
+/// The notebook and library routes, succeeding and refusing: every documented answer, in the
+/// fake container's learning folder (created by the first write). Returns the answers not
+/// reached here (the unreadable tree's, where permissions do not apply).
+#[allow(
+    clippy::too_many_lines,
+    reason = "one call per documented answer, in the order the folder needs"
+)]
+async fn notebook_and_library(
+    app: &TestApp,
+    fake: &FakeContainer,
+) -> BTreeSet<(String, String, u16)> {
+    let folder = fake.notes_dir.clone();
+    let under_a_file = fake.folder.join("a-file").join("notes");
+    write(&fake.folder.join("a-file"), "not a folder");
+    let calls: Vec<(&str, String, Option<Value>, u16)> = vec![
+        ("GET", "/v1/notebook".to_owned(), None, 200),
+        (
+            "PUT",
+            "/v1/notebook".to_owned(),
+            Some(json!({"folder": null, "auto_material": false})),
+            200,
+        ),
+        (
+            "PUT",
+            "/v1/notebook".to_owned(),
+            Some(json!({"folder": under_a_file.display().to_string()})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/notebook".to_owned(),
+            Some(json!({"folder": format!("/{}", "x".repeat(1024))})),
+            422,
+        ),
+        (
+            "GET",
+            format!(
+                "/v1/notebook/folders?path={}",
+                query(&fake.folder.display().to_string())
+            ),
+            None,
+            200,
+        ),
+        (
+            "GET",
+            format!(
+                "/v1/notebook/folders?path={}",
+                query(&fake.folder.join("a-file").display().to_string())
+            ),
+            None,
+            422,
+        ),
+        (
+            "POST",
+            "/v1/notebook/requests".to_owned(),
+            Some(json!({"text": "phrasal verbs"})),
+            202,
+        ),
+        (
+            "POST",
+            "/v1/notebook/requests".to_owned(),
+            Some(json!({"text": ""})),
+            422,
+        ),
+        ("DELETE", "/v1/notebook/requests/r1".to_owned(), None, 404),
+    ];
+    run_owned(app, &calls).await;
+    write(&folder.join(".tutor/state.json"), &failed_request_state());
+    let note = json!({"path": "notes/a.md", "text": "# A\n", "version": null});
+    let calls: Vec<(&str, String, Option<Value>, u16)> = vec![
+        ("DELETE", "/v1/notebook/requests/r9".to_owned(), None, 200),
+        (
+            "PUT",
+            "/v1/library/file".to_owned(),
+            Some(note.clone()),
+            200,
+        ),
+        ("PUT", "/v1/library/file".to_owned(), Some(note), 409),
+        (
+            "PUT",
+            "/v1/library/file".to_owned(),
+            Some(json!({"path": "notes/a.txt", "text": "x", "version": null})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/library/file".to_owned(),
+            Some(json!({"path": "notes/a.md", "text": "x"})),
+            422,
+        ),
+        (
+            "GET",
+            "/v1/library/file?path=notes/a.md".to_owned(),
+            None,
+            200,
+        ),
+        (
+            "GET",
+            "/v1/library/file?path=notes/missing.md".to_owned(),
+            None,
+            404,
+        ),
+        (
+            "GET",
+            "/v1/library/file?path=.tutor/state.json".to_owned(),
+            None,
+            422,
+        ),
+        ("GET", "/v1/library/file".to_owned(), None, 422),
+        (
+            "POST",
+            "/v1/library/folders".to_owned(),
+            Some(json!({"path": "sessions"})),
+            201,
+        ),
+        (
+            "POST",
+            "/v1/library/folders".to_owned(),
+            Some(json!({"path": "sessions"})),
+            409,
+        ),
+        (
+            "POST",
+            "/v1/library/folders".to_owned(),
+            Some(json!({"path": "notes/.git"})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/library/file".to_owned(),
+            Some(json!({"path": "notes/c.md", "text": "# C\n", "version": null})),
+            200,
+        ),
+        (
+            "POST",
+            "/v1/library/move".to_owned(),
+            Some(json!({"source": "notes/a.md", "target": "notes/b.md"})),
+            200,
+        ),
+        (
+            "POST",
+            "/v1/library/move".to_owned(),
+            Some(json!({"source": "notes/a.md", "target": "notes/d.md"})),
+            404,
+        ),
+        (
+            "POST",
+            "/v1/library/move".to_owned(),
+            Some(json!({"source": "notes/b.md", "target": "notes/c.md"})),
+            409,
+        ),
+        (
+            "POST",
+            "/v1/library/move".to_owned(),
+            Some(json!({"source": "notes/b.md", "target": "other/b.md"})),
+            422,
+        ),
+        (
+            "DELETE",
+            "/v1/library/entries?path=notes/b.md".to_owned(),
+            None,
+            200,
+        ),
+        (
+            "DELETE",
+            "/v1/library/entries?path=notes/b.md".to_owned(),
+            None,
+            404,
+        ),
+        (
+            "DELETE",
+            "/v1/library/entries?path=sessions".to_owned(),
+            None,
+            409,
+        ),
+        (
+            "DELETE",
+            "/v1/library/entries?path=.tutor".to_owned(),
+            None,
+            422,
+        ),
+        ("DELETE", "/v1/library/entries".to_owned(), None, 422),
+        ("GET", "/v1/library/tree".to_owned(), None, 200),
+        ("GET", "/v1/library/search?q=note".to_owned(), None, 200),
+        ("GET", "/v1/library/search".to_owned(), None, 422),
+        ("GET", "/v1/library/dashboard".to_owned(), None, 200),
+    ];
+    run_owned(app, &calls).await;
+    write(&folder.join("exercises/x.md"), "1. x ____\n");
+    let calls: Vec<(&str, String, Option<Value>, u16)> = vec![
+        (
+            "POST",
+            "/v1/library/check".to_owned(),
+            Some(json!({"path": "exercises/x.md"})),
+            202,
+        ),
+        (
+            "POST",
+            "/v1/library/check".to_owned(),
+            Some(json!({"path": "exercises/missing.md"})),
+            404,
+        ),
+        (
+            "POST",
+            "/v1/library/check".to_owned(),
+            Some(json!({"path": ".tutor/state.json"})),
+            422,
+        ),
+    ];
+    run_owned(app, &calls).await;
+    // `.tutor/state.json` that is a folder: what reads it cannot.
+    fs::remove_file(folder.join(".tutor/state.json")).expect("the state");
+    fs::create_dir(folder.join(".tutor/state.json")).expect("a folder in its place");
+    let calls: Vec<(&str, String, Option<Value>, u16)> = vec![
+        ("GET", "/v1/library/dashboard".to_owned(), None, 422),
+        ("DELETE", "/v1/notebook/requests/r9".to_owned(), None, 422),
+    ];
+    run_owned(app, &calls).await;
+    fs::remove_dir(folder.join(".tutor/state.json")).expect("the folder");
+    // The learning folder saved under a regular file: what writes to it cannot.
+    fake.notebook_settings.set(Some(NotebookSettings {
+        folder: Some(under_a_file.display().to_string()),
+        auto_material: false,
+    }));
+    let calls: Vec<(&str, String, Option<Value>, u16)> = vec![
+        (
+            "POST",
+            "/v1/notebook/requests".to_owned(),
+            Some(json!({"text": "phrasal verbs"})),
+            422,
+        ),
+        (
+            "PUT",
+            "/v1/library/file".to_owned(),
+            Some(json!({"path": "notes/a.md", "text": "# A\n", "version": null})),
+            422,
+        ),
+        (
+            "POST",
+            "/v1/library/folders".to_owned(),
+            Some(json!({"path": "notes/new"})),
+            422,
+        ),
+    ];
+    run_owned(app, &calls).await;
+    fake.notebook_settings.set(None);
+    let mut not_here = BTreeSet::new();
+    #[cfg(unix)]
+    let reached = unreadable_tree(app, &folder).await;
+    #[cfg(not(unix))]
+    let reached = false;
+    if !reached {
+        not_here.insert(("GET".to_owned(), "/v1/library/tree".to_owned(), 422));
+    }
+    not_here
+}
+
+async fn run_owned(app: &TestApp, calls: &[(&str, String, Option<Value>, u16)]) {
+    for (method, url, body, status) in calls {
+        let response = app.request(method, url, body.as_ref()).await;
+        assert_eq!(
+            (*method, url.as_str(), response.status),
+            (*method, url.as_str(), *status),
+            "{}",
+            response.text()
+        );
+    }
+}
+
+/// A call, the status it is answered with, and the body when it is checked.
+type Answered = (
+    &'static str,
+    &'static str,
+    Option<Value>,
+    u16,
+    Option<Value>,
+);
+
+/// The plan's learning folder placed under a regular file: each route answers as Python's did
+/// (checked by running Python 3.14.10 on Linux, where the system's reason is "Not a directory").
+/// Reading finds nothing there; writing is refused with a 422.
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one call per route")]
+async fn a_learning_folder_under_a_regular_file_answers_as_python_did() {
+    let (app, fake) = default_app();
+    write(&fake.folder.join("a-file"), "not a folder");
+    let home = fake.folder.join("home");
+    fs::create_dir(&home).expect("the api user's home");
+    let under_a_file = fake.folder.join("a-file").join("notes");
+    let shown = under_a_file.display().to_string();
+    fake.notebook_settings.set(Some(NotebookSettings {
+        folder: Some(shown.clone()),
+        auto_material: false,
+    }));
+    let not_written = "The learning folder could not be written: Not a directory.";
+    let calls: Vec<Answered> = vec![
+        (
+            "GET",
+            "/v1/library/tree",
+            None,
+            200,
+            Some(json!({"entries": []})),
+        ),
+        (
+            "GET",
+            "/v1/library/file?path=notes/a.md",
+            None,
+            404,
+            Some(json!({"detail": "notes/a.md does not exist."})),
+        ),
+        (
+            "PUT",
+            "/v1/library/file",
+            Some(json!({"path": "notes/a.md", "text": "# A\n", "version": null})),
+            422,
+            Some(json!({"detail": not_written})),
+        ),
+        (
+            "POST",
+            "/v1/library/folders",
+            Some(json!({"path": "notes"})),
+            422,
+            Some(json!({"detail": not_written})),
+        ),
+        (
+            "POST",
+            "/v1/library/move",
+            Some(json!({"source": "notes/a.md", "target": "notes/b.md"})),
+            404,
+            Some(json!({"detail": "notes/a.md does not exist."})),
+        ),
+        (
+            "DELETE",
+            "/v1/library/entries?path=notes/a.md",
+            None,
+            404,
+            Some(json!({"detail": "notes/a.md does not exist."})),
+        ),
+        (
+            "GET",
+            "/v1/library/search?q=note",
+            None,
+            200,
+            Some(json!({"results": []})),
+        ),
+        ("GET", "/v1/library/dashboard", None, 200, None),
+        (
+            "POST",
+            "/v1/library/check",
+            Some(json!({"path": "exercises/x.md"})),
+            404,
+            Some(json!({"detail": "exercises/x.md does not exist."})),
+        ),
+        ("GET", "/v1/notebook", None, 200, None),
+        (
+            "PUT",
+            "/v1/notebook",
+            Some(json!({"folder": shown, "auto_material": true})),
+            422,
+            Some(json!({"detail": "The learning folder could not be used: Not a directory."})),
+        ),
+        (
+            "POST",
+            "/v1/notebook/requests",
+            Some(json!({"text": "phrasal verbs"})),
+            422,
+            Some(json!({"detail": not_written})),
+        ),
+        (
+            "DELETE",
+            "/v1/notebook/requests/r1",
+            None,
+            404,
+            Some(json!({"detail": "No failed request with id r1."})),
+        ),
+        (
+            "GET",
+            "/v1/notebook/folders",
+            None,
+            200,
+            Some(json!({
+                "path": home.display().to_string(),
+                "parent": fake.folder.display().to_string(),
+                "folders": [],
+            })),
+        ),
+    ];
+
+    for (method, url, body, status, expected) in calls {
+        let response = app.request(method, url, body.as_ref()).await;
+
+        assert_eq!(
+            response.status,
+            status,
+            "{method} {url}: {}",
+            response.text()
+        );
+        if let Some(expected) = expected
+            && (cfg!(unix) || status != 422)
+        {
+            assert_eq!(response.json(), expected, "{method} {url}");
+        }
+    }
+    let view = app.get("/v1/notebook").await.json();
+    assert_eq!(
+        (view["folder"].clone(), view["folder_source"].clone()),
+        (json!(shown), json!("saved"))
+    );
+    assert!(!fake.folder.join("a-file").is_dir());
+}
+
 async fn run(app: &TestApp, calls: &[(&str, &str, Option<Value>, u16)]) {
     for (method, url, body, status) in calls {
         let response = app.request(method, url, body.as_ref()).await;
@@ -501,6 +957,7 @@ async fn responses_validate_against_their_schemas() {
     provider_failures(&app, &fake).await;
     tasks_tests_and_removals(&app).await;
     speech_answers(&speech.app).await;
+    let not_here = notebook_and_library(&app, &fake).await;
 
     let recorded: Vec<Recorded> = app
         .recorded()
@@ -528,7 +985,7 @@ async fn responses_validate_against_their_schemas() {
         .into_iter()
         .filter(|(_, media_types)| media_types.contains("application/json"))
         .map(|(answer, _)| answer)
-        .filter(|answer| !unreachable.contains(answer))
+        .filter(|answer| !unreachable.contains(answer) && !not_here.contains(answer))
         .collect();
     let missed: Vec<_> = documented.difference(&reached).collect();
     assert_eq!(missed, Vec::<&(String, String, u16)>::new());

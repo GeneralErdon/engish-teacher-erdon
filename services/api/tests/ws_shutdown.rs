@@ -2,6 +2,11 @@
 //! final review of milestone 2): the api as the binary serves it (`server::start`, the production
 //! wiring), its providers fakes on threads of their own, its every log line captured.
 //!
+//! Since milestone 3 (Task 20) the conversation's note is the real notebook's: one file in
+//! `VT_NOTES_DIR/sessions` once the shutdown is over (milestone 2 counted the stand-in's log
+//! line). That it is written before the container closes is `http_app.rs`'
+//! `a_conversation_open_when_the_api_stops_is_saved` and `lifeline_process.rs`' saved folder.
+//!
 //! The client finishes the handshake, starts a spoken conversation, then reads nothing more, and
 //! neither drains nor drops its connection, while the tutor's voice streams without end: the
 //! socket's send buffer fills, and the voice's send waits on it. The keepalive's ping, 20 s after
@@ -35,8 +40,6 @@ use ws_support::{Polled, RawSocket, TEXT, TIMEOUT};
 
 /// In the corrections task's system prompt, never in the reply's.
 const CORRECTION_MARKER: &str = "corrections as JSON";
-/// What `GateOnlyNotebook::save_session` logs at DEBUG: milestone 2's note.
-const SAVED_LINE: &str = "The conversation's note is not written";
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -350,23 +353,22 @@ async fn a_shutdown_while_the_client_has_stopped_reading_still_closes_the_conver
     })
     .await;
 
-    let texts: Vec<String> = logs.lines().into_iter().map(|line| line.text).collect();
-    let saves = texts
-        .iter()
-        .filter(|text| text.contains(SAVED_LINE))
-        .count();
+    let notes: Vec<std::path::PathBuf> = std::fs::read_dir(dir.join("notes").join("sessions"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .collect()
+        })
+        .unwrap_or_default();
     assert_eq!(
-        saves, 1,
-        "the conversation's note was saved {saves} time(s), not once"
+        notes.len(),
+        1,
+        "the conversation's note was saved {} time(s), not once: {notes:?}",
+        notes.len()
     );
-    let note = texts.iter().position(|text| text.contains(SAVED_LINE));
-    let waiting = texts
-        .iter()
-        .position(|text| text.contains("Waiting for application shutdown."));
-    assert!(
-        waiting.is_some() && note < waiting,
-        "the note was saved after the container's close began"
-    );
+    let note = std::fs::read_to_string(&notes[0]).expect("the note");
+    assert!(note.contains("**You:** I have went to the beach"), "{note}");
     assert!(shut_down.is_ok(), "{shut_down:?}");
     assert!(
         took <= GRACEFUL_SHUTDOWN + Duration::from_secs(5),

@@ -18,9 +18,16 @@
 //! - The forced exit's arming (`forced exit armed: 20 s`) cannot be seen from outside.
 //! - `closing_stdin_with_a_conversation_open_closes_it_with_1012_and_saves_it` (milestone 2,
 //!   Task 13) is Python's conversation of `test_closing_stdin_shuts_the_api_down_gracefully`
-//!   (lines 123-148) on the real `/ws/session`: its note is milestone 2's record, whose save logs
-//!   at DEBUG.
+//!   (lines 123-148) on the real `/ws/session`; since milestone 3 its note is a file in
+//!   `VT_NOTES_DIR`.
+//!
+//! Milestone 3 adds the learning folder at shutdown, through the binary:
+//! - `closing_stdin_saves_the_conversation_in_the_saved_folder`: a folder saved in Settings, a
+//!   Notes call held at the provider, a conversation open when the app closes. The note is
+//!   written in the saved folder (the database still answers), `notes: pending`, and the api
+//!   exits 0 within the graceful shutdown's 12 s.
 
+mod learning_support;
 mod process_support;
 mod ws_support;
 
@@ -32,6 +39,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use learning_support::FakeLlm;
 use process_support::{
     APP_EXIT, ApiSetup, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop, SHUTTING_DOWN, STARTUP,
     child_role, finished, free_port, record, request, rerun, steps,
@@ -348,9 +356,6 @@ fn docker_mode_runs_on_without_a_stdin() {
 /// In the corrections task's system prompt, never in the reply's.
 const CORRECTION_MARKER: &str = "corrections as JSON";
 
-/// What `GateOnlyNotebook::save_session` logs at DEBUG: milestone 2's note.
-const SAVED_LINE: &str = "The conversation's note is not written";
-
 /// An OpenAI-compatible chat server that streams a reply at once ("Nice! What did you do?") and
 /// holds every correction (a request whose prompt asks for corrections as JSON) until the api
 /// lets go of it.
@@ -506,23 +511,12 @@ fn closing_stdin_with_a_conversation_open_closes_it_with_1012_and_saves_it() {
         "the correction did not get its grace: the api exited after {took:?}"
     );
     let written = api.api_log();
-    let lines: Vec<&str> = written.lines().collect();
-    let saved = lines
-        .iter()
-        .position(|line| line.contains(" DEBUG ") && line.contains(SAVED_LINE));
-    let waiting = lines
-        .iter()
-        .position(|line| line.contains("Waiting for application shutdown."));
-    assert!(
-        saved.is_some(),
-        "the record was never saved:\n{}",
-        api.report()
-    );
-    assert!(
-        waiting.is_some() && saved < waiting,
-        "the record was saved after the container's close began:\n{}",
-        api.report()
-    );
+    let notes = learning_support::notes(&folder.path().join("notes"));
+    let [(meta, body)] = &notes[..] else {
+        panic!("one note in VT_NOTES_DIR:\n{}", api.report());
+    };
+    assert_eq!(meta["notes"], "pending", "{}", api.report());
+    assert!(body.contains("**You:** I have went to the beach"), "{body}");
     assert!(written.contains(SHUTTING_DOWN), "{}", api.report());
     assert!(written.contains(&finished(api.pid())), "{}", api.report());
     assert!(!written.contains(GRACEFUL_TIMEOUT), "{}", api.report());
@@ -640,4 +634,127 @@ fn a_failed_startup_exits_by_itself_while_the_app_holds_stdin() {
         "the failure meant:\n{errors}"
     );
     assert!(!errors.contains("panicked"), "{errors}");
+}
+
+// ---------------------------------------------------------------- the learning folder at shutdown
+
+/// A fake provider for the conversation's tasks: the reply streams at once, the correction is
+/// answered (or held, with `hold_corrections`), and the Notes pass is `notes`.
+fn learning_provider(notes: learning_support::Reply, hold_corrections: bool) -> FakeLlm {
+    FakeLlm::start(move |system| {
+        if system.starts_with(learning_support::notes_prompt()) {
+            notes.clone()
+        } else if system.contains(CORRECTION_MARKER) {
+            if hold_corrections {
+                learning_support::Reply::Hold
+            } else {
+                learning_support::Reply::Texts(vec![
+                    serde_json::json!({
+                        "corrected": "I went to the beach",
+                        "items": [{
+                            "original": "have went",
+                            "suggestion": "went",
+                            "kind": "grammar",
+                            "explanation": "Pasado simple.",
+                        }],
+                    })
+                    .to_string(),
+                ])
+            }
+        } else {
+            learning_support::Reply::Texts(vec!["Nice".to_owned(), "! What did you do?".to_owned()])
+        }
+    })
+}
+
+/// The api's setup with `provider` for every chat task and the speech servers where nothing
+/// listens.
+fn learning_setup(dir: &std::path::Path, local: bool, provider: &FakeLlm) -> ApiSetup {
+    let refused = format!("http://127.0.0.1:{}/v1", free_port());
+    let mut setup = ApiSetup::new(dir, local);
+    setup
+        .set("VT_LLM_BASE_URL", provider.url.clone())
+        .set("VT_STT_BASE_URL", refused.clone())
+        .set("VT_TTS_BASE_URL", refused.clone())
+        .set("VT_STT_GPU_BASE_URL", refused);
+    setup
+}
+
+/// A conversation of one typed turn, open: the client's runtime and its socket.
+fn open_conversation(
+    address: std::net::SocketAddr,
+) -> (tokio::runtime::Runtime, ws_support::Socket) {
+    let client = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the client's runtime");
+    let url = format!("ws://{address}/ws/session");
+    let socket = client.block_on(async {
+        let mut socket = ws_support::open(&url, &[]).await;
+        let ready = socket.start().await;
+        assert_eq!(ready.tag(), "session.ready", "{ready:?}");
+        socket.text_turn("I have went to the beach").await;
+        socket
+    });
+    (client, socket)
+}
+
+/// A folder saved in Settings (`PUT /v1/notebook`), a Notes call held at the provider, a
+/// conversation of one turn open when the app closes: its socket is closed with 1012, its note is
+/// written in the saved folder, `notes: pending`, `VT_NOTES_DIR` gets nothing, and the api exits
+/// 0 within the graceful shutdown's 12 s. Returns the setup, the saved folder and the provider.
+fn conversation_in_a_saved_folder(
+    dir: &std::path::Path,
+) -> (ApiSetup, std::path::PathBuf, FakeLlm) {
+    let provider = learning_provider(learning_support::Reply::Hold, false);
+    let setup = learning_setup(dir, true, &provider);
+    let saved_folder = dir.join("learning");
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let saved = process_support::send_json(
+        api.address,
+        "PUT",
+        "/v1/notebook",
+        &serde_json::json!({"folder": saved_folder.display().to_string()}),
+    );
+    assert_eq!(saved.status, 200, "{}\n{}", saved.text(), api.report());
+    let (client, mut socket) = open_conversation(api.address);
+
+    api.close_stdin(); // the desktop app is closing
+    let closed = Instant::now();
+    let close = client.block_on(socket.closing());
+    let _ = client.block_on(socket.try_next(Duration::from_millis(200)));
+    let status = api.wait_exit(GRACEFUL_SHUTDOWN.saturating_sub(closed.elapsed()));
+
+    assert_eq!(
+        close.close_code(),
+        Some(1012),
+        "{close:?}\n{}",
+        api.report()
+    );
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {GRACEFUL_SHUTDOWN:?} after its stdin closed:\n{}",
+            api.report()
+        );
+    };
+    assert!(status.success(), "{status}:\n{}", api.report());
+    let notes = learning_support::notes(&saved_folder);
+    let [(meta, body)] = &notes[..] else {
+        panic!("one note in the saved folder:\n{}", api.report());
+    };
+    assert_eq!(meta["notes"], "pending", "{}", api.report());
+    assert!(body.contains("**You:** I have went to the beach"), "{body}");
+    assert_eq!(
+        learning_support::note_paths(&dir.join("notes")),
+        Vec::<std::path::PathBuf>::new(),
+        "VT_NOTES_DIR got the note"
+    );
+    (setup, saved_folder, provider)
+}
+
+#[test]
+fn closing_stdin_saves_the_conversation_in_the_saved_folder() {
+    let folder = TempDir::new().expect("a temporary folder");
+    conversation_in_a_saved_folder(folder.path());
 }
