@@ -40,10 +40,11 @@
 //! - [`Reader::peek`] past the end is `'\0'`; Python's raises `IndexError`, which the scanner
 //!   never reaches.
 
+mod scaling_support;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -55,8 +56,9 @@ use vt_api::pyyaml::{ErrorKind, Mark, YamlError};
 
 const GOLDEN_TEXT: &str = include_str!("golden/pyyaml_scanner.json");
 
-/// The bounded-time test's budget.
-const BUDGET: Duration = Duration::from_secs(2);
+/// The bound on how much longer the scanner may take on ten times the text: about ten times
+/// as long when it is linear, a hundred times with a quadratic `peek` or `prefix`.
+const TEN_TIMES: f64 = scaling_support::LINEAR_TEN_TIMES;
 
 /// The failures a message lists before it counts the rest.
 const SHOWN: usize = 40;
@@ -1273,34 +1275,30 @@ fn a_lone_surrogate_escape_is_read_as_the_replacement_character() {
 // ---------------------------------------------------------------- size and depth
 
 #[test]
-fn a_large_document_and_a_long_line_scan_within_two_seconds() {
+fn a_large_document_and_a_long_line_scan_in_linear_time() {
     const LINES: usize = 5000;
-    let mut document = String::new();
-    for line in 0..LINES {
-        let _ = writeln!(document, "key{line}: [{line}, 'v{line}']");
-    }
-    let started = Instant::now();
-    let tokens = scanned(&document);
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed < BUDGET,
-        "{} bytes took {elapsed:?}",
-        document.len()
+    scaling_support::assert_grows_at_most(
+        "a document of flow lists",
+        (LINES / 10, LINES),
+        TEN_TIMES,
+        |lines| {
+            let mut document = String::new();
+            for line in 0..lines {
+                let _ = writeln!(document, "key{line}: [{line}, 'v{line}']");
+            }
+            let (took, tokens) = scaling_support::timed(|| scanned(&document));
+            // Key, scalar, value, '[', scalar, ',', scalar and ']' a line; the stream's start and
+            // end, and the mapping's start and end.
+            assert_eq!(tokens.len(), 8 * lines + 4);
+            took
+        },
     );
-    // Key, scalar, value, '[', scalar, ',', scalar and ']' a line; the stream's start and end,
-    // and the mapping's start and end.
-    assert_eq!(tokens.len(), 8 * LINES + 4);
-
-    let line = format!("a: {}", "x".repeat(200_000));
-    let started = Instant::now();
-    let tokens = scanned(&line);
-    let elapsed = started.elapsed();
-    assert!(
-        elapsed < BUDGET,
-        "a line of {} took {elapsed:?}",
-        line.len()
-    );
-    assert_eq!(tokens.len(), 8);
+    scaling_support::assert_grows_at_most("a long line", (20_000, 200_000), TEN_TIMES, |length| {
+        let line = format!("a: {}", "x".repeat(length));
+        let (took, tokens) = scaling_support::timed(|| scanned(&line));
+        assert_eq!(tokens.len(), 8);
+        took
+    });
 }
 
 #[test]
@@ -1317,63 +1315,109 @@ fn ten_thousand_nested_flow_collections_scan_without_recursion() {
     assert_eq!(mark_of(tokens[2 * LEVELS].end), [20_000, 0, 20_000]);
 }
 
-/// No quadratic `peek` or `prefix`: a megabyte of short lines, and lines of 100,000 characters.
-#[test]
-fn a_megabyte_of_lines_and_lines_of_100k_characters_scan_within_two_seconds() {
-    let mut document = String::new();
-    let mut line = 0;
-    while document.len() < 1_000_000 {
-        let _ = writeln!(document, "k{line}: v{line}");
-        line += 1;
-    }
-    let started = Instant::now();
-    let tokens = scanned(&document);
-    let elapsed = started.elapsed();
-    assert!(elapsed < BUDGET, "a megabyte took {elapsed:?}");
-    // Key, scalar, value and scalar a line, as Python counts them.
-    assert_eq!(tokens.len(), 272_596);
-
-    let long = 100_000;
-    let timed = |text: &str| {
-        let started = Instant::now();
-        let outcome = scan(text);
-        let elapsed = started.elapsed();
-        assert!(elapsed < BUDGET, "{:?} took {elapsed:?}", short(text));
-        outcome
-    };
-    let refused = |text: &str, at: [u64; 3]| match timed(text) {
-        Ok(tokens) => panic!("{:?}: {} tokens", short(text), tokens.len()),
+/// The check of a scan refused at the key: "mapping values are not allowed here", at `at` of
+/// the text's length.
+fn refused_at(at: fn(u64) -> [u64; 3]) -> impl Fn(usize, Result<Vec<Token>, YamlError>) {
+    move |length, outcome| match outcome {
+        Ok(tokens) => panic!("{length}: {} tokens", tokens.len()),
         Err(error) => {
+            let length = u64::try_from(length).expect("a small length");
             assert_eq!(
                 (error.problem.as_deref(), problem_mark(&error)),
-                (Some("mapping values are not allowed here"), Some(at)),
-                "{:?}: {}",
-                short(text),
+                (
+                    Some("mapping values are not allowed here"),
+                    Some(at(length))
+                ),
+                "{length}: {}",
                 described_error(&error)
             );
         }
+    }
+}
+
+/// No quadratic `peek` or `prefix`: a megabyte of short lines, and lines of 100,000 characters,
+/// each scanned in time that grows linearly from a tenth of the text.
+#[test]
+fn a_megabyte_of_lines_and_lines_of_100k_characters_scan_in_linear_time() {
+    // `k0: v0` lines up to `bytes`: their count, and the text.
+    let lines_of = |bytes: usize| {
+        let mut document = String::new();
+        let mut line = 0;
+        while document.len() < bytes {
+            let _ = writeln!(document, "k{line}: v{line}");
+            line += 1;
+        }
+        (line, document)
     };
-    refused(&format!("{}: v", "k".repeat(long)), [100_000, 0, 100_000]);
-    refused(
-        &format!("\"{}\": v", "k".repeat(long)),
-        [100_002, 0, 100_002],
+    assert_eq!(lines_of(1_000_000).0, 68_148);
+    scaling_support::assert_grows_at_most(
+        "a megabyte of lines",
+        (100_000, 1_000_000),
+        TEN_TIMES,
+        |bytes| {
+            let (lines, document) = lines_of(bytes);
+            let (took, tokens) = scaling_support::timed(|| scanned(&document));
+            // Key, scalar, value and scalar a line, as Python counts them (272,596 for the
+            // megabyte).
+            assert_eq!(tokens.len(), 4 * lines + 4);
+            took
+        },
     );
-    let value = |text: &str| match timed(text).map(|tokens| tokens.into_iter().nth(5)) {
+
+    let long = 100_000;
+    // `text(length)` scanned at `long / 10` and `long` characters, its outcome checked by
+    // `check(length, outcome)`.
+    let grows = |what: &str,
+                 text: &dyn Fn(usize) -> String,
+                 check: &dyn Fn(usize, Result<Vec<Token>, YamlError>)| {
+        scaling_support::assert_grows_at_most(what, (long / 10, long), TEN_TIMES, |length| {
+            let text = text(length);
+            let (took, outcome) = scaling_support::timed(|| scan(&text));
+            check(length, outcome);
+            took
+        });
+    };
+    let value_of = |outcome: Result<Vec<Token>, YamlError>| match outcome
+        .map(|tokens| tokens.into_iter().nth(5))
+    {
         Ok(Some(Token {
             kind: TokenKind::Scalar { value, .. },
             ..
         })) => value,
         other => panic!(
-            "{:?}: the value is {:?}",
-            short(text),
+            "the value is {:?}",
             other.map(|token| token.map(|t| token_line(&t)))
         ),
     };
-    assert_eq!(value(&format!("k: {}", "v".repeat(long))).len(), long);
-    assert_eq!(
-        value(&format!("k: {}", "v ".repeat(long / 2))).len(),
-        long - 1
+    grows(
+        "a plain key",
+        &|length| format!("{}: v", "k".repeat(length)),
+        &refused_at(|length| [length, 0, length]),
     );
-    let flow = timed(&format!("[{}]", "v, ".repeat(33_000))).map(|tokens| tokens.len());
-    assert_eq!(flow.ok(), Some(66_004));
+    grows(
+        "a quoted key",
+        &|length| format!("\"{}\": v", "k".repeat(length)),
+        &refused_at(|length| [length + 2, 0, length + 2]),
+    );
+    grows(
+        "a plain value",
+        &|length| format!("k: {}", "v".repeat(length)),
+        &|length, outcome| assert_eq!(value_of(outcome).len(), length),
+    );
+    grows(
+        "a value of words",
+        &|length| format!("k: {}", "v ".repeat(length / 2)),
+        &|length, outcome| assert_eq!(value_of(outcome).len(), length - 1),
+    );
+    grows(
+        "a flow of items",
+        &|length| format!("[{}]", "v, ".repeat(length / 3)),
+        &|length, outcome| {
+            // 33,333 items for 100,000 characters (Python's 66,004 tokens for 33,000).
+            assert_eq!(
+                outcome.map(|tokens| tokens.len()).ok(),
+                Some(2 * (length / 3) + 4)
+            );
+        },
+    );
 }

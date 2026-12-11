@@ -21,8 +21,9 @@
 //!   raised `CorrectionParseError`; and `normalise` over the same strings.
 //! - The splitter fed whole, and in chunks of 1, 2, 3 and 7 characters: which sentences each
 //!   `feed` returns, then `flush`; and `speakable` over every sentence.
-//! - Replies of about 4000 characters fed one character at a time, each within
-//!   [`LONG_REPLY_BUDGET`] in the test profile (Python takes about 3 s for the slowest).
+//! - Replies of about 4000 characters fed one character at a time, whose time grows at most
+//!   [`LONG_REPLY_GROWTH`] times from their first eighth to the whole (Python takes about 3 s
+//!   for the slowest; an absolute budget failed under coverage and on slow runners).
 //!
 //! Four rulings are pinned here, not Python's behaviour:
 //! - Where `Template.substitute` raises (a name with no value, a `$` that starts no placeholder),
@@ -37,8 +38,9 @@
 //! - Nesting deeper than milestone 1's 1000 levels but within Python's stack is left out: Python
 //!   3.14 parses it (its limit is the stack left, not a count), milestone 1's reader does not.
 
+mod scaling_support;
+
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -1108,32 +1110,51 @@ fn a_sentence_ends_at_python_s_white_space() {
     );
 }
 
-/// The most one long reply may take, fed a character at a time, in the test profile. Python
-/// takes about 3 s for the one holding an abbreviation every few words.
-const LONG_REPLY_BUDGET: Duration = Duration::from_secs(3);
+/// How many times longer a whole long reply may take than its first eighth, fed the same way.
+/// Each `feed` rescans what is pending, as Python's does, so a sentence that never ends costs
+/// the square of its length: eight times the text, up to 64 times the time (CJK text measures
+/// 4 times per doubling; up to 144 measured on an overloaded machine). A scan worse than
+/// Python's (rescanning the pending text for each of its characters) takes 512 times as long.
+/// Python takes about 3 s for the slowest reply.
+const LONG_REPLY_GROWTH: f64 = 200.0;
 
 #[test]
 fn long_replies_fed_a_character_at_a_time_stay_quick() {
     // Each `feed` rescans what is pending, as Python's does: a sentence that does not end (CJK
     // text, words without an end mark, abbreviations every few words) is scanned again for every
-    // character streamed.
+    // character streamed. The whole reply is checked against Python's sentences; its time
+    // against its first eighth's.
     let cases = golden().long_replies;
     assert_eq!(cases.len(), 4);
 
     for case in cases {
-        assert!(case.text.chars().count() >= 4000, "{}", case.name);
+        let length = case.text.chars().count();
+        assert!(length >= 4000, "{}", case.name);
         for chunking in &case.chunkings {
-            let started = Instant::now();
-            let (emitted, flushed) = replay(&case.text, chunking);
-            let elapsed = started.elapsed();
-
-            assert_eq!(emitted, chunking.emitted, "{}", case.name);
-            assert_eq!(flushed, chunking.flush, "{}, flushed", case.name);
-            assert!(
-                elapsed < LONG_REPLY_BUDGET,
-                "{}: {elapsed:?} for {} characters",
-                case.name,
-                case.text.chars().count()
+            scaling_support::assert_grows_at_most(
+                &case.name,
+                (length / 8, length),
+                LONG_REPLY_GROWTH,
+                |characters| {
+                    if characters < length {
+                        let start: String = case.text.chars().take(characters).collect();
+                        let (took, sentences) = scaling_support::timed(|| {
+                            let mut splitter = SentenceSplitter::new();
+                            let mut sentences = 0;
+                            for piece in chunks_of(&start, chunking.chunk) {
+                                sentences += splitter.feed(&piece).len();
+                            }
+                            sentences + splitter.flush().len()
+                        });
+                        assert!(sentences > 0 || start.is_empty(), "{}", case.name);
+                        return took;
+                    }
+                    let (took, (emitted, flushed)) =
+                        scaling_support::timed(|| replay(&case.text, chunking));
+                    assert_eq!(emitted, chunking.emitted, "{}", case.name);
+                    assert_eq!(flushed, chunking.flush, "{}, flushed", case.name);
+                    took
+                },
             );
         }
     }

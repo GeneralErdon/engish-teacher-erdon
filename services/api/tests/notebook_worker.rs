@@ -52,7 +52,8 @@
 //! - A note deleted while the model writes: nothing of the answer is applied, and no status.
 //!
 //! And the plan's rulings, which Python could not reach (it hung): a `progress.md` holding an
-//! alias bomb makes the pass unusable within a second, before any model is asked; a note whose
+//! alias bomb makes the pass unusable in bounded time (a bomb of two levels more takes about as
+//! long, where expanding it takes 81 times as long), before any model is asked; a note whose
 //! front matter holds an uncuttable alias bomb cannot be completed, which is an unusable pass,
 //! and the note is left as it was.
 //!
@@ -60,6 +61,7 @@
 //! `parse_json_answer` gives is one line of at most 280 characters.
 
 mod notebook_support;
+mod scaling_support;
 mod support;
 #[path = "notebook_support/worker.rs"]
 mod worker;
@@ -2301,9 +2303,10 @@ async fn a_folder_refusing_the_notes_pass_a_read_fails_the_job() {
 
 // ================================================================ the plan's rulings
 
-/// Nine anchored lists, each of nine aliases of the one before: 9^9 strings once expanded.
-fn alias_bomb_lines() -> String {
-    let names: Vec<char> = ('a'..='i').collect();
+/// `levels` anchored lists (at most 26), each of nine aliases of the one before: 9^levels
+/// strings once expanded.
+fn alias_bomb_lines(levels: u8) -> String {
+    let names: Vec<char> = (b'a'..b'a' + levels).map(char::from).collect();
     let mut lines = format!("{0}: &{0} [{1}]\n", names[0], ["lol"; 9].join(", "));
     for pair in names.windows(2) {
         let aliases = vec![format!("*{}", pair[0]); 9].join(", ");
@@ -2312,61 +2315,97 @@ fn alias_bomb_lines() -> String {
     lines
 }
 
+/// Seven levels and nine, both past the node limit: a pass over either takes about as long, as
+/// writing stops at the limit; expanded, nine levels take 81 times as long.
+const BOMB_LEVELS: (usize, usize) = (7, 9);
+
+fn levels_of(levels: usize) -> u8 {
+    u8::try_from(levels).expect("a few levels")
+}
+
 /// Python's prompt dump expanded the alias bomb until memory ran out (ruling): here the Notes
-/// prompt cannot be written, which is an unusable pass, within a second and before any model is
+/// prompt cannot be written, which is an unusable pass, in bounded time and before any model is
 /// asked. `progress.md` is left as it is.
 #[tokio::test]
-async fn a_notes_pass_on_an_alias_bomb_progress_is_unusable_within_a_second() {
+async fn a_notes_pass_on_an_alias_bomb_progress_is_unusable_in_bounded_time() {
     let labs = Labs::new();
-    let lab = labs.make("folder");
-    let progress = format!("---\ngoals: []\n{}---\n", alias_bomb_lines());
-    lab.put(PROGRESS, &progress);
-    lab.put(NOTE, &pending_note(started()));
-    lab.notes.always(Kind::Notes, plain_notes());
+    let mut made = 0;
+    scaling_support::assert_grows_at_most_async(
+        "a pass over the bomb",
+        BOMB_LEVELS,
+        scaling_support::BOUNDED,
+        |levels| {
+            made += 1;
+            let lab = labs.make(&format!("folder-{made}"));
+            let progress = format!(
+                "---\ngoals: []\n{}---\n",
+                alias_bomb_lines(levels_of(levels))
+            );
+            lab.put(PROGRESS, &progress);
+            lab.put(NOTE, &pending_note(started()));
+            lab.notes.always(Kind::Notes, plain_notes());
+            async move {
+                let begun = std::time::Instant::now();
+                lab.pass_for(NOTE).await;
+                let took = begun.elapsed();
 
-    let begun = std::time::Instant::now();
-    lab.pass_for(NOTE).await;
-    let elapsed = begun.elapsed();
-
-    assert!(elapsed < SECOND, "the pass took {elapsed:?}");
-    assert_eq!(lab.notes.calls(), []);
-    let message = EmitError::TooLarge.to_string();
-    assert_eq!(status(&lab, NOTE), pending(1, Some(&message)));
-    assert_eq!(lab.worker.last_error(), Some(not_taken(NOTE, &message)));
-    assert_eq!(lab.text(PROGRESS), progress);
+                assert_eq!(lab.notes.calls(), []);
+                let message = EmitError::TooLarge.to_string();
+                assert_eq!(status(&lab, NOTE), pending(1, Some(&message)));
+                assert_eq!(lab.worker.last_error(), Some(not_taken(NOTE, &message)));
+                assert_eq!(lab.text(PROGRESS), progress);
+                took
+            }
+        },
+    )
+    .await;
 }
 
 /// The note's front matter holds an alias bomb no key line can be cut from: `set_keys` cannot
 /// write it (Python hung), which is an unusable pass (ruling). Its failure cannot be written
-/// either, so the note is left as it was; each pass ends within a second, and the run's budget
+/// either, so the note is left as it was; the passes take bounded time, and the run's budget
 /// still counts.
 #[tokio::test]
 async fn a_note_whose_front_matter_cannot_be_written_is_an_unusable_pass() {
     let labs = Labs::new();
-    let lab = labs.make("folder");
-    let original =
-        pending_note(started()).replacen("\n---\n", &format!("\n{}---\n", alias_bomb_lines()), 1);
-    lab.put(NOTE, &original);
-    lab.notes.always(Kind::Notes, plain_notes());
+    let mut made = 0;
+    scaling_support::assert_grows_at_most_async(
+        "the passes over the bomb",
+        BOMB_LEVELS,
+        scaling_support::BOUNDED,
+        |levels| {
+            made += 1;
+            let lab = labs.make(&format!("folder-{made}"));
+            let original = pending_note(started()).replacen(
+                "\n---\n",
+                &format!("\n{}---\n", alias_bomb_lines(levels_of(levels))),
+                1,
+            );
+            lab.put(NOTE, &original);
+            lab.notes.always(Kind::Notes, plain_notes());
+            async move {
+                let begun = std::time::Instant::now();
+                for _ in 0..=RUN_ATTEMPTS {
+                    lab.pass_for(NOTE).await;
+                }
+                let took = begun.elapsed();
 
-    for _ in 0..=RUN_ATTEMPTS {
-        let begun = std::time::Instant::now();
-        lab.pass_for(NOTE).await;
-        let elapsed = begun.elapsed();
-        assert!(elapsed < SECOND, "a pass took {elapsed:?}");
-    }
-
-    assert_eq!(lab.notes.calls().len(), RUN_ATTEMPTS);
-    assert_eq!(lab.text(NOTE), original);
-    assert_eq!(
-        lab.worker.last_error(),
-        Some(not_taken(
-            NOTE,
-            "The front matter cannot be written: the YAML would be too large"
-        ))
-    );
-    assert!(!lab.exists(PROGRESS));
-    assert!(!lab.exists(STATE));
+                assert_eq!(lab.notes.calls().len(), RUN_ATTEMPTS);
+                assert_eq!(lab.text(NOTE), original);
+                assert_eq!(
+                    lab.worker.last_error(),
+                    Some(not_taken(
+                        NOTE,
+                        "The front matter cannot be written: the YAML would be too large"
+                    ))
+                );
+                assert!(!lab.exists(PROGRESS));
+                assert!(!lab.exists(STATE));
+                took
+            }
+        },
+    )
+    .await;
 }
 
 // ================================================================ audit of the implementation

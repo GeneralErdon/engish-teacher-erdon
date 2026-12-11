@@ -51,11 +51,12 @@
 //! Left out: `test_a_session_meta_has_no_end_unless_given` (a Rust struct has no defaults: every
 //! field is given).
 
+mod scaling_support;
+
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::hash::BuildHasher as _;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
 
 use chrono::{
     DateTime, Datelike as _, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, NaiveTime,
@@ -2671,40 +2672,46 @@ fn rendered_guides_are_python_s() {
 // ---------------------------------------------------------------- size
 
 /// Python counts with `dict`s: 5,000 notes of 25,000 distinct keys take it 31 ms. The panel
-/// counts every note's keys (Review Focus 2: 5,000 notes answer within 2 s warm).
+/// counts every note's keys (Review Focus 2: 5,000 notes answer within 2 s warm). From 500
+/// notes to 5,000 (and ten times the keys) the count takes about ten times as long; a scan of
+/// the keys counted so far for each key, a hundred times.
 #[test]
-fn key_counts_of_5000_notes_with_25000_keys_within_a_second() {
+fn key_counts_of_5000_notes_with_25000_keys_in_linear_time() {
     const NOTES: usize = 5000;
-    for (keys, sessions) in [(25_000, 1), (5_000, 5)] {
-        let metas: Vec<SessionMeta> = (0..NOTES)
-            .map(|note| {
-                let mut meta = meta_at(1, Vec::new());
-                meta.path = RelPath::new(&format!("sessions/{note}.md"));
-                meta.started += TimeDelta::minutes(i64::try_from(note).unwrap_or(0));
-                meta.mistakes = (0..5)
-                    .map(|index| {
-                        let key = format!("key-{}", (note * 5 + index) % keys);
-                        mistake(&key, "Label", &["an example", "another"])
+    // Each note's five keys among `keys_per_note` keys a note: each key in `sessions` notes.
+    for (keys_per_note, sessions) in [(5, 1), (1, 5)] {
+        scaling_support::assert_grows_at_most(
+            &format!("counting the keys of notes, each key in {sessions}"),
+            (NOTES / 10, NOTES),
+            scaling_support::LINEAR_TEN_TIMES,
+            |notes| {
+                let keys = notes * keys_per_note;
+                let metas: Vec<SessionMeta> = (0..notes)
+                    .map(|note| {
+                        let mut meta = meta_at(1, Vec::new());
+                        meta.path = RelPath::new(&format!("sessions/{note}.md"));
+                        meta.started += TimeDelta::minutes(i64::try_from(note).unwrap_or(0));
+                        meta.mistakes = (0..5)
+                            .map(|index| {
+                                let key = format!("key-{}", (note * 5 + index) % keys);
+                                mistake(&key, "Label", &["an example", "another"])
+                            })
+                            .collect();
+                        meta
                     })
                     .collect();
-                meta
-            })
-            .collect();
-        let started = Instant::now();
-        let counts = key_counts(&metas);
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_secs(1),
-            "{keys} keys took {elapsed:?}"
+                let (took, counts) = scaling_support::timed(|| key_counts(&metas));
+                assert_eq!(counts.len(), keys);
+                assert!(counts.iter().all(|count| count.sessions == sessions));
+                let first: Vec<&str> = counts
+                    .iter()
+                    .take(3)
+                    .map(|count| count.key.as_str())
+                    .collect();
+                assert_eq!(first, ["key-0", "key-1", "key-10"]);
+                took
+            },
         );
-        assert_eq!(counts.len(), keys);
-        assert!(counts.iter().all(|count| count.sessions == sessions));
-        let first: Vec<&str> = counts
-            .iter()
-            .take(3)
-            .map(|count| count.key.as_str())
-            .collect();
-        assert_eq!(first, ["key-0", "key-1", "key-10"]);
     }
 }
 

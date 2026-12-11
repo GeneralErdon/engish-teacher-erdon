@@ -24,14 +24,16 @@
 //!   answers an `EmitError` there, which the worker takes as an unusable answer.
 //!
 //! The rulings pinned here, not Python's behaviour:
-//! - A progress holding an alias bomb makes `notes_messages` answer `EmitError::TooLarge` within
-//!   a second: Python expanded it until it ran out of memory.
+//! - A progress holding an alias bomb makes `notes_messages` answer `EmitError::TooLarge` in
+//!   bounded time (two levels more take about as long): Python expanded it until it ran out of
+//!   memory.
 //! - A set of two items or more is shown in file order (Python: hash order, which changes from
 //!   run to run).
 
+mod scaling_support;
+
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -1732,25 +1734,34 @@ fn alias_bomb(levels: usize) -> String {
 
 /// Python's pydantic dump expanded every alias until memory ran out (ruling).
 #[test]
-fn notes_messages_on_an_alias_bomb_in_progress_fail_within_a_second() {
-    let text = format!("---\ngoals: []\n{}---\n", alias_bomb(9));
-    let started = Instant::now();
-    let progress = read_progress(Some(&text)).unwrap_or_else(|error| panic!("{error}"));
-    let outcome = notes_messages(NotesContext {
-        transcript: TRANSCRIPT,
-        profile: &b1_native(),
-        native_language: "es",
-        known_keys: &[],
-        progress: Some(&progress),
-        to_check: &[],
-        today: today(),
-    });
-    let elapsed = started.elapsed();
-    assert!(elapsed < Duration::from_secs(1), "it took {elapsed:?}");
-    assert!(
-        matches!(outcome, Err(EmitError::TooLarge)),
-        "{:?}",
-        outcome.map(|m| pairs_of(&m))
+fn notes_messages_on_an_alias_bomb_in_progress_fail_in_bounded_time() {
+    // Seven levels and nine are both past the node limit: the refusal takes about as long,
+    // where expanding nine levels takes 81 times as long as seven.
+    scaling_support::assert_grows_at_most(
+        "the Notes messages",
+        (7, 9),
+        scaling_support::BOUNDED,
+        |levels| {
+            let text = format!("---\ngoals: []\n{}---\n", alias_bomb(levels));
+            let (took, outcome) = scaling_support::timed(|| {
+                let progress = read_progress(Some(&text)).unwrap_or_else(|error| panic!("{error}"));
+                notes_messages(NotesContext {
+                    transcript: TRANSCRIPT,
+                    profile: &b1_native(),
+                    native_language: "es",
+                    known_keys: &[],
+                    progress: Some(&progress),
+                    to_check: &[],
+                    today: today(),
+                })
+            });
+            assert!(
+                matches!(outcome, Err(EmitError::TooLarge)),
+                "{:?}",
+                outcome.map(|m| pairs_of(&m))
+            );
+            took
+        },
     );
 }
 
@@ -1787,7 +1798,8 @@ fn a_set_in_progress_is_shown_in_file_order() {
 const MIB: usize = 1024 * 1024;
 
 /// The budget of reading a mebibyte of text and refusing it, unoptimised.
-const TEXT_BUDGET: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
+const TEXT_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A `progress.md` whose `x` is `aliases` aliases of `anchored`, a node anchored `&a`.
 fn aliases_of(anchored: &str, aliases: usize) -> String {
@@ -1799,24 +1811,32 @@ fn aliases_of(anchored: &str, aliases: usize) -> String {
 
 /// The report's file: 1.1 MB, 30,000 aliases of a mebibyte of text. Python read it in
 /// milliseconds; copied, it is 30 GB. The constructor refuses it past `MAX_TEXT` (ruling), so
-/// the Notes pass is told the progress cannot be read.
+/// the Notes pass is told the progress cannot be read, in time that does not grow with the
+/// aliases: 300 of them take about as long, as the constructor stops at `MAX_TEXT`, where copying
+/// takes a hundred times as long.
 #[test]
 fn read_progress_refuses_a_text_aliased_30_000_times_quickly() {
-    let text = aliases_of(&"a".repeat(MIB), 30_000);
-    let started = Instant::now();
-    let outcome = read_progress(Some(&text));
-    let elapsed = started.elapsed();
-    assert!(elapsed < TEXT_BUDGET, "it took {elapsed:?}");
-    match outcome {
-        Ok(progress) => panic!("read, with {} extras", progress.extra.len()),
-        Err(error) => assert_eq!(
-            (error.to_string(), error.escaped),
-            (
-                "Line 2: the YAML's aliases repeat too much text".to_owned(),
-                false
-            )
-        ),
-    }
+    let text = "a".repeat(MIB);
+    scaling_support::assert_grows_at_most(
+        "refusing the aliases",
+        (300, 30_000),
+        scaling_support::BOUNDED,
+        |aliases| {
+            let progress = aliases_of(&text, aliases);
+            let (took, outcome) = scaling_support::timed(|| read_progress(Some(&progress)));
+            match outcome {
+                Ok(progress) => panic!("read, with {} extras", progress.extra.len()),
+                Err(error) => assert_eq!(
+                    (error.to_string(), error.escaped),
+                    (
+                        "Line 2: the YAML's aliases repeat too much text".to_owned(),
+                        false
+                    )
+                ),
+            }
+            took
+        },
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -1881,7 +1901,7 @@ fn notes_messages_on_a_collection_aliased_past_max_emit_text_stay_small() {
     for (name, anchored) in shapes {
         let progress = read_progress(Some(&aliases_of(&anchored, 256)))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         let outcome = notes_messages(NotesContext {
             transcript: TRANSCRIPT,
             profile: &b1_native(),

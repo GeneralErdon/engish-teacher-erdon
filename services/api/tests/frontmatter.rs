@@ -36,10 +36,14 @@
 //!   deeply", which Python read.
 //! - Rewriting a front matter whose text would run to gigabytes under the node limit (one long
 //!   string under aliases) is too large, within a second (the audit's finding).
-//! - A front matter of 40,000 keys splits and joins within 2 seconds, as Python's did in under one
-//!   (the audit's finding: keys printing the same were found by a scan of all the keys before).
+//! - A front matter of 40,000 keys splits and joins in linear time, as Python's did (the audit's
+//!   finding: keys printing the same were found by a scan of all the keys before). The time is
+//!   checked by its growth from 4,000 keys to 40,000, not against a budget, which coverage and
+//!   slow runners broke.
 //! - A lone surrogate never reaches the corpus: a Python `str` may hold one, a Rust `String`
 //!   cannot.
+
+mod scaling_support;
 
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
@@ -1674,25 +1678,35 @@ fn set_keys_on_a_long_string_under_aliases_is_too_large_within_a_second() {
     assert!(elapsed < BUDGET, "set_keys took {elapsed:?}");
 }
 
-#[test]
-fn a_front_matter_of_40_000_keys_splits_and_joins_within_2_seconds() {
-    // Python took 0.15 s to split it and 0.45 s to join it; a scan of every key before each key
-    // takes ten seconds.
-    const KEYS: usize = 40_000;
-    let budget = Duration::from_secs(2);
+/// A front matter of `keys` keys, `key0: 0` and on, over the body `body\n`.
+fn note_of_keys(keys: usize) -> String {
     let mut front_matter = String::new();
-    for index in 0..KEYS {
+    for index in 0..keys {
         let _ = writeln!(front_matter, "key{index}: {index}");
     }
-    let note = format!("---\n{front_matter}---\nbody\n");
-    let started = Instant::now();
-    let (read, body) = split_ok(&note);
-    let elapsed = started.elapsed();
-    assert!(elapsed < budget, "split took {elapsed:?}");
-    assert_eq!((read.len(), body), (KEYS, "body\n"));
-    let started = Instant::now();
-    let joined = join_ok(&read, body);
-    let elapsed = started.elapsed();
-    assert!(elapsed < budget, "join took {elapsed:?}");
-    assert!(joined == note, "the note is written back as it was");
+    format!("---\n{front_matter}---\nbody\n")
+}
+
+#[test]
+fn a_front_matter_of_40_000_keys_splits_and_joins_in_linear_time() {
+    // Python took 0.15 s to split 40,000 keys and 0.45 s to join them; a scan of every key
+    // before each key took ten seconds. From 4,000 keys to 40,000 a linear split or join takes
+    // about ten times as long (twelve to sixteen measured), that scan about a hundred times
+    // (eighty measured, beside the YAML's own linear work); the bound sits between.
+    const KEYS: usize = 40_000;
+    const SIZES: (usize, usize) = (KEYS / 10, KEYS);
+    const MAX_RATIO: f64 = 35.0;
+    scaling_support::assert_grows_at_most("split", SIZES, MAX_RATIO, |keys| {
+        let note = note_of_keys(keys);
+        let (took, (read, body)) = scaling_support::timed(|| split_ok(&note));
+        assert_eq!((read.len(), body), (keys, "body\n"));
+        took
+    });
+    scaling_support::assert_grows_at_most("join", SIZES, MAX_RATIO, |keys| {
+        let note = note_of_keys(keys);
+        let (read, body) = split_ok(&note);
+        let (took, joined) = scaling_support::timed(|| join_ok(&read, body));
+        assert!(joined == note, "the note is written back as it was");
+        took
+    });
 }

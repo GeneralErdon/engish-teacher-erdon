@@ -17,13 +17,16 @@
 //! These live in their own file because a stack overflow aborts the whole test binary; run one
 //! with `cargo test -p vt-api --test pyyaml_recursion <name>` to see it alone.
 
+mod scaling_support;
+
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use vt_api::pyyaml::libyaml::load;
 use vt_api::pyyaml::{ErrorKind, Value};
 
-/// Each test's budget.
+/// The budget of a chain that loads (500 merges, 800 nested): a tenth of it under coverage. A
+/// chain that escapes is checked by its growth instead.
 const BUDGET: Duration = Duration::from_secs(1);
 
 /// Python's `str()` of a `RecursionError`.
@@ -51,9 +54,10 @@ fn value_chain(links: usize) -> String {
 }
 
 fn escapes_as_recursion_error(name: &str, text: &str) {
-    let started = Instant::now();
-    let outcome = load(text);
-    let elapsed = started.elapsed();
+    escaped_as_recursion_error(name, load(text));
+}
+
+fn escaped_as_recursion_error(name: &str, outcome: Result<Value, vt_api::pyyaml::YamlError>) {
     match outcome {
         Ok(value) => {
             // Printing or dropping a value this deep is not what is tested here.
@@ -69,7 +73,23 @@ fn escapes_as_recursion_error(name: &str, text: &str) {
             assert_eq!(error.problem.as_deref(), Some(RECURSION), "{name}");
         }
     }
-    assert!(elapsed < BUDGET, "{name}: took {elapsed:?}");
+}
+
+/// A chain's escape takes time that grows at most linearly with its links: from 2,000 links to
+/// 20,000 (both past the limit) about ten times as long, where flattening each link again for
+/// each link takes a hundred times.
+fn escapes_in_linear_time(what: &str, chain: fn(usize) -> String) {
+    scaling_support::assert_grows_at_most(
+        what,
+        (2_000, 20_000),
+        scaling_support::LINEAR_TEN_TIMES,
+        |links| {
+            let text = chain(links);
+            let (took, outcome) = scaling_support::timed(|| load(&text));
+            escaped_as_recursion_error(&format!("{links} {what}"), outcome);
+            took
+        },
+    );
 }
 
 fn loaded_within_budget(name: &str, text: &str) -> Value {
@@ -115,10 +135,11 @@ fn a_chain_of_5000_merges_escapes_as_python_recursion_error() {
 
 #[test]
 fn a_chain_of_20000_merges_escapes_without_overflowing_the_stack() {
-    escapes_as_recursion_error("20000 merges", &merge_chain(20_000));
+    escapes_in_linear_time("merges", merge_chain);
 }
 
 #[test]
 fn a_chain_of_5000_value_keys_escapes_as_python_recursion_error() {
     escapes_as_recursion_error("5000 value keys", &value_chain(5000));
+    escapes_in_linear_time("value keys", value_chain);
 }

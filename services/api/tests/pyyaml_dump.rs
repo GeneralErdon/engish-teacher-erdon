@@ -33,7 +33,8 @@
 //! - `Recursive` is [`EmitError::Unrepresentable`] ("a value that holds itself cannot be written
 //!   as YAML"), wherever it is: Python recursed until its stack ran out.
 //! - A tree of more than [`MAX_EMIT_NODES`] nodes, aliases expanded, is [`EmitError::TooLarge`]
-//!   ("the YAML would be too large"), within a second: Python hung on an alias bomb. A node is one
+//!   ("the YAML would be too large"), in time bounded by the limit (a bomb of two levels more
+//!   takes about as long): Python hung on an alias bomb. A node is one
 //!   the representer makes: the root, every item, every key and value of a mapping, a set's
 //!   member and its null, and a pair's list, key and value.
 //! - So is a tree under that many nodes whose text would run to gigabytes: one long string under
@@ -42,6 +43,8 @@
 //!
 //! Left out: a mapping whose key is a collection (no Python dict holds one), and ints past 4300
 //! digits (Python's `str()` refuses them).
+
+mod scaling_support;
 
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
@@ -495,13 +498,23 @@ fn emit_errors_display_as_ruled() {
 
 #[test]
 fn a_tree_of_100_000_nodes_dumps_and_one_more_is_too_large() {
-    // The root and 99,999 items: 100,000 nodes.
-    let at_limit = seq(vec![Value::Null; MAX_EMIT_NODES - 1]);
-    let started = Instant::now();
-    assert_eq!(
-        dumped(&at_limit, DEFAULT_WIDTH),
-        Ok("- null\n".repeat(MAX_EMIT_NODES - 1)),
-        "100,000 nodes are written"
+    // The root and 99,999 items: 100,000 nodes, written in linear time. From 10,000 nodes to
+    // 100,000 a linear dump takes about ten times as long, a quadratic one (a scan of the nodes
+    // written for each node) a hundred times.
+    scaling_support::assert_grows_at_most(
+        "dumping a list",
+        (MAX_EMIT_NODES / 10, MAX_EMIT_NODES),
+        scaling_support::LINEAR_TEN_TIMES,
+        |nodes| {
+            let tree = seq(vec![Value::Null; nodes - 1]);
+            let (took, written) = scaling_support::timed(|| dumped(&tree, DEFAULT_WIDTH));
+            assert_eq!(
+                written,
+                Ok("- null\n".repeat(nodes - 1)),
+                "{nodes} nodes are written"
+            );
+            took
+        },
     );
     let past_limit = seq(vec![Value::Null; MAX_EMIT_NODES]);
     assert_eq!(
@@ -509,8 +522,6 @@ fn a_tree_of_100_000_nodes_dumps_and_one_more_is_too_large() {
         Err(EmitError::TooLarge),
         "100,001 nodes are too many"
     );
-    let elapsed = started.elapsed();
-    assert!(elapsed < BUDGET, "the two dumps took {elapsed:?}");
 }
 
 #[test]
@@ -591,21 +602,26 @@ fn alias_bomb(levels: usize) -> Value {
 }
 
 #[test]
-fn an_alias_bomb_is_too_large_within_a_second() {
-    let bomb = alias_bomb(9);
-    for (place, value) in [
-        ("at the root", bomb.clone()),
-        ("as a value", map(vec![(text("bomb"), bomb.clone())])),
-        (
-            "after other keys",
-            map(vec![(text("type"), text("session")), (text("bomb"), bomb)]),
-        ),
-    ] {
-        let started = Instant::now();
-        let outcome = dumped(&value, DEFAULT_WIDTH);
-        let elapsed = started.elapsed();
-        assert_eq!(outcome, Err(EmitError::TooLarge), "the bomb {place}");
-        assert!(elapsed < BUDGET, "the bomb {place} took {elapsed:?}");
+fn an_alias_bomb_is_too_large_in_bounded_time() {
+    // Python hung on it. Seven levels and nine are both past the node limit: refusing either
+    // takes about as long, where expanding nine takes 81 times as long as seven.
+    for place in ["at the root", "as a value", "after other keys"] {
+        scaling_support::assert_grows_at_most(
+            &format!("the bomb {place}"),
+            (7, 9),
+            scaling_support::BOUNDED,
+            |levels| {
+                let bomb = alias_bomb(levels);
+                let value = match place {
+                    "at the root" => bomb,
+                    "as a value" => map(vec![(text("bomb"), bomb)]),
+                    _ => map(vec![(text("type"), text("session")), (text("bomb"), bomb)]),
+                };
+                let (took, outcome) = scaling_support::timed(|| dumped(&value, DEFAULT_WIDTH));
+                assert_eq!(outcome, Err(EmitError::TooLarge), "the bomb {place}");
+                took
+            },
+        );
     }
 }
 

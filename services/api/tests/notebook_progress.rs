@@ -46,12 +46,15 @@
 //!   "The front matter cannot be written: a value that holds itself cannot be written as YAML",
 //!   with no line and `escaped: false`, where Python raised `RecursionError`.
 //! - An alias bomb in a goal's extras: Python's `model_dump` expanded it, even only to compare
-//!   the goals, and never finished. Here `apply_progress` answers within a second: the bomb's
+//!   the goals, and never finished. Here `apply_progress` answers in bounded time (a bomb of two
+//!   levels more takes about as long, where expanding it takes 81 times as long): the bomb's
 //!   lines are kept when no goal changes, and "The front matter cannot be written: the YAML
 //!   would be too large" when the goals are written again.
 //! - A front matter nested past 1000 levels is broken: "the YAML is nested too deeply".
 //! - A lone surrogate never reaches the corpus: a Python `str` may hold one, a Rust `String`
 //!   cannot.
+
+mod scaling_support;
 
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
@@ -1817,23 +1820,34 @@ fn a_goal_holding_itself_that_the_pass_does_not_change_keeps_its_line() {
     }
 }
 
+/// `levels` anchored lists (at most 26), each of nine aliases of the one before: 9^levels
+/// strings once expanded.
+fn alias_bomb_of(levels: u8) -> String {
+    let names: Vec<char> = (b'a'..b'a' + levels).map(char::from).collect();
+    let mut lists = vec![format!("&a [{}]", ["lol"; 9].join(", "))];
+    for pair in names.windows(2) {
+        let aliases = vec![format!("*{}", pair[0]); 9].join(", ");
+        lists.push(format!("&{} [{aliases}]", pair[1]));
+    }
+    format!("[{}]", lists.join(", "))
+}
+
 /// Nine anchored lists, each of nine aliases of the one before: 9^9 strings once expanded.
 fn alias_bomb() -> String {
-    let mut levels = vec![format!("&a [{}]", ["lol"; 9].join(", "))];
-    for pair in ('a'..='i').collect::<Vec<_>>().windows(2) {
-        let aliases = vec![format!("*{}", pair[0]); 9].join(", ");
-        levels.push(format!("&{} [{aliases}]", pair[1]));
-    }
-    format!("[{}]", levels.join(", "))
+    alias_bomb_of(9)
 }
 
 #[test]
-fn apply_progress_on_an_alias_bomb_answers_within_a_second() {
+fn apply_progress_on_an_alias_bomb_answers_in_bounded_time() {
     // Python read it at once, then `model_dump` expanded it and never finished (ruling).
-    let bomb = alias_bomb();
-    let text = file(&format!(
-        "type: progress\ngoals:\n  - title: Learn\n    bomb: {bomb}\nfocus: Mine\n"
-    ));
+    let bomb_of = |levels: usize| alias_bomb_of(u8::try_from(levels).expect("a few levels"));
+    let progress_of = |levels: usize| {
+        let bomb = bomb_of(levels);
+        file(&format!(
+            "type: progress\ngoals:\n  - title: Learn\n    bomb: {bomb}\nfocus: Mine\n"
+        ))
+    };
+    let text = progress_of(9);
 
     let started = Instant::now();
     let data = read(&text);
@@ -1848,29 +1862,44 @@ fn apply_progress_on_an_alias_bomb_answers_within_a_second() {
     assert_eq!(keys, ["bomb"]);
 
     // The goal gets an id and a day: its lines are written again.
-    let started = Instant::now();
-    let error = apply_refused(Some(&text), &no_ops(), &nobody());
-    let elapsed = started.elapsed();
-    assert!(elapsed < BUDGET, "apply_progress took {elapsed:?}");
-    assert_eq!(
-        parts(&error),
-        (cannot_write(&EmitError::TooLarge), None, false)
-    );
-    assert_eq!(
-        error.message,
-        "The front matter cannot be written: the YAML would be too large"
+    scaling_support::assert_grows_at_most(
+        "apply_progress, the goal's lines written again",
+        (7, 9),
+        scaling_support::BOUNDED,
+        |levels| {
+            let text = progress_of(levels);
+            let (took, error) =
+                scaling_support::timed(|| apply_refused(Some(&text), &no_ops(), &nobody()));
+            assert_eq!(
+                parts(&error),
+                (cannot_write(&EmitError::TooLarge), None, false)
+            );
+            assert_eq!(
+                error.message,
+                "The front matter cannot be written: the YAML would be too large"
+            );
+            took
+        },
     );
 
-    let with_id = file(&format!(
-        "type: progress\ngoals:\n  - id: g1\n    title: Learn\n    since: 2026-11-20\n    bomb: {bomb}\nfocus: Mine\n"
-    ));
-    let started = Instant::now();
-    let error = apply_refused(Some(&with_id), &adding(&["Order food"]), &nobody());
-    let elapsed = started.elapsed();
-    assert!(elapsed < BUDGET, "apply_progress took {elapsed:?}");
-    assert_eq!(
-        parts(&error),
-        (cannot_write(&EmitError::TooLarge), None, false)
+    scaling_support::assert_grows_at_most(
+        "apply_progress, a goal added",
+        (7, 9),
+        scaling_support::BOUNDED,
+        |levels| {
+            let bomb = bomb_of(levels);
+            let with_id = file(&format!(
+                "type: progress\ngoals:\n  - id: g1\n    title: Learn\n    since: 2026-11-20\n    bomb: {bomb}\nfocus: Mine\n"
+            ));
+            let (took, error) = scaling_support::timed(|| {
+                apply_refused(Some(&with_id), &adding(&["Order food"]), &nobody())
+            });
+            assert_eq!(
+                parts(&error),
+                (cannot_write(&EmitError::TooLarge), None, false)
+            );
+            took
+        },
     );
 }
 

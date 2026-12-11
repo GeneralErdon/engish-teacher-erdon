@@ -29,9 +29,10 @@
 //! The audit's tests close the file: a session's seconds truncated as Python's float
 //! `total_seconds()` gives them, and a long repetitive query searched in linear time.
 
+mod scaling_support;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration as Elapsed, Instant};
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, TimeZone, Utc};
 use serde::Deserialize;
@@ -2092,19 +2093,19 @@ fn practice_time_truncates_each_session_as_pythons_float_seconds_do() {
 }
 
 #[test]
-fn a_long_repetitive_query_over_a_1_mb_note_answers_within_3_s() {
+fn a_long_repetitive_query_over_a_1_mb_note_answers_in_linear_time() {
     // Python's `str.find` is linear; looking for the query at every position costs the query's
-    // length at each one (60 000 x 1 000 000 here: Python answers in 0.46 s).
-    let query = format!("{}b", "a".repeat(60_000));
-    let text = format!("{}{query}", "a".repeat(1_000_000));
-    let notes = [note("notes/a.md", "Drills", &text)];
-    let started = Instant::now();
-    let hits = search(&query, &notes, None);
-    let elapsed = started.elapsed();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].snippets, [snippet(&"a".repeat(60), &query, "")]);
-    assert!(
-        elapsed < Elapsed::from_secs(3),
-        "the search took {elapsed:?}"
-    );
+    // length at each one (60 000 x 1 000 000 here: Python answers in 0.46 s). With the note and
+    // the query both twenty times longer, a linear search takes at most twenty times as long
+    // (15 to 19 measured), one comparing the query at every position up to 400 times (97
+    // measured, as that comparison is fast); the bound sits between.
+    scaling_support::assert_grows_at_most("the search", (50_000, 1_000_000), 35.0, |length| {
+        let query = format!("{}b", "a".repeat(length * 3 / 50));
+        let text = format!("{}{query}", "a".repeat(length));
+        let notes = [note("notes/a.md", "Drills", &text)];
+        let (took, hits) = scaling_support::timed(|| search(&query, &notes, None));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippets, [snippet(&"a".repeat(60), &query, "")]);
+        took
+    });
 }

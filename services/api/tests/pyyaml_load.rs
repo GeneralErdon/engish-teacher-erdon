@@ -57,6 +57,8 @@
 //! start, from either reader, with no fallback. An alias of a collection shares it, as in
 //! Python, and its text counts once.
 
+mod scaling_support;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
@@ -78,13 +80,12 @@ use vt_contracts::python::float_repr;
 const LOAD_TEXT: &str = include_str!("golden/pyyaml_load.json");
 const LIBYAML_TEXT: &str = include_str!("golden/pyyaml_libyaml.json");
 
-/// Each bounded test's budget.
-const BUDGET: Duration = Duration::from_secs(1);
-
-/// The budget of a text 10,000 levels deep: libyaml's simple keys and PyYAML's pure scanner are
-/// both quadratic in the flow depth (Python's pure path takes 0.6 s on 10,000 `[`), and the tests
-/// run unoptimised, side by side.
-const DEEP_BUDGET: Duration = Duration::from_secs(3);
+/// Each bounded test's budget: the texts of 10,000 levels and the chains of a thousand links
+/// take at most a tenth of it under coverage, with the other tests running beside them.
+/// libyaml's simple keys and PyYAML's pure scanner are both quadratic in the flow depth
+/// (Python's pure path takes 0.6 s on 10,000 `[`); pure PyYAML's escapes are checked by their
+/// growth instead (`nesting_read_by_pure_pyyaml_escapes_as_its_recursion_error`).
+const BUDGET: Duration = Duration::from_secs(3);
 
 /// Python's `str()` of a `RecursionError`.
 const RECURSION: &str = "maximum recursion depth exceeded";
@@ -849,16 +850,10 @@ fn the_parser_yields_each_event_before_its_error() {
 // ---------------------------------------------------------------- recursion and depth
 
 fn timed(name: &str, text: &str) -> Result<Value, YamlError> {
-    // The texts of 10,000 levels, and the chains of a thousand links.
-    let budget = if text.len() >= 20_000 {
-        DEEP_BUDGET
-    } else {
-        BUDGET
-    };
     let started = Instant::now();
     let outcome = safe_load(text);
     let elapsed = started.elapsed();
-    assert!(elapsed < budget, "{name}: took {elapsed:?}");
+    assert!(elapsed < BUDGET, "{name}: took {elapsed:?}");
     outcome
 }
 
@@ -870,7 +865,11 @@ fn loads(name: &str, text: &str) -> Value {
 }
 
 fn escapes_as_recursion_error(name: &str, text: &str) {
-    match timed(name, text) {
+    escaped_as_recursion_error(name, timed(name, text));
+}
+
+fn escaped_as_recursion_error(name: &str, outcome: Result<Value, YamlError>) {
+    match outcome {
         Ok(value) => {
             // Dropping a value this deep is not what is tested here.
             std::mem::forget(value);
@@ -925,13 +924,33 @@ fn depth(value: &Value) -> usize {
 #[test]
 fn nesting_read_by_pure_pyyaml_escapes_as_its_recursion_error() {
     for (name, text) in nested(480) {
-        let value = loads(&format!("480 {name}"), &format!("{PURE_ONLY}{text}"));
+        let value = match safe_load(&format!("{PURE_ONLY}{text}")) {
+            Ok(value) => value,
+            Err(error) => panic!("480 {name}: refused, {}", described_error(&error)),
+        };
         assert_eq!(depth(&value), 480, "480 {name}");
     }
-    for levels in [500, 1000, 10_000] {
-        for (name, text) in nested(levels) {
-            escapes_as_recursion_error(&format!("{levels} {name}"), &format!("{PURE_ONLY}{text}"));
-        }
+    for (name, text) in nested(500) {
+        escaped_as_recursion_error(
+            &format!("500 {name}"),
+            safe_load(&format!("{PURE_ONLY}{text}")),
+        );
+    }
+    // The composer escapes at the recursion limit, whatever lies deeper: 10,000 levels take at
+    // most a few times as long as 1000 (reading them all again for each level, a hundred times).
+    for shape in 0..3 {
+        scaling_support::assert_grows_at_most(
+            &format!("pure PyYAML's escape from {}", nested(1)[shape].0),
+            (1000, 10_000),
+            scaling_support::LINEAR_TEN_TIMES,
+            |levels| {
+                let (name, text) = &nested(levels)[shape];
+                let text = format!("{PURE_ONLY}{text}");
+                let (took, outcome) = scaling_support::timed(|| safe_load(&text));
+                escaped_as_recursion_error(&format!("{levels} {name}"), outcome);
+                took
+            },
+        );
     }
 }
 
@@ -1028,8 +1047,12 @@ fn nesting_past_max_depth_is_refused_without_reading_it_again() {
 
 const MIB: usize = 1024 * 1024;
 
-/// The budget of reading a mebibyte of text and refusing its aliases, unoptimised.
-const TEXT_BUDGET: Duration = Duration::from_secs(2);
+/// How much longer a text ten times as long may take to read (or refuse): ten times when it is
+/// read once, a hundred when it is read again for each part. Each text is timed at a tenth of a
+/// mebibyte and at a mebibyte, its aliases as many times more at the smaller length, so that
+/// both lengths copy the same text (past `MAX_TEXT`, or to it).
+const TEN_TIMES_THE_TEXT: f64 = scaling_support::LINEAR_TEN_TIMES;
+const LENGTHS: (usize, usize) = (MIB / 10, MIB);
 
 /// `s: &s <length letters>` and a list of `aliases` aliases of it: the keys `s` and `x` and
 /// `1 + aliases` copies of the text.
@@ -1041,28 +1064,26 @@ fn aliased(length: usize, aliases: usize) -> String {
     )
 }
 
-fn read_in_time(name: &str, text: &str) -> Result<Value, YamlError> {
-    let started = Instant::now();
-    let outcome = safe_load(text);
-    let elapsed = started.elapsed();
-    assert!(elapsed < TEXT_BUDGET, "{name}: took {elapsed:?}");
-    outcome
-}
-
-/// Refused as [`TOO_LARGE`], a `YAMLError` at the root node's `[index, line, column]`.
-fn refused_as_too_large(name: &str, text: &str, root: [u64; 3]) {
-    match read_in_time(name, text) {
-        Ok(value) => panic!("{name}: read, {}", described(&value)),
-        Err(error) => assert!(
-            error.kind == ErrorKind::Yaml
-                && error.problem.as_deref() == Some(TOO_LARGE)
-                && marks(error.problem_mark.as_ref()) == Some(root)
-                && error.context.is_none()
-                && error.context_mark.is_none(),
-            "{name}: {}, not {TOO_LARGE:?} at {root:?}",
-            described_error(&error)
-        ),
-    }
+/// `text_of(length)` at both [`LENGTHS`] is refused as [`TOO_LARGE`], a `YAMLError` at the root
+/// node's `[index, line, column]`, in time that grows at most linearly with the length.
+fn refused_as_too_large(name: &str, text_of: impl Fn(usize) -> String, root: [u64; 3]) {
+    scaling_support::assert_grows_at_most(name, LENGTHS, TEN_TIMES_THE_TEXT, |length| {
+        let text = text_of(length);
+        let (took, outcome) = scaling_support::timed(|| safe_load(&text));
+        match outcome {
+            Ok(value) => panic!("{name} at {length}: read, {}", described(&value)),
+            Err(error) => assert!(
+                error.kind == ErrorKind::Yaml
+                    && error.problem.as_deref() == Some(TOO_LARGE)
+                    && marks(error.problem_mark.as_ref()) == Some(root)
+                    && error.context.is_none()
+                    && error.context_mark.is_none(),
+                "{name} at {length}: {}, not {TOO_LARGE:?} at {root:?}",
+                described_error(&error)
+            ),
+        }
+        took
+    });
 }
 
 #[test]
@@ -1073,84 +1094,130 @@ fn max_text_is_16_mib_and_its_refusal_says_why() {
 
 #[test]
 fn a_text_repeated_by_aliases_past_max_text_is_refused() {
-    // 31 MiB of copies: refused at the 15th alias.
-    refused_as_too_large("30 aliases of 1 MiB", &aliased(MIB, 30), [0, 0, 0]);
+    // 31 MiB of copies: refused at the 15th alias of a mebibyte.
+    refused_as_too_large(
+        "30 aliases of 1 MiB",
+        |length| aliased(length, 30 * MIB / length),
+        [0, 0, 0],
+    );
     // Through pure PyYAML (libyaml refuses `%YAML 1.3`): its root starts after `---`.
     refused_as_too_large(
         "30 aliases of 1 MiB through pure PyYAML",
-        &format!("{PURE_ONLY}{}", aliased(MIB, 30)),
+        |length| format!("{PURE_ONLY}{}", aliased(length, 30 * MIB / length)),
         [14, 2, 0],
     );
     // A document that is a list, the aliases in mappings.
-    let text = format!(
-        "- &s {}\n- {}\n",
-        "b".repeat(MIB),
-        vec!["{k: *s}"; 20].join("\n- ")
+    refused_as_too_large(
+        "aliases as mapping values",
+        |length| {
+            format!(
+                "- &s {}\n- {}\n",
+                "b".repeat(length),
+                vec!["{k: *s}"; 20 * MIB / length].join("\n- ")
+            )
+        },
+        [0, 0, 0],
     );
-    refused_as_too_large("aliases as mapping values", &text, [0, 0, 0]);
     // Binary data: 768 KiB of bytes (`aaa` is `YWFh`), 30 times.
-    let bytes = "YWFh".repeat(768 * 1024 / 3);
-    let text = format!(
-        "b: &b !!binary {bytes}\nx: [{}]\n",
-        vec!["*b"; 30].join(", ")
+    refused_as_too_large(
+        "30 aliases of 768 KiB of binary data",
+        |length| {
+            format!(
+                "b: &b !!binary {}\nx: [{}]\n",
+                "YWFh".repeat(length / 4),
+                vec!["*b"; 30 * MIB / length].join(", ")
+            )
+        },
+        [0, 0, 0],
     );
-    refused_as_too_large("30 aliases of 768 KiB of binary data", &text, [0, 0, 0]);
 }
 
 #[test]
 fn max_text_itself_is_read_and_one_byte_more_refused() {
-    // `s`, `x`, `p` and 15 copies of a mebibyte: 16 MiB less the pad's 3 bytes short.
-    let exactly = format!("{}p: {}\n", aliased(MIB, 14), "c".repeat(MIB - 3));
-    let value = match read_in_time("exactly MAX_TEXT", &exactly) {
-        Ok(value) => value,
-        Err(error) => panic!("exactly MAX_TEXT: {}", described_error(&error)),
-    };
-    let Value::Map(entries) = &value else {
-        panic!("exactly MAX_TEXT: {}", described(&value));
-    };
-    let lengths: Vec<String> = entries
-        .iter()
-        .map(|(key, item)| match item {
-            Value::Str(text) => format!("{}: {}", key.py_str(), text.len()),
-            Value::Seq(items) => format!("{}: {} items", key.py_str(), items.len()),
-            other => format!("{}: {}", key.py_str(), described(other)),
-        })
-        .collect();
-    assert_eq!(
-        lengths,
-        [
-            format!("s: {MIB}"),
-            "x: 14 items".to_owned(),
-            format!("p: {}", MIB - 3)
-        ]
+    // `s`, `x`, `p` and 15 copies of a mebibyte: 16 MiB less the pad's 3 bytes short. A tenth
+    // of it reads in about a tenth of the time.
+    scaling_support::assert_grows_at_most(
+        "exactly MAX_TEXT",
+        LENGTHS,
+        TEN_TIMES_THE_TEXT,
+        |length| {
+            let exactly = format!("{}p: {}\n", aliased(length, 14), "c".repeat(length - 3));
+            let (took, outcome) = scaling_support::timed(|| safe_load(&exactly));
+            let value = match outcome {
+                Ok(value) => value,
+                Err(error) => panic!("exactly MAX_TEXT: {}", described_error(&error)),
+            };
+            let Value::Map(entries) = &value else {
+                panic!("exactly MAX_TEXT: {}", described(&value));
+            };
+            let lengths: Vec<String> = entries
+                .iter()
+                .map(|(key, item)| match item {
+                    Value::Str(text) => format!("{}: {}", key.py_str(), text.len()),
+                    Value::Seq(items) => format!("{}: {} items", key.py_str(), items.len()),
+                    other => format!("{}: {}", key.py_str(), described(other)),
+                })
+                .collect();
+            assert_eq!(
+                lengths,
+                [
+                    format!("s: {length}"),
+                    "x: 14 items".to_owned(),
+                    format!("p: {}", length - 3)
+                ]
+            );
+            took
+        },
     );
     let one_more = format!("{}p: {}\n", aliased(MIB, 14), "c".repeat(MIB - 2));
-    refused_as_too_large("MAX_TEXT and a byte", &one_more, [0, 0, 0]);
+    match safe_load(&one_more) {
+        Ok(value) => panic!("MAX_TEXT and a byte: read, {}", described(&value)),
+        Err(error) => assert!(
+            error.kind == ErrorKind::Yaml
+                && error.problem.as_deref() == Some(TOO_LARGE)
+                && marks(error.problem_mark.as_ref()) == Some([0, 0, 0])
+                && error.context.is_none()
+                && error.context_mark.is_none(),
+            "MAX_TEXT and a byte: {}, not {TOO_LARGE:?} at [0, 0, 0]",
+            described_error(&error)
+        ),
+    }
 }
 
 #[test]
 fn aliases_of_a_collection_share_its_text_and_are_read() {
-    // Python reads it, and the list's mebibyte counts once.
-    let text = format!(
-        "l: &l [{}]\nx: [{}]\n",
-        "a".repeat(MIB),
-        vec!["*l"; 30_000].join(", ")
-    );
-    let value = match read_in_time("30,000 aliases of a list", &text) {
-        Ok(value) => value,
-        Err(error) => panic!("30,000 aliases of a list: {}", described_error(&error)),
-    };
-    let Value::Map(entries) = &value else {
-        panic!("30,000 aliases of a list: {}", described(&value));
-    };
-    let Some((_, Value::Seq(items))) = entries.get(1) else {
-        panic!("30,000 aliases of a list: no x");
-    };
-    assert_eq!(items.len(), 30_000);
-    assert!(
-        items
-            .iter()
-            .all(|item| matches!(item, Value::Seq(inner) if inner.len() == 1)),
-        "every alias is the list"
+    // Python reads it, and the list's mebibyte counts once: 30,000 aliases of a list of a tenth
+    // of a mebibyte and of a mebibyte take time that grows with the list's text, not with its
+    // copies.
+    scaling_support::assert_grows_at_most(
+        "30,000 aliases of a list",
+        LENGTHS,
+        TEN_TIMES_THE_TEXT,
+        |length| {
+            let text = format!(
+                "l: &l [{}]\nx: [{}]\n",
+                "a".repeat(length),
+                vec!["*l"; 30_000].join(", ")
+            );
+            let (took, outcome) = scaling_support::timed(|| safe_load(&text));
+            let value = match outcome {
+                Ok(value) => value,
+                Err(error) => panic!("30,000 aliases of a list: {}", described_error(&error)),
+            };
+            let Value::Map(entries) = &value else {
+                panic!("30,000 aliases of a list: {}", described(&value));
+            };
+            let Some((_, Value::Seq(items))) = entries.get(1) else {
+                panic!("30,000 aliases of a list: no x");
+            };
+            assert_eq!(items.len(), 30_000);
+            assert!(
+                items
+                    .iter()
+                    .all(|item| matches!(item, Value::Seq(inner) if inner.len() == 1)),
+                "every alias is the list"
+            );
+            took
+        },
     );
 }
