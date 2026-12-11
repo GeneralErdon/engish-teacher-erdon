@@ -24,7 +24,8 @@ import {
  *   with `GET /__admin/requests`. The api's environment provider is `<wiremock>/env/v1`, model
  *   `env-model`; speech is under `/stt/v1`, `/tts/v1` and `/stt-gpu/v1`, pronunciation under
  *   `/pron`.
- * - The api (`uv run python -m vt_api`) on a free port, with a new encrypted database in a
+ * - The api (`uv run python -m vt_api`, or the Rust binary `VT_E2E_API_BIN` names: `stack.ts`'s
+ *   `startApi`) on a free port, with a new encrypted database in a
  *   temporary directory, serving a copy of the built UI (`apps/desktop/dist`), at
  *   `process.env.VT_E2E_UI_DIR`. Its origin is `process.env.VT_E2E_BASE_URL`, Playwright's
  *   `baseURL`. Its log is `test-results/api.log`, at `process.env.VT_E2E_API_LOG`.

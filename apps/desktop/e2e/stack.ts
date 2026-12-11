@@ -63,21 +63,39 @@ export function apiEnvironment({
   }
 }
 
-/** `uv run python -m vt_api` from `cwd`, its output in `logFile`. */
+/**
+ * The Rust api's binary to run in place of the Python api, when `VT_E2E_API_BIN` is set (e.g.
+ * `target/debug/vt-api`; a relative path is from the repository's root). The caller's `VT_*`
+ * variables never reach the api, so this one is read here, from the runner's own environment.
+ */
+export function apiBinary(): string | undefined {
+  const binary = process.env.VT_E2E_API_BIN
+  return binary ? path.resolve(repoRoot, binary) : undefined
+}
+
+/**
+ * The api from `cwd`, its output in `logFile`: `uv run python -m vt_api`, or the binary at
+ * `VT_E2E_API_BIN` when it is set ({@link apiBinary}), with the same environment.
+ */
 export async function startApi(
   env: NodeJS.ProcessEnv,
   cwd: string,
   logFile: string,
 ): Promise<ChildProcess> {
   const log = createWriteStream(logFile)
-  const api = spawn('uv', ['run', '--project', repoRoot, 'python', '-m', 'vt_api'], {
+  const binary = apiBinary()
+  const [command, args]: [string, string[]] = binary
+    ? [binary, []]
+    : ['uv', ['run', '--project', repoRoot, 'python', '-m', 'vt_api']]
+  const api = spawn(command, args, {
     cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   api.stdout.pipe(log)
   api.stderr.pipe(log)
-  // Fails here when `uv` cannot be run at all, e.g. when it is not on PATH.
+  // Fails here when the api cannot be run at all, e.g. when `uv` is not on PATH or
+  // `VT_E2E_API_BIN` names no program.
   await new Promise((resolve, reject) => {
     api.once('spawn', resolve)
     api.once('error', reject)
@@ -115,7 +133,8 @@ export async function stopProcess(child: ChildProcess): Promise<void> {
       resolve()
     })
   })
-  child.kill('SIGTERM') // `uv run` passes it on to the api, which shuts down cleanly
+  // `uv run` passes it on to the api, which shuts down cleanly; the Rust api takes it itself.
+  child.kill('SIGTERM')
   const timer = setTimeout(() => {
     child.kill('SIGKILL')
   }, API_STOP_TIMEOUT_MS)
