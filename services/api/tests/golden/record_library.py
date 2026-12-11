@@ -23,6 +23,13 @@ The sections:
 - `days`: session notes started near midnight in several offsets, read by `read_session_meta`
   with the local zone at UTC-3 (`TZ=ART3`): each note's `started` day, then `streak` over those
   days and `week_figures` on `today`.
+- `when`: the library service's `_when` over modification times in nanoseconds (`ns`, as text):
+  the UTC time `[year, month, day, hour, minute, second, microsecond]` it gives, or `null` where
+  Python's `datetime.fromtimestamp` refuses (outside the years 1 to 9999, or past `time_t`).
+- `json`: front matter (`yaml`, between the fences of a note) read by the library service's
+  `_parse`, then each property through its `_json`, as `_view` shows it. An integer outside
+  `[-2**63, 2**64)` is written `{"int": "<digits>"}` (Rust's rulings take it from there); sets
+  hold one element at most, since Python's order is its hash order.
 """
 
 import json
@@ -46,6 +53,8 @@ from vt_api.domain.library.paths import (
 from vt_api.domain.library.search import fold, search
 from vt_api.domain.notebook.frontmatter import split_front_matter
 from vt_api.domain.notebook.session import SessionMeta, read_session_meta
+from vt_api.ports.notebook import Stamp
+from vt_api.services.library import _json, _parse, _when
 
 OUTPUT = Path(__file__).with_name("library.json")
 
@@ -472,6 +481,211 @@ def record_days() -> list[dict[str, object]]:
     ]
 
 
+# ---------------------------------------------------------------- the library service's views
+
+WHEN_NS = [
+    0,
+    1,
+    -1,
+    499,
+    500,
+    501,
+    1_499,
+    1_500,
+    2_500,
+    999_999_499,
+    999_999_500,
+    999_999_999,
+    -999_999_999,
+    1_764_680_400_000_000_000,
+    1_764_680_400_123_456_789,
+    1_764_680_400_000_000_500,
+    1_764_680_400_999_999_999,
+    1_796_083_200_000_001_500,
+    1_796_083_200_000_002_500,
+    -1_000_000_000,
+    -86_400_000_000_123,
+    -62_135_596_800_000_000_000,
+    -62_135_596_799_999_999_999,
+    -62_135_596_801_000_000_000,
+    -62_135_596_800_000_001_000,
+    253_402_300_799_000_000_000,
+    253_402_300_799_999_999_000,
+    253_402_300_799_999_999_999,
+    253_402_300_800_000_000_000,
+    253_402_300_900_000_000_000,
+    2**63 - 1,
+    -(2**63),
+    10**30,
+    -(10**30),
+]
+
+
+def record_when() -> list[dict[str, Any]]:
+    cases: list[dict[str, Any]] = []
+    for ns in WHEN_NS:
+        at = _when(Stamp(mtime_ns=ns, size=0))
+        utc = (
+            None
+            if at is None
+            else [at.year, at.month, at.day, at.hour, at.minute, at.second, at.microsecond]
+        )
+        if at is not None:
+            assert at.utcoffset() is not None
+            assert not at.utcoffset()
+        cases.append({"ns": str(ns), "utc": utc})
+    return cases
+
+
+_LONG = "1" * 400
+_ONES = ", ".join(["1"] * 10_005)
+_BOMB = (
+    "a: &a [lol, lol, lol, lol, lol, lol, lol, lol, lol, lol]\n"
+    "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n"
+    "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n"
+    "d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\n"
+    "e: [*d, *d]\n"
+)
+
+_PAIRS = ", ".join(f"{{k{number}: {number}}}" for number in range(3_336))
+"""3,336 one-key mappings: an ordered map whose pairs (a tuple, a key and a value each) run out
+of the budget in the middle of a pair."""
+
+JSON_CASES: list[tuple[str, str]] = [
+    (
+        "scalars",
+        "s: text\n"
+        "u: Guía ✓\n"
+        "quoted: '2026-12-01'\n"
+        "t: true\n"
+        "yes: yes\n"
+        "f: false\n"
+        "n: null\n"
+        "tilde: ~\n"
+        "e:\n"
+        "zero: 0\n"
+        "neg: -1\n"
+        "plus: +7\n"
+        "hex: 0x1F\n"
+        "octal: 017\n"
+        "o_octal: 0o17\n"
+        "binary: 0b101\n"
+        "under: 1_000\n"
+        "sexagesimal: 1:30\n"
+        "max_i64: 9223372036854775807\n"
+        "min_i64: -9223372036854775808\n"
+        "past_i64: 9223372036854775808\n"
+        "max_u64: 18446744073709551615\n"
+        "past_u64: 18446744073709551616\n"
+        "below_i64: -9223372036854775809\n"
+        "big: 123456789012345678901234567890\n"
+        f"huge: {_LONG}\n"
+        f"negative_huge: -{_LONG}\n"
+        "half: 0.5\n"
+        "one: 1.0\n"
+        "minus_zero: -0.0\n"
+        "tiny: 1.0e-300\n"
+        "large: 1.0e+300\n"
+        "dot: .5\n"
+        "inf: .inf\n"
+        "ninf: -.inf\n"
+        "nan: .nan\n",
+    ),
+    (
+        "dates",
+        "day: 2026-12-01\n"
+        "naive: 2026-11-29 10:00:00\n"
+        "t_naive: 2026-11-29T10:00:00\n"
+        "fraction: 2026-11-29 10:00:00.123\n"
+        "micro: 2026-11-29T10:00:00.000001\n"
+        "half: 2026-11-29T10:00:00.5\n"
+        "nano: 2026-11-29T10:00:00.123456789\n"
+        "z: 2026-12-01T15:30:12Z\n"
+        "z_fraction: 2026-12-01T15:30:12.25Z\n"
+        "minus3: 2026-12-01T15:30:12-03:00\n"
+        "plus530: 2026-12-01T15:30:12.25+05:30\n"
+        "short_offset: 2026-12-01 15:30:12 -3\n"
+        "nested: {when: 2026-11-30, at: 2026-11-30 08:00:00+01:00}\n",
+    ),
+    (
+        "containers",
+        "tags: [grammar, B1]\n"
+        "block:\n- one\n- 2\n"
+        "nested: {when: 2026-11-30, count: 3, list: [1, [2, [3]]]}\n"
+        "deep: [[2026-11-30, {when: 2026-11-29 10:00:00}]]\n"
+        "ordered: !!omap [{first: 1}, {second: 2}]\n"
+        "pairs: !!pairs [{x: 1}, {x: 2}]\n"
+        "one_set: !!set {grammar: null}\n"
+        "number_set: !!set {7: null}\n"
+        "empty_set: !!set {}\n"
+        "blob: !!binary aGVsbG8=\n"
+        "empty_list: []\n"
+        "empty_map: {}\n"
+        "keys: {2026-12-01: a date, 1: a number, null: nothing, true: yes, 0.5: half,"
+        " 2026-12-01 10:00:00: a time, !!binary aGk=: bytes}\n"
+        "same_keys: {1: first, '1': second}\n",
+    ),
+    ("a list that holds itself", "looped: &x [1, *x]\n"),
+    ("a mapping that holds itself", "looped: &x {n: 1, self: *x}\n"),
+    ("a list past the budget", f"big: [{_ONES}]\nsmall: [1, 1]\n"),
+    (
+        "a mapping past the budget",
+        "l: &l [" + ", ".join(["1"] * 5_000) + "]\nm: {k0: *l, k1: *l, k2: *l}\n",
+    ),
+    (
+        "a container entered as the budget runs out",
+        "deep: [[" + ", ".join(["1"] * 9_997) + "], [1, 1, 1], [1]]\n",
+    ),
+    ("an alias bomb", _BOMB),
+    (
+        "pairs past the budget",
+        f"a: {{o: !!omap [{_PAIRS}]}}\nb: {{x: 1, o: !!omap [{_PAIRS}]}}\n",
+    ),
+    (
+        "keys that print alike",
+        "keys: {'None': a, null: b, 'True': c, true: d, '1': e, 1: f, 1.0: g, '2026-12-01': h,"
+        " 2026-12-01: i, \"b'x'\": j, !!binary eA==: k}\n",
+    ),
+    (
+        "bytes and sets that need quotes",
+        "quote: !!binary aXQncw==\n"
+        "both: !!binary aXQncyAieCI=\n"
+        "raw: !!binary AP8KXA==\n"
+        "empty: !!binary ''\n"
+        'set_quote: !!set {"it\'s": null}\n'
+        "set_both: !!set {'it''s \"x\"': null}\n"
+        "set_bytes: !!set {!!binary AP8=: null}\n"
+        "set_date: !!set {2026-12-01: null}\n",
+    ),
+]
+
+
+def _jsonable(value: Any) -> Any:
+    """`_json`'s answer, its integers outside 64 bits marked."""
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, int):
+        return value if -(2**63) <= value < 2**64 else {"int": str(value)}
+    if isinstance(value, dict):
+        assert "int" not in value or len(value) > 1
+        return {key: _jsonable(inner) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(inner) for inner in value]
+    return value
+
+
+def record_json() -> list[dict[str, Any]]:
+    cases: list[dict[str, Any]] = []
+    for name, yaml in JSON_CASES:
+        parsed = _parse(f"---\n{yaml}---\nBody.\n")
+        assert parsed.error is None, (name, parsed.error)
+        assert parsed.properties is not None, name
+        properties = {key: _json(value) for key, value in parsed.properties.items()}
+        json.dumps(properties, allow_nan=False)
+        cases.append({"name": name, "yaml": yaml, "properties": _jsonable(properties)})
+    return cases
+
+
 def _dump(golden: dict[str, Any]) -> str:
     """The golden, one case per line."""
 
@@ -513,6 +727,8 @@ def main() -> None:
             *[record_search(query) for query in QUERIES],
         ],
         "days": record_days(),
+        "when": record_when(),
+        "json": record_json(),
     }
     dumped = _dump(golden)
     assert json.loads(dumped) == golden

@@ -1778,6 +1778,11 @@ struct Golden {
     /// The notes, then each query and its hits.
     search: Vec<Json>,
     days: Vec<DaysCase>,
+    /// The library service's `_when` and `_json`, read by `tests/library_reading.rs`.
+    #[serde(rename = "when")]
+    _when: serde::de::IgnoredAny,
+    #[serde(rename = "json")]
+    _json: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]
