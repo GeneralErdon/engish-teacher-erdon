@@ -5,8 +5,13 @@
 //! `tests/integration/test_app.py` and keep their names. `test_the_api_does_not_start_with_the_wrong_key`
 //! cannot be translated as it is: the Rust database is not encrypted whole, so another key opens
 //! it and only the sealed API keys are lost. It becomes two tests: a corrupt key file stops the
-//! start with the file named, and a new key file loses only the saved keys. The learning-folder,
-//! note-taker, shutdown and WebSocket tests of that file belong to later milestones.
+//! start with the file named, and a new key file loses only the saved keys.
+//!
+//! The learning-folder, note-taker and shutdown tests of that file (`test_app.py:118-583`,
+//! milestone 3) follow, through `build_container_with` and its `Overrides` (the folder store, the
+//! homes and the working directory `container.py`'s tests patched). Python's tests closed the
+//! `lifespan`; here `close_container` closes as `server` does: the notebook and the speech
+//! clients together, then the resources dropped. Its WebSocket tests are in `ws_api.rs`.
 //!
 //! The rest replay `tests/golden/http_app.json`, recorded from the `FastAPI` app by
 //! `tests/golden/record_http_app.py`: unknown paths, other methods and trailing slashes, CORS,
@@ -14,12 +19,29 @@
 //! app (`{base}`, as Starlette writes it) or be the path alone: both lead to the same place.
 
 mod http_support;
+mod learning_support;
+mod notebook_support;
 mod support;
+mod ws_support;
 
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::sync::Arc;
+
+use learning_support::{
+    FakeLlm, REQUESTED, closed_port_url, front_matter, interview_correction, notes_answer,
+    notes_prompt, pending_note,
+};
+use notebook_support::folders::FakeHomes;
+use notebook_support::{Call, HungStore};
+use vt_api::adapters::local_folder::LocalFolderStore;
+use vt_api::container::{Overrides, build_container_with};
+use vt_api::domain::notebook::paths::RelPath;
+use vt_api::domain::notebook::session::SessionRecord;
+use vt_api::ports::notebook::{FolderStore, FolderStoreFactory, SessionNotebook as _};
+use vt_contracts::notebook::NotebookSettings;
+use vt_contracts::ws::InputSource;
 
 use http_support::{
     Reply, TestApp, broken_container, build_container_logged, container_of, fake_container,
@@ -945,4 +967,808 @@ async fn the_environments_provider_and_learner_come_from_the_settings() {
             source: Source::Environment,
         }
     );
+}
+
+// ---------------------------------------------------------------- the learning folder (milestone 3)
+//
+// `test_app.py:118-583`, through `build_container_with` (Task 20): the production wiring, with
+// the homes, the working folder or the folder stores replaced where a test needs it (Python
+// patched `HOME`, the working folder and `LocalFolderStore` instead). A test that Python ran
+// through the container's context manager ends it as `RunningApi::shutdown`'s step 2 does: the
+// notebook and the speech service closed together, then the resources dropped.
+
+/// Long enough never to fire on a working api; a broken one fails instead of hanging.
+const LEARNING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The container's end, as the server's shutdown ends it after the conversations: the notebook
+/// and the speech service closed together, then the resources dropped.
+async fn close_container(container: &Container, resources: Resources) {
+    let closing = async {
+        tokio::join!(container.notebook.close(), resources.close());
+    };
+    tokio::time::timeout(LEARNING_TIMEOUT, closing)
+        .await
+        .expect("the container closes");
+    drop(resources);
+}
+
+/// `build_container_with(settings, overrides)` on the test's own runtime (the note-taker it
+/// starts runs there; `build_container_logged`'s runtime ends with the build), or the reason it
+/// does not start, panicking.
+async fn start_with(settings: &Settings, overrides: Overrides) -> (Arc<Container>, Resources) {
+    build_container_with(settings, overrides)
+        .await
+        .unwrap_or_else(|error| panic!("the api does not start: {error}"))
+}
+
+/// Where the tests of `the_learning_folder_is_vt_notes_dir` run: `home/` and `cwd/` in a
+/// temporary folder, the api's home and working folder.
+struct Places {
+    folder: TempDir,
+}
+
+impl Places {
+    fn new() -> Self {
+        let folder = TempDir::new().expect("a temporary folder");
+        fs::create_dir(folder.path().join("home")).expect("the home");
+        fs::create_dir(folder.path().join("cwd")).expect("the working folder");
+        Self { folder }
+    }
+
+    fn tmp(&self) -> &Path {
+        self.folder.path()
+    }
+
+    fn overrides(&self) -> Overrides {
+        Overrides {
+            homes: Some(Arc::new(FakeHomes::new(Some(self.tmp().join("home"))))),
+            cwd: Some(self.tmp().join("cwd")),
+            ..Overrides::default()
+        }
+    }
+}
+
+/// Until another folder is saved, the folder in use is `VT_NOTES_DIR`, made absolute: `~` is the
+/// api user's home, and a relative path starts where the api runs.
+async fn the_learning_folder_is_vt_notes_dir(
+    notes_dir: std::path::PathBuf,
+    places: &Places,
+    expected: &Path,
+) {
+    let settings = Settings {
+        notes_dir,
+        ..settings_in(places.tmp())
+    };
+    let (container, _resources) = start_with(&settings, places.overrides()).await;
+    let app = spawn_app(&settings, container);
+
+    let response = app.get("/v1/notebook").await;
+
+    assert_eq!(response.status, 200, "{}", response.text());
+    let view = response.json();
+    assert_eq!(
+        (view["folder"].clone(), view["folder_source"].clone()),
+        (json!(expected.display().to_string()), json!("environment"))
+    );
+}
+
+#[tokio::test]
+async fn the_learning_folder_is_vt_notes_dir_absolute() {
+    let places = Places::new();
+    let notes = places.tmp().join("notes");
+    the_learning_folder_is_vt_notes_dir(notes.clone(), &places, &notes).await;
+}
+
+#[tokio::test]
+async fn the_learning_folder_is_vt_notes_dir_home() {
+    let places = Places::new();
+    let expected = places.tmp().join("home").join("learning");
+    the_learning_folder_is_vt_notes_dir("~/learning".into(), &places, &expected).await;
+}
+
+#[tokio::test]
+async fn the_learning_folder_is_vt_notes_dir_relative() {
+    let places = Places::new();
+    let expected = places.tmp().join("cwd").join("learning");
+    the_learning_folder_is_vt_notes_dir("learning".into(), &places, &expected).await;
+}
+
+/// An empty `VT_NOTES_DIR` is `Path("")`, which is `.`: the working folder itself.
+#[tokio::test]
+async fn the_learning_folder_is_vt_notes_dir_empty() {
+    let places = Places::new();
+    let expected = places.tmp().join("cwd");
+    the_learning_folder_is_vt_notes_dir("".into(), &places, &expected).await;
+}
+
+/// The plan: `VT_NOTES_DIR` is normalised as Python's `Path` normalises it (`config::python_path`):
+/// doubled slashes, `.` parts and a trailing slash go.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_learning_folder_is_vt_notes_dir_normalised() {
+    let places = Places::new();
+    let written = format!("{}//notes/./deep/", places.tmp().display());
+    let expected = places.tmp().join("notes").join("deep");
+    the_learning_folder_is_vt_notes_dir(written.into(), &places, &expected).await;
+}
+
+/// Python's `Path.expanduser()` raised "Could not determine home directory." for a `~` it could
+/// not read, and the api did not start: `StartError::NotesDir`, with Python's words.
+async fn a_vt_notes_dir_in_a_home_that_cannot_be_found_stops_the_start(
+    notes_dir: &str,
+    homes: FakeHomes,
+) {
+    let places = Places::new();
+    let settings = Settings {
+        notes_dir: notes_dir.into(),
+        ..settings_in(places.tmp())
+    };
+    let overrides = Overrides {
+        homes: Some(Arc::new(homes)),
+        cwd: Some(places.tmp().join("cwd")),
+        ..Overrides::default()
+    };
+
+    let Err(error) = build_container_with(&settings, overrides).await else {
+        panic!("the api started");
+    };
+
+    match &error {
+        StartError::NotesDir(message) => {
+            assert_eq!(message, "Could not determine home directory.");
+        }
+        other => panic!("not a NotesDir error: {other:?}"),
+    }
+    assert_eq!(error.to_string(), "Could not determine home directory.");
+    // The database was open by then: it is closed again, as Python's exit stack closed it (the
+    // write-ahead log goes with its last connection).
+    let wal = places.tmp().join("voice-tutor.db-wal");
+    assert!(
+        places.tmp().join("voice-tutor.db").exists() && !wal.exists(),
+        "the database is still open: {}",
+        wal.display()
+    );
+}
+
+#[tokio::test]
+async fn a_vt_notes_dir_in_a_home_that_cannot_be_found_stops_the_start_no_home() {
+    a_vt_notes_dir_in_a_home_that_cannot_be_found_stops_the_start(
+        "~/learning",
+        FakeHomes::new(None),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_vt_notes_dir_in_a_home_that_cannot_be_found_stops_the_start_unknown_user() {
+    let places = Places::new();
+    a_vt_notes_dir_in_a_home_that_cannot_be_found_stops_the_start(
+        "~nobody-here/learning",
+        FakeHomes::new(Some(places.tmp().join("home"))),
+    )
+    .await;
+}
+
+/// Polls the note until `done` holds for its front matter (or panics after `within`).
+async fn note_until(
+    note: &Path,
+    within: std::time::Duration,
+    done: impl Fn(&Value) -> bool,
+) -> Value {
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        let meta = front_matter(note);
+        if done(&meta) {
+            return meta;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{} after {within:?}: {meta}",
+            note.display()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// A conversation saved through the notebook now: one typed turn.
+fn a_record() -> SessionRecord {
+    let mut record = SessionRecord::new(
+        chrono::Local::now().fixed_offset(),
+        CefrLevel::B1,
+        "Ollama · gemma".to_owned(),
+    );
+    record.learner("t1", "I have saw a dolphin.", InputSource::Text);
+    record.tutor("t1", "Wonderful!", false);
+    record
+}
+
+/// What a note-taker still running would log once the database is gone: the job it took up
+/// fails on the settings.
+fn worker_lines(logs: &support::Logs) -> Vec<String> {
+    logs.lines()
+        .into_iter()
+        .filter(|line| line.target.starts_with("vt_api::services::notebook_worker"))
+        .map(|line| format!("{} {}", line.level, line.text))
+        .collect()
+}
+
+/// `build_container` builds the notebook and its note-taker and starts it: a note an earlier run
+/// left pending is taken up at once (here its provider is down, so the attempt is recorded in
+/// the note). Automatic material follows the saved settings. On exit the note-taker stops: a
+/// conversation saved then is not taken up (nothing of the note-taker runs, logs or writes).
+#[tokio::test]
+async fn the_note_taker_starts_and_stops_with_the_api() {
+    let logs = support::Logs::default();
+    support::capture_into(&logs, async {
+        let folder = TempDir::new().expect("a temporary folder");
+        let notes_dir = folder.path().join("notes");
+        let note = pending_note(&notes_dir);
+        let settings = Settings {
+            llm_base_url: Url::parse(&closed_port_url()).expect("a URL"),
+            ..settings_in(folder.path())
+        };
+
+        let (container, resources) = start_with(&settings, Overrides::default()).await;
+        let meta = note_until(&note, std::time::Duration::from_secs(30), |meta| {
+            meta["notes_attempts"] == 1
+        })
+        .await;
+
+        assert_eq!(
+            (meta["notes"].clone(), meta["notes_attempts"].clone()),
+            (json!("pending"), json!(1))
+        );
+        let error = meta["notes_error"].as_str().unwrap_or_default().to_owned();
+        assert!(error.contains("Could not connect"), "{error}");
+        assert_eq!(container.notebook.auto_material().await.ok(), Some(false));
+        container
+            .notebook
+            .save(NotebookSettings {
+                folder: None,
+                auto_material: true,
+            })
+            .await
+            .expect("the settings are saved");
+        assert_eq!(container.notebook.auto_material().await.ok(), Some(true));
+
+        close_container(&container, resources).await;
+        logs.clear();
+        let before = learning_support::note_paths(&notes_dir);
+        container.notebook.save_session(a_record()).await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+        let after = learning_support::note_paths(&notes_dir);
+        let added: Vec<_> = after.iter().filter(|path| !before.contains(path)).collect();
+        let [added] = added[..] else {
+            panic!("one note saved in {}: {after:?}", notes_dir.display());
+        };
+        let meta = front_matter(added);
+        assert_eq!(
+            (meta["notes"].clone(), meta["notes_attempts"].clone()),
+            (json!("pending"), json!(0))
+        );
+        assert_eq!(
+            worker_lines(&logs),
+            Vec::<String>::new(),
+            "a note-taker still runs after the api stopped"
+        );
+    })
+    .await;
+}
+
+/// Dropped without its close (the api dropped, a test's panic), the resources stop the
+/// note-taker and the recovery all the same.
+#[tokio::test]
+async fn dropping_the_resources_stops_the_note_taker() {
+    let logs = support::Logs::default();
+    support::capture_into(&logs, async {
+        let folder = TempDir::new().expect("a temporary folder");
+        let notes_dir = folder.path().join("notes");
+        let settings = Settings {
+            llm_base_url: Url::parse(&closed_port_url()).expect("a URL"),
+            ..settings_in(folder.path())
+        };
+        let (container, resources) = start_with(&settings, Overrides::default()).await;
+
+        drop(resources);
+        container.notebook.save_session(a_record()).await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+        let [note] = &learning_support::note_paths(&notes_dir)[..] else {
+            panic!("one note in {}", notes_dir.display());
+        };
+        let meta = front_matter(note);
+        assert_eq!(
+            (meta["notes"].clone(), meta["notes_attempts"].clone()),
+            (json!("pending"), json!(0))
+        );
+        assert_eq!(
+            worker_lines(&logs),
+            Vec::<String>::new(),
+            "a note-taker still runs after the resources went"
+        );
+    })
+    .await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unusable {
+    Missing,
+    AFile,
+    UnderAFile,
+    Unreadable,
+}
+
+/// `VT_NOTES_DIR` is missing (not created yet), a file, under a file, or a folder the api's user
+/// cannot read (with a note an earlier run left pending inside). The api still starts: Settings
+/// is where the learner fixes the folder, and the status says what is wrong.
+async fn the_api_starts_with_an_unusable_vt_notes_dir(how: Unusable) {
+    let folder = TempDir::new().expect("a temporary folder");
+    let tmp = folder.path();
+    let mut notes_dir = tmp.join("notes");
+    match how {
+        Unusable::Missing => {}
+        Unusable::AFile => fs::write(&notes_dir, "not a folder").expect("a file"),
+        Unusable::UnderAFile => {
+            fs::write(tmp.join("a-file"), "not a folder").expect("a file");
+            notes_dir = tmp.join("a-file").join("notes");
+        }
+        Unusable::Unreadable => {
+            pending_note(&notes_dir);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                fs::set_permissions(&notes_dir, fs::Permissions::from_mode(0o000))
+                    .expect("unreadable");
+                if fs::read_dir(&notes_dir).is_ok() {
+                    // Root reads any folder (Python skips the case too).
+                    fs::set_permissions(&notes_dir, fs::Permissions::from_mode(0o755))
+                        .expect("readable again");
+                    return;
+                }
+            }
+        }
+    }
+    let settings = Settings {
+        notes_dir: notes_dir.clone(),
+        ..settings_in(tmp)
+    };
+
+    let started = start_with(&settings, Overrides::default()).await;
+    let app = spawn_app(&settings, Arc::clone(&started.0));
+    let health = app.get("/healthz").await;
+    let view = app.get("/v1/notebook").await;
+    #[cfg(unix)]
+    if how == Unusable::Unreadable {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&notes_dir, fs::Permissions::from_mode(0o755)).expect("readable");
+    }
+
+    assert_eq!(health.status, 200);
+    assert_eq!(view.status, 200, "{}", view.text());
+    let body = view.json();
+    assert_eq!(
+        (body["folder"].clone(), body["folder_source"].clone()),
+        (json!(notes_dir.display().to_string()), json!("environment"))
+    );
+    if how == Unusable::Unreadable {
+        let last = body["last_error"].as_str().unwrap_or_default().to_owned();
+        assert!(last.contains("Permission denied"), "{last}");
+    }
+    if how == Unusable::Missing {
+        assert!(!notes_dir.exists()); // nothing written until there is something to write
+    }
+}
+
+#[tokio::test]
+async fn the_api_starts_with_an_unusable_vt_notes_dir_missing() {
+    the_api_starts_with_an_unusable_vt_notes_dir(Unusable::Missing).await;
+}
+
+#[tokio::test]
+async fn the_api_starts_with_an_unusable_vt_notes_dir_a_file() {
+    the_api_starts_with_an_unusable_vt_notes_dir(Unusable::AFile).await;
+}
+
+#[tokio::test]
+async fn the_api_starts_with_an_unusable_vt_notes_dir_under_a_file() {
+    the_api_starts_with_an_unusable_vt_notes_dir(Unusable::UnderAFile).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_api_starts_with_an_unusable_vt_notes_dir_unreadable() {
+    the_api_starts_with_an_unusable_vt_notes_dir(Unusable::Unreadable).await;
+}
+
+/// The folder stores of `build_container_with`: `store` for `root`, the local folder elsewhere.
+fn stores_with(root: &Path, store: Arc<dyn FolderStore>) -> FolderStoreFactory {
+    let root = root.to_path_buf();
+    Arc::new(move |folder: &Path| -> Arc<dyn FolderStore> {
+        if folder == root {
+            Arc::clone(&store)
+        } else {
+            Arc::new(LocalFolderStore::new(folder.to_path_buf()))
+        }
+    })
+}
+
+/// The learning folder is on a drive that stops answering (a network share or NAS gone to sleep,
+/// an external disk spinning up): every look at it waits. The api still starts at once, as it
+/// does for a folder it cannot read: taking up what an earlier run left pending must not keep
+/// Settings and conversations from opening.
+#[tokio::test]
+async fn the_api_starts_while_its_learning_folder_hangs() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let notes_dir = folder.path().join("notes");
+    pending_note(&notes_dir);
+    // Both walks of the folder hang: the pending notes are found through `scan` (the read
+    // cache), other listings go through `list`.
+    let hung = Arc::new(HungStore::when(&notes_dir, |call| {
+        matches!(call, Call::List(..) | Call::Scan(..))
+    }));
+    let settings = Settings {
+        llm_base_url: Url::parse(&closed_port_url()).expect("a URL"),
+        ..settings_in(folder.path())
+    };
+    let overrides = Overrides {
+        folders: Some(stores_with(
+            &notes_dir,
+            Arc::clone(&hung) as Arc<dyn FolderStore>,
+        )),
+        ..Overrides::default()
+    };
+
+    let started = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        build_container_with(&settings, overrides),
+    )
+    .await;
+    let hanging = hung.held() > 0;
+    hung.release();
+
+    let (container, resources) = started
+        .expect("the api waited for the learning folder before starting")
+        .unwrap_or_else(|error| panic!("the api does not start: {error}"));
+    assert!(
+        hanging,
+        "nothing was waiting for the folder: the test proved nothing"
+    );
+    close_container(&container, resources).await;
+}
+
+/// The api stops while the Notes model is still thinking (a local model can take minutes). The
+/// pass is dropped: its call is hung up, nothing of it runs once the api has stopped, and the
+/// note stays pending, with no attempt counted, for the next start.
+#[tokio::test]
+async fn shutdown_drops_a_notes_pass_waiting_on_its_model() {
+    let logs = support::Logs::default();
+    support::capture_into(&logs, async {
+        let folder = TempDir::new().expect("a temporary folder");
+        let note = pending_note(&folder.path().join("notes"));
+        let llm = FakeLlm::start(|_| learning_support::Reply::Hold);
+        let settings = Settings {
+            llm_base_url: Url::parse(&llm.url).expect("a URL"),
+            ..settings_in(folder.path())
+        };
+
+        let (container, resources) = start_with(&settings, Overrides::default()).await;
+        assert!(
+            llm.held_within(1, LEARNING_TIMEOUT).await,
+            "the Notes call never came"
+        );
+        close_container(&container, resources).await;
+        assert!(
+            llm.hung_up_within(1, LEARNING_TIMEOUT).await,
+            "the held call was never hung up"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let asked: Vec<bool> = llm
+            .asked()
+            .iter()
+            .map(|system| system.starts_with(notes_prompt()))
+            .collect();
+        assert_eq!(asked, [true]);
+        let meta = front_matter(&note);
+        assert_eq!(
+            (
+                meta["notes"].clone(),
+                meta["notes_attempts"].clone(),
+                meta["notes_error"].clone()
+            ),
+            (json!("pending"), json!(0), Value::Null)
+        );
+        let warnings: Vec<String> = logs.warnings().into_iter().map(|line| line.text).collect();
+        assert_eq!(warnings, Vec::<String>::new());
+    })
+    .await;
+}
+
+/// Once the Notes model has answered, its results are written whole even if the api shuts
+/// down: here the api stops while the answer's first write (the note) is on its way to a slow
+/// drive (0.2 s). The writes must be done when the container's close returns: the note done, and
+/// the request the learner made in the conversation queued in `state.json` (the note's
+/// `requests` alone never queue it again).
+#[tokio::test]
+async fn shutdown_returns_once_the_notes_already_answered_are_written() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let notes_dir = folder.path().join("notes");
+    let note = pending_note(&notes_dir);
+    let slow = Arc::new(HungStore::when(
+        &notes_dir,
+        |call| matches!(call, Call::WriteIfUnchanged(path, _) if path.parent() == RelPath::new("sessions")),
+    ));
+    let llm = FakeLlm::start(|system| {
+        if system.starts_with(notes_prompt()) {
+            learning_support::Reply::Texts(vec![notes_answer()])
+        } else {
+            learning_support::Reply::Hold
+        }
+    });
+    let settings = Settings {
+        llm_base_url: Url::parse(&llm.url).expect("a URL"),
+        ..settings_in(folder.path())
+    };
+    let overrides = Overrides {
+        folders: Some(stores_with(
+            &notes_dir,
+            Arc::clone(&slow) as Arc<dyn FolderStore>,
+        )),
+        ..Overrides::default()
+    };
+
+    let (container, resources) = start_with(&settings, overrides).await;
+    tokio::time::timeout(LEARNING_TIMEOUT, slow.holding(1))
+        .await
+        .expect("answered; writing the note");
+    let drive_answers = {
+        let slow = Arc::clone(&slow);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            slow.release();
+        })
+    };
+    close_container(&container, resources).await;
+    // The api has stopped.
+    let meta = front_matter(&note);
+    let state_file = notes_dir.join(".tutor").join("state.json");
+    let state: Value = fs::read_to_string(&state_file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| json!({}));
+    slow.release();
+    let _ = drive_answers.await;
+
+    assert_eq!(
+        meta["notes"], "done",
+        "the api stopped before the answered note was written"
+    );
+    let requests: Vec<Value> = state["requests"]
+        .as_array()
+        .map(|requests| {
+            requests
+                .iter()
+                .map(|request| request["text"].clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        requests,
+        [json!(REQUESTED)],
+        "the request made in the conversation was lost"
+    );
+}
+
+/// The settings of the api served in-process, everything it writes in `dir`, the speech servers
+/// where nothing listens.
+fn served_in(dir: &Path, llm_url: &str) -> Settings {
+    let refused = http_support::refused_base();
+    Settings {
+        host: "127.0.0.1".to_owned(),
+        port: 0,
+        llm_provider: ProviderKind::OpenaiCompatible,
+        llm_base_url: Url::parse(llm_url).expect("a URL"),
+        llm_model: "m".to_owned(),
+        stt_base_url: refused.clone(),
+        tts_base_url: refused.clone(),
+        stt_gpu_base_url: refused,
+        ..settings_in(dir)
+    }
+}
+
+/// `docker stop` or Ctrl+C mid-conversation, on the real server. The socket is closed (1012) and
+/// the shutdown waits for the conversation to end before the container closes the database and
+/// the clients, so the note is written where Settings says (the database still answers), with
+/// the turn and its correction. The Notes pass it queues on the way out is dropped: the note
+/// stays pending for the next start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_open_when_the_api_stops_is_saved() {
+    let llm = FakeLlm::start(|system| {
+        if system.starts_with(notes_prompt()) {
+            learning_support::Reply::Hold // still thinking when the api stops
+        } else if system.contains(learning_support::CORRECTION_MARKER) {
+            learning_support::Reply::Texts(vec![interview_correction()])
+        } else {
+            learning_support::Reply::Texts(vec![
+                "That sounds exciting!".to_owned(),
+                " How did it go?".to_owned(),
+            ])
+        }
+    });
+    let folder = TempDir::new().expect("a temporary folder");
+    let saved_folder = folder.path().join("learning");
+    let api = vt_api::server::start(served_in(folder.path(), &llm.url))
+        .await
+        .unwrap_or_else(|error| panic!("the api does not start: {error}"));
+    let address = api.local_addr();
+
+    let saved = vt_api::adapters::http_client::client(false)
+        .put(format!("http://{address}/v1/notebook"))
+        .json(&json!({"folder": saved_folder.display().to_string()}))
+        .send()
+        .await
+        .expect("an answer");
+    assert_eq!(saved.status(), 200, "{:?}", saved.text().await);
+    let mut ws = ws_support::open(&format!("ws://{address}/ws/session"), &[]).await;
+    ws.start().await;
+    let frames = ws.text_turn("Yesterday I goed to an interview.").await;
+    if !frames.iter().any(|frame| frame.contains("\"correction\"")) {
+        ws.until("correction").await;
+    }
+
+    let shutting_down = tokio::spawn(api.shutdown()); // SIGTERM
+    let closed = tokio::time::timeout(LEARNING_TIMEOUT, ws.closing())
+        .await
+        .expect("the socket closes");
+    let _ = ws.try_next(std::time::Duration::from_millis(200)).await;
+    let shut_down = tokio::time::timeout(vt_api::server::GRACEFUL_SHUTDOWN * 2, shutting_down)
+        .await
+        .expect("the shutdown ends")
+        .expect("the shutdown ran");
+
+    assert!(shut_down.is_ok(), "{shut_down:?}");
+    assert_eq!(closed.close_code(), Some(1012), "{closed:?}");
+    let [(meta, body)] = &learning_support::notes(&saved_folder)[..] else {
+        panic!("one note in {}", saved_folder.display());
+    };
+    assert_eq!(
+        (meta["notes"].clone(), meta["notes_attempts"].clone()),
+        (json!("pending"), json!(0))
+    );
+    assert!(
+        body.contains("**You:** Yesterday I goed to an interview."),
+        "{body}"
+    );
+    assert!(
+        body.contains("**Tutor:** That sounds exciting! How did it go?"),
+        "{body}"
+    );
+    assert!(body.contains("Yesterday I went to an interview."), "{body}");
+    assert!(
+        !folder.path().join("notes").exists(),
+        "not diverted to VT_NOTES_DIR"
+    );
+}
+
+// ---------------------------------------------------------------- Task 20's audit
+
+/// Python's `Path.expanduser()` works on any path Python holds, bytes that are not UTF-8
+/// included (as surrogate escapes): `~/notes\xff` is in the api user's home, and the notes are
+/// written there. Only a `Settings` built in code holds such a path today (the environment is
+/// read lossily, milestone 1's deferred minor), but `build_container_with` takes any.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_vt_notes_dir_that_is_not_utf8_is_in_the_home_all_the_same() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let places = Places::new();
+    let settings = Settings {
+        notes_dir: OsStr::from_bytes(b"~/notes\xff").into(),
+        llm_base_url: Url::parse(&closed_port_url()).expect("a URL"),
+        ..settings_in(places.tmp())
+    };
+    let (container, resources) = start_with(&settings, places.overrides()).await;
+
+    container.notebook.save_session(a_record()).await;
+    close_container(&container, resources).await;
+
+    let home_notes = places
+        .tmp()
+        .join("home")
+        .join(OsStr::from_bytes(b"notes\xff"));
+    let unexpanded = places
+        .tmp()
+        .join("cwd")
+        .join("~")
+        .join(OsStr::from_bytes(b"notes\xff"));
+    assert_eq!(
+        (
+            learning_support::note_paths(&home_notes).len(),
+            learning_support::note_paths(&unexpanded).len()
+        ),
+        (1, 0),
+        "the note is not in {}",
+        home_notes.display()
+    );
+}
+
+/// Through the production wiring (`build_container_with`, the app's router): the WebSocket
+/// handler counts a conversation once on the container's gate, the one the note-taker waits on.
+/// One close (the test's own) frees the provider; after the conversation it is free.
+#[tokio::test]
+async fn one_conversation_counts_once_on_the_containers_gate() {
+    let llm = FakeLlm::start(|system| {
+        if system.starts_with(notes_prompt()) {
+            learning_support::Reply::Hold
+        } else if system.contains(learning_support::CORRECTION_MARKER) {
+            learning_support::Reply::Texts(vec![interview_correction()])
+        } else {
+            learning_support::Reply::Texts(vec!["Nice".to_owned(), "!".to_owned()])
+        }
+    });
+    let folder = TempDir::new().expect("a temporary folder");
+    let settings = served_in(folder.path(), &llm.url);
+    let (container, resources) = start_with(&settings, Overrides::default()).await;
+    let app = spawn_app(&settings, Arc::clone(&container));
+    let mut ws = ws_support::open(&format!("ws://{}/ws/session", app.address), &[]).await;
+    ws.start().await;
+    ws.text_turn("Yesterday I goed to an interview.").await;
+
+    let busy = container.gate.busy(ENVIRONMENT_PROVIDER_ID);
+    container.gate.closed(ENVIRONMENT_PROVIDER_ID);
+    let counted_twice = container.gate.busy(ENVIRONMENT_PROVIDER_ID);
+    container.gate.opened(ENVIRONMENT_PROVIDER_ID); // as it was
+    let closed = ws.end_cleanly().await;
+    let free = !container.gate.busy(ENVIRONMENT_PROVIDER_ID);
+    close_container(&container, resources).await;
+
+    assert!(busy, "the conversation's provider is not held");
+    assert!(
+        !counted_twice,
+        "the conversation is counted twice on the gate"
+    );
+    assert_eq!(closed.close_code(), Some(1000));
+    assert!(free, "the provider is still held");
+}
+
+/// `build_container_with` twice in one process (two apps, as a test suite runs them): each
+/// note-taker takes up its own folder's pending note, and closing the first leaves the second
+/// running (a conversation saved in it is taken up).
+#[tokio::test]
+async fn two_containers_in_one_process_run_their_own_note_takers() {
+    let first = TempDir::new().expect("a temporary folder");
+    let second = TempDir::new().expect("a temporary folder");
+    let settings_of = |dir: &Path| Settings {
+        llm_base_url: Url::parse(&closed_port_url()).expect("a URL"),
+        ..settings_in(dir)
+    };
+    let pending = [
+        pending_note(&first.path().join("notes")),
+        pending_note(&second.path().join("notes")),
+    ];
+    let (one, one_resources) = start_with(&settings_of(first.path()), Overrides::default()).await;
+    let (two, two_resources) = start_with(&settings_of(second.path()), Overrides::default()).await;
+    for note in &pending {
+        note_until(note, std::time::Duration::from_secs(30), |meta| {
+            meta["notes_attempts"] == 1
+        })
+        .await;
+    }
+
+    close_container(&one, one_resources).await;
+    let notes_dir = second.path().join("notes");
+    let before = learning_support::note_paths(&notes_dir);
+    two.notebook.save_session(a_record()).await;
+    let after = learning_support::note_paths(&notes_dir);
+    let added: Vec<_> = after.iter().filter(|path| !before.contains(path)).collect();
+    let [added] = added[..] else {
+        panic!("one note saved in {}: {after:?}", notes_dir.display());
+    };
+    note_until(added, std::time::Duration::from_secs(30), |meta| {
+        meta["notes_attempts"] == 1
+    })
+    .await;
+    close_container(&two, two_resources).await;
 }

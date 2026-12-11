@@ -21,14 +21,22 @@
 //!   (lines 123-148) on the real `/ws/session`; since milestone 3 its note is a file in
 //!   `VT_NOTES_DIR`.
 //!
-//! Milestone 3 adds the learning folder at shutdown, through the binary:
+//! Milestone 3 (Task 20) adds the learning folder at shutdown, through the binary:
 //! - `closing_stdin_saves_the_conversation_in_the_saved_folder`: a folder saved in Settings, a
 //!   Notes call held at the provider, a conversation open when the app closes. The note is
 //!   written in the saved folder (the database still answers), `notes: pending`, and the api
 //!   exits 0 within the graceful shutdown's 12 s.
+//! - `a_restart_takes_up_the_note_left_in_the_saved_folder`: the next start queues it, and its
+//!   Notes call reaches the provider.
+//! - `the_worst_shutdown_still_ends_before_the_forced_exit`: a correction held past its grace, a
+//!   Notes pass whose writes are held (`progress.md` turned into a FIFO while the model thinks: its
+//!   read waits for a writer that never comes) and a speech download running, then `docker
+//!   stop`: the api ends on its own within the 20 s the forced exit allows.
 
+mod http_support;
 mod learning_support;
 mod process_support;
+mod support;
 mod ws_support;
 
 use std::fs;
@@ -757,4 +765,173 @@ fn conversation_in_a_saved_folder(
 fn closing_stdin_saves_the_conversation_in_the_saved_folder() {
     let folder = TempDir::new().expect("a temporary folder");
     conversation_in_a_saved_folder(folder.path());
+}
+
+#[test]
+fn a_restart_takes_up_the_note_left_in_the_saved_folder() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let (setup, _saved_folder, provider) = conversation_in_a_saved_folder(folder.path());
+    let notes_before = provider.notes_calls();
+
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let asked = wait_for(Duration::from_secs(10), || {
+        provider.notes_calls() > notes_before
+    });
+    api.close_stdin();
+    let status = api.wait_exit(APP_EXIT);
+
+    assert!(
+        asked,
+        "the note left pending was never taken up:\n{}",
+        api.report()
+    );
+    assert!(
+        status.is_some_and(|status| status.success()),
+        "{status:?}:\n{}",
+        api.report()
+    );
+}
+
+/// Python made a relative `VT_NOTES_DIR` absolute with `Path.absolute()`, which reads the
+/// working folder: an api whose working folder is gone (deleted under it) did not start
+/// (`FileNotFoundError`, "Application startup failed"). It must not start with a learning folder
+/// that is still relative, where no note can be written.
+#[cfg(unix)]
+#[test]
+fn a_relative_vt_notes_dir_without_a_working_folder_stops_the_start() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let mut setup = ApiSetup::new(folder.path(), false);
+    setup.set("VT_NOTES_DIR", "notes");
+    // The shell removes its working folder, then becomes the api, which inherits it.
+    let mut command = std::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg("rmdir \"$PWD\" && exec \"$0\"")
+        .arg(process_support::BINARY)
+        .current_dir(&setup.cwd);
+    process_support::clean_environment(&mut command);
+    command.envs(setup.env());
+
+    let mut api = setup.spawn_command(command, Stdio::null());
+    let status = api.wait_exit(STARTUP);
+
+    assert!(!setup.cwd.exists(), "the working folder is still there");
+    let Some(status) = status else {
+        panic!(
+            "the api started without a working folder:\n{}",
+            api.report()
+        );
+    };
+    assert!(!status.success(), "{status}:\n{}", api.report());
+}
+
+/// `mkfifo path`: a file whose open waits for the other end, as a drive that stopped answering.
+#[cfg(unix)]
+fn fifo(path: &std::path::Path) {
+    let made = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo {}", path.display());
+}
+
+/// The worst shutdown the plan allows (`docker stop`): a conversation whose correction is held
+/// past its grace (the sessions' close takes up to the graceful 12 s), a Notes pass whose writes
+/// are held (the notebook's close gives them `WRITES_GRACE`), and a speech download that runs
+/// until it is stopped (the speech service's close, at the same time). The api ends on its own,
+/// before the 20 s the desktop app's forced exit allows.
+#[cfg(unix)]
+#[test]
+fn the_worst_shutdown_still_ends_before_the_forced_exit() {
+    use vt_api::lifeline::FORCE_EXIT_AFTER;
+
+    let folder = TempDir::new().expect("a temporary folder");
+    let dir = folder.path();
+    let provider = learning_provider(
+        learning_support::Reply::Later(vec![learning_support::notes_answer()]),
+        true,
+    );
+    let hub = http_support::FakeHub::start();
+    let mut setup = learning_setup(dir, false, &provider);
+    setup
+        .set(
+            "VT_SPEECH_MODELS_DIR",
+            dir.join("models").display().to_string(),
+        )
+        .set("HF_ENDPOINT", hub.url.clone());
+    let note = learning_support::pending_note(&dir.join("notes"));
+    let mut api = setup.spawn(Stdio::null());
+    api.wait_until_up();
+    // The pending note's Notes pass is with the model.
+    assert!(
+        provider.holds(1, Duration::from_secs(10)),
+        "the Notes pass never asked:\n{}",
+        api.report()
+    );
+    // A conversation, its correction held.
+    let (client, mut socket) = open_conversation(api.address);
+    assert!(
+        provider.holds(2, Duration::from_secs(10)),
+        "the correction never reached the provider:\n{}",
+        api.report()
+    );
+    // The model answers; the pass's writes then wait on progress.md.
+    fifo(&dir.join("notes").join("progress.md"));
+    provider.release();
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            learning_support::front_matter(&note)["notes"] == "done"
+        }),
+        "the Notes pass never wrote its note:\n{}",
+        api.report()
+    );
+    // A download that runs until it is stopped.
+    let download = process_support::send_json(
+        api.address,
+        "POST",
+        "/v1/speech/models/whispercpp-base-en/download",
+        &serde_json::json!({}),
+    );
+    assert_eq!(
+        download.status,
+        202,
+        "{}\n{}",
+        download.text(),
+        api.report()
+    );
+
+    api.signal("TERM"); // docker stop
+    let stopped = Instant::now();
+    let close = client.block_on(socket.closing());
+    let status = api.wait_exit(FORCE_EXIT_AFTER.saturating_sub(stopped.elapsed()));
+    let took = stopped.elapsed();
+    let _ = fs::remove_file(dir.join("notes").join("progress.md"));
+
+    assert_eq!(
+        close.close_code(),
+        Some(1012),
+        "{close:?}\n{}",
+        api.report()
+    );
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {FORCE_EXIT_AFTER:?} after docker stop:\n{}",
+            api.report()
+        );
+    };
+    assert!(
+        status.success(),
+        "{status} after {took:?}:\n{}",
+        api.report()
+    );
+    assert!(took < FORCE_EXIT_AFTER, "{took:?}");
+    // Not vacuous: the pass's writes were held to the end (its `state.json` update, with the
+    // request the conversation made, never came).
+    let state =
+        fs::read_to_string(dir.join("notes").join(".tutor").join("state.json")).unwrap_or_default();
+    assert!(
+        !state.contains(learning_support::REQUESTED),
+        "the Notes pass's writes were not held: {state}"
+    );
 }
