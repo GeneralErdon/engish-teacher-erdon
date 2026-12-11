@@ -11,18 +11,25 @@
 //! fails.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures::StreamExt as _;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
+use tokio::sync::watch;
+use tokio::task::AbortHandle;
+use vt_contracts::audio::OUTPUT_SAMPLE_RATE_HZ;
 use vt_contracts::learner::Source;
 use vt_contracts::python::{points, string_repr};
 use vt_contracts::speech::{
-    SpeechKind, SpeechMode, SpeechSettings, SpeechSettingsView, SpeechStatus, SttEngine, Voice,
+    ModelState, SpeechEngineState, SpeechKind, SpeechMode, SpeechModel, SpeechModels,
+    SpeechSettings, SpeechSettingsView, SpeechStatus, SttEngine, Voice, VoicePreview,
 };
 
+use crate::domain::audio::to_wav;
 use crate::domain::llm::ProviderError;
 use crate::domain::speech::{
     CatalogEntry, GpuProblem, Recognition, SessionSpeech, SpeechError, SpeechSettingsError,
@@ -30,9 +37,10 @@ use crate::domain::speech::{
 };
 use crate::ports::StorageError;
 use crate::ports::speech::{
-    GpuSpeechToText, ModelFiles, SpeechModelServer, SpeechSettingsRepository, SpeechToText,
-    TextToSpeech,
+    DownloadFailure, GpuSpeechToText, ModelFiles, SpeechModelServer, SpeechSettingsRepository,
+    SpeechToText, TextToSpeech,
 };
+use crate::services::downloads;
 
 /// Seconds from a fixed start, as Python's `time.perf_counter`.
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
@@ -41,6 +49,11 @@ pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 /// without a restart of the app.
 pub type ModelsChanged = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
+/// What a voice preview says.
+pub const PREVIEW_TEXT: &str = "Hi! I'm your English tutor. Shall we practise together?";
+
+const NOT_SEEN_BY_SPEACHES: &str = "Downloaded, but Speaches does not see it: VT_SPEECH_MODELS_DIR \
+                                    must be the folder Speaches reads (see docs/configuration.md)";
 const NOT_RUNNING_SPEACHES: &str = "Speaches is not running: start it with `just voice`.";
 const NOT_RUNNING_GPU: &str = "whisper.cpp (GPU) is not running: start it with `just voice gpu` \
                                (Linux, AMD or Intel GPU).";
@@ -85,6 +98,50 @@ impl Track {
         match self {
             Self::Gpu => SttEngine::Whispercpp,
             Self::Speaches | Self::Voice => SttEngine::Openai,
+        }
+    }
+
+    /// The track a catalog entry is on.
+    const fn of(entry: &CatalogEntry) -> Self {
+        match (entry.kind, entry.engine) {
+            (SpeechKind::Voice, _) => Self::Voice,
+            (SpeechKind::Recognition, SttEngine::Whispercpp) => Self::Gpu,
+            (SpeechKind::Recognition, SttEngine::Openai) => Self::Speaches,
+        }
+    }
+
+    /// The setting a model of the track is chosen in.
+    fn model_mut(self, settings: &mut SpeechSettings) -> &mut String {
+        match self {
+            Self::Speaches => &mut settings.stt_model,
+            Self::Gpu => &mut settings.stt_gpu_model,
+            Self::Voice => &mut settings.tts_model,
+        }
+    }
+
+    /// How messages name the track's models: "Models for …".
+    const fn models_of(self) -> &'static str {
+        match self {
+            Self::Speaches => "speech recognition",
+            Self::Gpu => "whisper.cpp (GPU)",
+            Self::Voice => "voice",
+        }
+    }
+
+    /// The 409 for a track whose models cannot be managed here.
+    fn unmanageable(self) -> SpeechSettingsError {
+        let place = if self == Self::Gpu {
+            "only with"
+        } else {
+            "only on Speaches, with"
+        };
+        SpeechSettingsError {
+            status: 409,
+            message: format!(
+                "Models for {} can be downloaded and uninstalled {place} VT_SPEECH_MODELS_DIR set \
+                 (see docs/configuration.md).",
+                self.models_of()
+            ),
         }
     }
 
@@ -141,6 +198,52 @@ impl OnTheGpu {
     }
 }
 
+/// The one download in progress. It is over once its task has ended, however it ended.
+struct Running {
+    entry: CatalogEntry,
+    /// Make the model the active choice when the download ends.
+    activate: AtomicBool,
+    /// Its files are being fetched: `files.download` has not returned.
+    fetching: AtomicBool,
+    files: Arc<dyn ModelFiles>,
+    /// `true` once the task has ended.
+    ended: watch::Receiver<bool>,
+    task: OnceLock<AbortHandle>,
+}
+
+impl Running {
+    fn ended(&self) -> bool {
+        *self.ended.borrow()
+    }
+}
+
+/// Tells the waiters a download's task has ended, as it ends or is dropped.
+struct Ended(watch::Sender<bool>);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        self.0.send_replace(true);
+    }
+}
+
+/// One track's catalog, with each model's state.
+struct TrackModels {
+    rows: Vec<SpeechModel>,
+    /// Its models can be downloaded and uninstalled: `files_for` gives the files.
+    manageable: bool,
+    /// Its server said what is installed: Speaches is running. Always, on the GPU track, whose
+    /// files the api reads itself; whether its server runs is `gpu_running`.
+    answered: bool,
+}
+
+/// Why a download's end went wrong.
+enum RunError {
+    /// A refusal or a speech server's failure: its message is the learner's.
+    Said(String),
+    /// Anything else (the settings store).
+    Other(String),
+}
+
 /// What the service is built from.
 pub struct SpeechDeps {
     pub repository: Arc<dyn SpeechSettingsRepository>,
@@ -159,6 +262,8 @@ pub struct SpeechDeps {
 }
 
 pub struct SpeechService {
+    /// Itself, for the download task it starts.
+    me: Weak<Self>,
     repository: Arc<dyn SpeechSettingsRepository>,
     stt: Arc<dyn SpeechToText>,
     tts: Arc<dyn TextToSpeech>,
@@ -174,13 +279,20 @@ pub struct SpeechService {
     /// Held across each read-modify-write of the saved settings, so none overwrites another.
     settings_lock: tokio::sync::Mutex<()>,
     measured: Mutex<HashMap<String, Measured>>,
+    download: Mutex<Option<Arc<Running>>>,
+    last_error: Mutex<Option<String>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl SpeechService {
     #[must_use]
     pub fn new(deps: SpeechDeps) -> Arc<Self> {
         let local = deps.mode == SpeechMode::Local;
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
             repository: deps.repository,
             stt: deps.stt,
             tts: deps.tts,
@@ -199,6 +311,8 @@ impl SpeechService {
             models_changed: deps.models_changed,
             settings_lock: tokio::sync::Mutex::new(()),
             measured: Mutex::new(HashMap::new()),
+            download: Mutex::new(None),
+            last_error: Mutex::new(None),
         })
     }
 
@@ -258,7 +372,7 @@ impl SpeechService {
                     .into());
                 }
             }
-            self.store(&settings).await?;
+            self.store(&settings, &current).await?;
             current
         };
         if settings.stt_gpu_model != current.stt_gpu_model {
@@ -286,6 +400,232 @@ impl SpeechService {
         } else {
             default
         })
+    }
+
+    /// Every model of each track, with its state, and the engines.
+    ///
+    /// # Errors
+    /// The settings store failed.
+    pub async fn models(&self) -> Result<SpeechModels, SpeechServiceError> {
+        let settings = self.settings().await?;
+        if self.local {
+            let (gpu, voice, gpu_running) = futures::join!(
+                self.track_models(Track::Gpu, &settings.stt_gpu_model),
+                self.track_models(Track::Voice, &settings.tts_model),
+                self.gpu_running(),
+            );
+            return Ok(SpeechModels {
+                recognition_manageable: gpu.manageable,
+                voice_manageable: voice.manageable,
+                engines: vec![SpeechEngineState {
+                    engine: SttEngine::Whispercpp,
+                    running: gpu_running,
+                    manageable: gpu.manageable,
+                }],
+                models: [gpu.rows, voice.rows].concat(),
+                last_error: self.last_error(),
+                mode: SpeechMode::Local,
+            });
+        }
+        let (speaches, gpu, voice, gpu_running) = futures::join!(
+            self.track_models(Track::Speaches, &settings.stt_model),
+            self.track_models(Track::Gpu, &settings.stt_gpu_model),
+            self.track_models(Track::Voice, &settings.tts_model),
+            self.gpu_running(),
+        );
+        Ok(SpeechModels {
+            recognition_manageable: speaches.manageable,
+            voice_manageable: voice.manageable,
+            engines: vec![
+                SpeechEngineState {
+                    engine: SttEngine::Openai,
+                    running: speaches.answered,
+                    manageable: speaches.manageable,
+                },
+                SpeechEngineState {
+                    engine: SttEngine::Whispercpp,
+                    running: gpu_running,
+                    manageable: gpu.manageable,
+                },
+            ],
+            models: [speaches.rows, gpu.rows, voice.rows].concat(),
+            last_error: self.last_error(),
+            mode: SpeechMode::Services,
+        })
+    }
+
+    /// Start downloading `key` in the background; with `activate`, it becomes the active choice
+    /// when the download ends. An installed model is selected at once instead.
+    ///
+    /// # Errors
+    /// `Settings`: 404 for an unknown key, 409 while another model downloads or when this
+    /// kind's models cannot be managed here. `Storage` when the settings store fails.
+    pub async fn download(
+        &self,
+        key: &str,
+        activate: bool,
+    ) -> Result<SpeechModels, SpeechServiceError> {
+        let entry = self.entry(key)?;
+        let track = Track::of(&entry);
+        let installed = self.is_installed(&entry, track).await;
+        let files = self.files_for(track).await;
+        // One lock from this check until the task exists, so two requests never both start one.
+        let select = {
+            let mut slot = locked(&self.download);
+            let running = slot.as_ref().filter(|running| !running.ended()).cloned();
+            match running {
+                Some(running) if running.entry == entry => {
+                    running.activate.store(activate, Ordering::SeqCst);
+                    false
+                }
+                _ if installed => activate,
+                Some(running) => {
+                    return Err(SpeechSettingsError {
+                        status: 409,
+                        message: format!(
+                            "{} is downloading: wait for it, or cancel it first.",
+                            running.entry.label
+                        ),
+                    }
+                    .into());
+                }
+                None => {
+                    let Some(files) = files else {
+                        return Err(track.unmanageable().into());
+                    };
+                    if downloads::busy(&files) {
+                        // The first run or Local models, in the same folder.
+                        return Err(SpeechSettingsError {
+                            status: 409,
+                            message: "Another model is downloading: wait for it, or cancel it \
+                                      first."
+                                .to_owned(),
+                        }
+                        .into());
+                    }
+                    *slot = Some(self.start(entry.clone(), activate, files));
+                    *locked(&self.last_error) = None;
+                    false
+                }
+            }
+        };
+        if select {
+            self.select(&entry, None).await?;
+            self.tell_engines().await;
+        }
+        self.models().await
+    }
+
+    /// Stop the download of `key`, if it is still running; its activation goes with it.
+    ///
+    /// # Errors
+    /// `Settings`: 404 for an unknown key, 409 while another model downloads.
+    pub async fn cancel_download(&self, key: &str) -> Result<(), SpeechServiceError> {
+        let entry = self.entry(key)?;
+        if let Some(running) = self.running()
+            && running.entry != entry
+        {
+            return Err(SpeechSettingsError {
+                status: 409,
+                message: format!(
+                    "{} is downloading, not {}.",
+                    running.entry.label, entry.label
+                ),
+            }
+            .into());
+        }
+        self.stop().await;
+        Ok(())
+    }
+
+    /// Remove a model's files.
+    ///
+    /// # Errors
+    /// `Settings`: 404 for an unknown key; 409 for the default, the selected or the downloading
+    /// model, or one that cannot be managed here; 500 when its files cannot be removed.
+    /// `Storage` when the settings store fails.
+    pub async fn uninstall(&self, key: &str) -> Result<(), SpeechServiceError> {
+        let entry = self.entry(key)?;
+        let track = Track::of(&entry);
+        let refused = |message: String| -> SpeechServiceError {
+            SpeechSettingsError {
+                status: 409,
+                message,
+            }
+            .into()
+        };
+        if entry.model_id == self.default(track) {
+            return Err(refused(format!(
+                "{} is the default and stays installed.",
+                entry.label
+            )));
+        }
+        if entry.model_id == track.model(&self.settings().await?) {
+            return Err(refused(format!(
+                "{} is in use: choose another model first.",
+                entry.label
+            )));
+        }
+        if self.running().is_some_and(|running| running.entry == entry) {
+            return Err(refused(format!(
+                "{} is downloading: cancel the download first.",
+                entry.label
+            )));
+        }
+        let Some(files) = self.files_for(track).await else {
+            return Err(track.unmanageable().into());
+        };
+        // The GPU server keeps no file loaded.
+        if track != Track::Gpu
+            && !self.local
+            && let Err(error) = self.server(entry.kind).unload(&entry.model_id).await
+        {
+            // Not fatal: the files still go.
+            tracing::warn!(
+                "Could not unload {}: {}",
+                entry.model_id,
+                error.provider_error().message
+            );
+        }
+        files.delete(&entry.model_id).await?;
+        self.tell_engines().await;
+        Ok(())
+    }
+
+    /// `PREVIEW_TEXT` in the requested voice, as a WAV the browser can play.
+    ///
+    /// # Errors
+    /// `Settings` 502 when the voice server fails.
+    pub async fn preview(&self, request: &VoicePreview) -> Result<Vec<u8>, SpeechServiceError> {
+        let voice = voice_choice(&request.model, &request.voice, request.speed);
+        let mut chunks = self.tts.synthesize(PREVIEW_TEXT, &voice);
+        let mut pcm = Vec::new();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(|error| SpeechSettingsError {
+                status: 502,
+                message: error.provider_error().message,
+            })?;
+            pcm.extend_from_slice(&chunk);
+        }
+        #[allow(clippy::cast_possible_truncation, reason = "24 000 Hz")]
+        Ok(to_wav(&pcm, OUTPUT_SAMPLE_RATE_HZ as u32))
+    }
+
+    /// Stop the download in progress, so its files do not outlive the api; returns once its
+    /// cleanup is done.
+    pub async fn close(&self) {
+        self.stop().await;
+    }
+
+    /// Abort the download's task at once, for an api dropped without its shutdown: the task is
+    /// dropped on the runtime, and its files' drop guard removes what it wrote.
+    pub fn abort_download(&self) {
+        if let Some(task) = self
+            .running()
+            .and_then(|running| running.task.get().cloned())
+        {
+            task.abort();
+        }
     }
 
     /// The English voices of a voice model; none when the server does not say.
@@ -381,7 +721,11 @@ impl SpeechService {
         saved: bool,
         missing: Vec<SpeechKind>,
     ) -> SpeechSettingsView {
-        let _ = self;
+        let pending = self
+            .running()
+            .filter(|running| running.activate.load(Ordering::SeqCst))
+            .map(|running| vec![running.entry.model_id.clone()])
+            .unwrap_or_default();
         SpeechSettingsView {
             stt_model: settings.stt_model,
             stt_engine: settings.stt_engine,
@@ -396,7 +740,7 @@ impl SpeechService {
                 Source::Environment
             },
             missing,
-            pending: Vec::new(),
+            pending,
         }
     }
 
@@ -669,7 +1013,19 @@ impl SpeechService {
     }
 
     /// Save `chosen`, under `settings_lock`.
-    async fn store(&self, chosen: &SpeechSettings) -> Result<(), StorageError> {
+    /// Changing a track's model drops the activation of that track's download: the latest
+    /// choice wins.
+    async fn store(
+        &self,
+        chosen: &SpeechSettings,
+        current: &SpeechSettings,
+    ) -> Result<(), StorageError> {
+        if let Some(running) = self.running() {
+            let track = Track::of(&running.entry);
+            if track.model(chosen) != track.model(current) {
+                running.activate.store(false, Ordering::SeqCst);
+            }
+        }
         self.repository.save(chosen).await
     }
 
@@ -687,16 +1043,23 @@ impl SpeechService {
     /// half-written (the server may list their folders). On the GPU, and in local mode, the
     /// catalog's files that are complete in the models folder, and none without it.
     async fn installed(&self, track: Track) -> Result<BTreeSet<String>, SpeechError> {
+        let listed = self.listed(track).await?;
+        Ok(less_the_download(listed, self.running().as_deref()))
+    }
+
+    /// The track's models that are there, the one downloading included.
+    async fn listed(&self, track: Track) -> Result<BTreeSet<String>, SpeechError> {
         if track.engine() == SttEngine::Whispercpp || self.local {
             let ids: Vec<String> = self
                 .catalog(track)
                 .into_iter()
                 .map(|entry| entry.model_id)
                 .collect();
-            return Ok(match &self.files {
+            let present = match &self.files {
                 Some(files) => files.present(&ids).await,
                 None => BTreeSet::new(),
-            });
+            };
+            return Ok(present);
         }
         let mut installed = self.server(track.kind()).installed().await?;
         if let Some(files) = &self.files {
@@ -704,6 +1067,260 @@ impl SpeechService {
             installed.retain(|model_id| !incomplete.contains(model_id));
         }
         Ok(installed)
+    }
+
+    /// The download whose task has not ended.
+    fn running(&self) -> Option<Arc<Running>> {
+        locked(&self.download)
+            .as_ref()
+            .filter(|running| !running.ended())
+            .cloned()
+    }
+
+    fn last_error(&self) -> Option<String> {
+        locked(&self.last_error).clone()
+    }
+
+    /// The download's task, started. Called under the `download` lock: nothing awaits.
+    fn start(
+        &self,
+        entry: CatalogEntry,
+        activate: bool,
+        files: Arc<dyn ModelFiles>,
+    ) -> Arc<Running> {
+        let (ended, waiting) = watch::channel(false);
+        let running = Arc::new(Running {
+            entry,
+            activate: AtomicBool::new(activate),
+            fetching: AtomicBool::new(true),
+            files,
+            ended: waiting,
+            task: OnceLock::new(),
+        });
+        let me = self.me.upgrade();
+        let task = tokio::spawn({
+            let running = Arc::clone(&running);
+            let ended = Ended(ended);
+            async move {
+                let _ended = ended;
+                if let Some(me) = me {
+                    me.run(&running).await;
+                }
+            }
+        });
+        let _ = running.task.set(task.abort_handle());
+        running
+    }
+
+    /// The background download. A failure ends up in `last_error`; a cancel ends it quietly.
+    async fn run(&self, running: &Running) {
+        let model_id = &running.entry.model_id;
+        let failure = match self.fetch(running).await {
+            Ok(()) => return,
+            Err(RunError::Said(message)) => {
+                tracing::warn!("Downloading {model_id} failed: {message}");
+                message
+            }
+            Err(RunError::Other(error)) => {
+                tracing::error!("Downloading {model_id} failed: {error}");
+                format!("Downloading {model_id} failed: {error}")
+            }
+        };
+        *locked(&self.last_error) = Some(failure);
+    }
+
+    async fn fetch(&self, running: &Running) -> Result<(), RunError> {
+        let entry = &running.entry;
+        let fetched = running.files.download(&entry.model_id).await;
+        running.fetching.store(false, Ordering::SeqCst);
+        match fetched {
+            Ok(()) => {}
+            Err(DownloadFailure::Cancelled) => return Ok(()),
+            Err(DownloadFailure::Settings(error)) => return Err(RunError::Said(error.message)),
+        }
+        // The server itself, not `installed()`: that leaves out the model still downloading.
+        // The GPU server never lists its files: they are found in the models folder.
+        let track = Track::of(entry);
+        if !self.local && track != Track::Gpu {
+            let listed = self
+                .server(entry.kind)
+                .installed()
+                .await
+                .map_err(|error| RunError::Said(error.provider_error().message))?;
+            if !listed.contains(&entry.model_id) {
+                *locked(&self.last_error) = Some(NOT_SEEN_BY_SPEACHES.to_owned());
+                // Nothing can use the files, so they would only take space.
+                if let Err(error) = running.files.delete(&entry.model_id).await {
+                    // The error above says more.
+                    tracing::warn!("Could not remove {}: {}", entry.model_id, error.message);
+                }
+                self.tell_engines().await;
+                return Ok(());
+            }
+        }
+        if running.activate.load(Ordering::SeqCst) {
+            self.select(entry, Some(running))
+                .await
+                .map_err(|error| RunError::Other(error.to_string()))?;
+        }
+        self.tell_engines().await;
+        Ok(())
+    }
+
+    /// Make an installed model the active one; for `download`, only if it still has its
+    /// activate intent, since a choice saved meanwhile wins. A voice model keeps the current
+    /// voice if it has it, else takes its first English voice (or keeps it when none is listed).
+    async fn select(
+        &self,
+        entry: &CatalogEntry,
+        download: Option<&Running>,
+    ) -> Result<(), StorageError> {
+        let voices: Vec<String> = if entry.kind == SpeechKind::Voice {
+            self.voices(&entry.model_id)
+                .await
+                .into_iter()
+                .map(|voice| voice.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // The settings as they are now, not before the voices.
+        let _lock = self.settings_lock.lock().await;
+        if download.is_some_and(|download| !download.activate.load(Ordering::SeqCst)) {
+            return Ok(());
+        }
+        let current = self.settings().await?;
+        let mut chosen = current.clone();
+        entry
+            .model_id
+            .clone_into(Track::of(entry).model_mut(&mut chosen));
+        if let Some(first) = voices.first()
+            && !voices.contains(&current.tts_voice)
+        {
+            chosen.tts_voice.clone_from(first);
+        }
+        self.store(&chosen, &current).await
+    }
+
+    /// Cancel our download, and return once its task has ended and its files are cleaned up.
+    /// A second call waits for the same end, never cutting the first one's cleanup short.
+    async fn stop(&self) {
+        let Some(running) = self.running() else {
+            return;
+        };
+        if running.fetching.load(Ordering::SeqCst) {
+            // The learner's cancel: its files go, even those kept for a resume.
+            running.files.cancel().await;
+        }
+        if let Some(task) = running.task.get() {
+            // It may be telling the engines: they hear it out on their own task.
+            task.abort();
+        }
+        let mut ended = running.ended.clone();
+        let _ = ended.wait_for(|ended| *ended).await;
+    }
+
+    /// The track's catalog with each model's state. A server that does not answer has nothing
+    /// installed and cannot be managed.
+    ///
+    /// The download is read once, before the lists: a download that ends meanwhile shows as
+    /// downloading this time and installed the next, never available in between.
+    async fn track_models(&self, track: Track, selected: &str) -> TrackModels {
+        let running = self.running();
+        let (installed, manageable, answered) = match self.listed(track).await {
+            Ok(listed) => (
+                less_the_download(listed, running.as_deref()),
+                self.files_for(track).await.is_some(),
+                true,
+            ),
+            Err(_) => (BTreeSet::new(), false, false),
+        };
+        let rows = self
+            .catalog(track)
+            .into_iter()
+            .map(|entry| self.model_row(entry, track, &installed, selected, running.as_deref()))
+            .collect();
+        TrackModels {
+            rows,
+            manageable,
+            answered,
+        }
+    }
+
+    /// `download` stays `None` until the files report bytes, and once they are complete.
+    fn model_row(
+        &self,
+        entry: CatalogEntry,
+        track: Track,
+        installed: &BTreeSet<String>,
+        selected: &str,
+        running: Option<&Running>,
+    ) -> SpeechModel {
+        let downloading = running.is_some_and(|running| running.entry == entry);
+        let progress = match &self.files {
+            Some(files) if downloading => files.progress().map(|(_, progress)| progress),
+            _ => None,
+        };
+        let ms_per_audio_s = locked(&self.measured)
+            .get(&entry.model_id)
+            .filter(|measured| measured.audio_s > 0.0)
+            .map(|measured| round_to_tenths(measured.ms / measured.audio_s));
+        let state = if downloading {
+            ModelState::Downloading
+        } else if installed.contains(&entry.model_id) {
+            ModelState::Installed
+        } else {
+            ModelState::Available
+        };
+        SpeechModel {
+            default: entry.model_id == self.default(track),
+            selected: entry.model_id == selected,
+            from_configuration: entry_for(&entry.model_id).is_none(),
+            key: entry.key,
+            kind: entry.kind,
+            engine: entry.engine,
+            model_id: entry.model_id,
+            label: entry.label,
+            hint: entry.hint,
+            approx_mb: i64::from(entry.approx_mb),
+            english_only: entry.english_only,
+            state,
+            download: progress,
+            ms_per_audio_s,
+        }
+    }
+
+    async fn is_installed(&self, entry: &CatalogEntry, track: Track) -> bool {
+        self.installed(track)
+            .await
+            .is_ok_and(|installed| installed.contains(&entry.model_id))
+    }
+
+    /// The model files when the track is manageable: with `VT_SPEECH_MODELS_DIR`, on Speaches
+    /// and on the GPU engine (whose server need not be running).
+    async fn files_for(&self, track: Track) -> Option<Arc<dyn ModelFiles>> {
+        if self.local {
+            return self.files.clone();
+        }
+        if track == Track::Gpu {
+            return self.gpu().and(self.files.clone());
+        }
+        match &self.files {
+            Some(files) if self.server(track.kind()).is_speaches().await => Some(Arc::clone(files)),
+            _ => None,
+        }
+    }
+
+    /// The catalog entry for `key`, the configured defaults included.
+    fn entry(&self, key: &str) -> Result<CatalogEntry, SpeechSettingsError> {
+        self.tracks
+            .iter()
+            .flat_map(|&track| self.catalog(track))
+            .find(|entry| entry.key == key)
+            .ok_or_else(|| SpeechSettingsError {
+                status: 404,
+                message: format!("There is no speech model {}.", string_repr(&points(key))),
+            })
     }
 
     fn server(&self, kind: SpeechKind) -> &dyn SpeechModelServer {
@@ -725,6 +1342,22 @@ impl SpeechService {
     fn default(&self, track: Track) -> &str {
         track.model(&self.defaults)
     }
+}
+
+/// `installed` less the model still downloading.
+fn less_the_download(
+    mut installed: BTreeSet<String>,
+    running: Option<&Running>,
+) -> BTreeSet<String> {
+    if let Some(running) = running {
+        installed.remove(&running.entry.model_id);
+    }
+    installed
+}
+
+/// Python's `round(x, 1)`: the nearest tenth of the exact value, ties to even.
+fn round_to_tenths(value: f64) -> f64 {
+    format!("{value:.1}").parse().unwrap_or(value)
 }
 
 /// `{saved, default}`: one id when they are the same.
