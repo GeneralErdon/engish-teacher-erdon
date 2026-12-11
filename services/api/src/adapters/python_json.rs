@@ -19,8 +19,8 @@ const MAX_INT_DIGITS: usize = 4300;
 /// Why `json.loads` raised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Failure {
-    /// A `JSONDecodeError` at this character offset.
-    At(usize),
+    /// A `JSONDecodeError` at this character offset, with its `msg`.
+    At { at: usize, msg: &'static str },
     /// Nested deeper than [`MAX_DEPTH`] (Python's `RecursionError`), or an integer longer than
     /// Python's `int()` takes (a `ValueError`): not a decode error.
     Other,
@@ -33,6 +33,12 @@ pub(crate) fn loads(text: &str) -> Option<PyValue> {
 
 /// `json.loads(text)` with the error it raises: the offsets are those of `CPython`'s C scanner.
 pub(crate) fn parse(text: &str) -> Result<PyValue, Failure> {
+    if text.starts_with('\u{feff}') {
+        return Err(Failure::At {
+            at: 0,
+            msg: "Unexpected UTF-8 BOM (decode using utf-8-sig)",
+        });
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut parser = Parser {
         chars: &chars,
@@ -45,8 +51,10 @@ pub(crate) fn parse(text: &str) -> Result<PyValue, Failure> {
     if parser.at == chars.len() {
         Ok(value)
     } else {
-        // "Extra data".
-        Err(Failure::At(parser.at))
+        Err(Failure::At {
+            at: parser.at,
+            msg: "Extra data",
+        })
     }
 }
 
@@ -73,6 +81,22 @@ pub(crate) fn to_serde(value: &PyValue) -> serde_json::Value {
                 .map(|(key, value)| (text_of(key), to_serde(value)))
                 .collect(),
         ),
+    }
+}
+
+/// "Expecting value", at `at`.
+const fn expecting_value(at: usize) -> Failure {
+    Failure::At {
+        at,
+        msg: "Expecting value",
+    }
+}
+
+/// "Invalid \\uXXXX escape", at `at`.
+const fn invalid_u_escape(at: usize) -> Failure {
+    Failure::At {
+        at,
+        msg: "Invalid \\uXXXX escape",
     }
 }
 
@@ -110,7 +134,7 @@ impl Parser<'_> {
     fn value(&mut self) -> Parsed<PyValue> {
         let start = self.at;
         match self.peek() {
-            None => Err(Failure::At(start)),
+            None => Err(expecting_value(start)),
             Some('"') => self.string().map(PyValue::Str),
             Some('{') => self.object(),
             Some('[') => self.array(),
@@ -120,7 +144,7 @@ impl Parser<'_> {
             Some('N') if self.literal("NaN") => Ok(PyValue::Float(f64::NAN)),
             Some('I') if self.literal("Infinity") => Ok(PyValue::Float(f64::INFINITY)),
             Some('-') if self.literal("-Infinity") => Ok(PyValue::Float(f64::NEG_INFINITY)),
-            Some(_) => self.number().ok_or(Failure::At(start))?,
+            Some(_) => self.number().ok_or(expecting_value(start))?,
         }
     }
 
@@ -203,8 +227,10 @@ impl Parser<'_> {
         let mut points = Vec::new();
         loop {
             let Some(c) = self.peek() else {
-                // "Unterminated string starting at".
-                return Err(Failure::At(begin));
+                return Err(Failure::At {
+                    at: begin,
+                    msg: "Unterminated string starting at",
+                });
             };
             match c {
                 '"' => {
@@ -214,7 +240,10 @@ impl Parser<'_> {
                 '\\' => {
                     let backslash = self.at;
                     let Some(escape) = self.chars.get(backslash + 1).copied() else {
-                        return Err(Failure::At(begin));
+                        return Err(Failure::At {
+                            at: begin,
+                            msg: "Unterminated string starting at",
+                        });
                     };
                     if escape != 'u' {
                         let point = match escape {
@@ -226,8 +255,12 @@ impl Parser<'_> {
                             'n' => 0x0a,
                             'r' => 0x0d,
                             't' => 0x09,
-                            // "Invalid \escape", at the backslash.
-                            _ => return Err(Failure::At(backslash)),
+                            _ => {
+                                return Err(Failure::At {
+                                    at: backslash,
+                                    msg: "Invalid \\escape",
+                                });
+                            }
                         };
                         points.push(point);
                         self.at = backslash + 2;
@@ -237,10 +270,10 @@ impl Parser<'_> {
                     let u = backslash + 1;
                     let end = u + 5;
                     if end >= length {
-                        return Err(Failure::At(u));
+                        return Err(invalid_u_escape(u));
                     }
                     let Some(mut point) = self.hex4(u + 1) else {
-                        return Err(Failure::At(u));
+                        return Err(invalid_u_escape(u));
                     };
                     let mut after = end;
                     if (0xd800..=0xdbff).contains(&point)
@@ -249,7 +282,7 @@ impl Parser<'_> {
                         && self.chars[end + 1] == 'u'
                     {
                         let Some(low) = self.hex4(end + 2) else {
-                            return Err(Failure::At(end + 1));
+                            return Err(invalid_u_escape(end + 1));
                         };
                         if (0xdc00..=0xdfff).contains(&low) {
                             point = 0x10000 + ((point - 0xd800) << 10) + (low - 0xdc00);
@@ -259,8 +292,12 @@ impl Parser<'_> {
                     points.push(point);
                     self.at = after;
                 }
-                // "Invalid control character at".
-                _ if u32::from(c) <= 0x1f => return Err(Failure::At(self.at)),
+                _ if u32::from(c) <= 0x1f => {
+                    return Err(Failure::At {
+                        at: self.at,
+                        msg: "Invalid control character at",
+                    });
+                }
                 _ => {
                     points.push(u32::from(c));
                     self.at += 1;
@@ -304,15 +341,19 @@ impl Parser<'_> {
             return Ok(PyValue::Dict(entries));
         }
         loop {
-            // "Expecting property name enclosed in double quotes".
             if self.peek() != Some('"') {
-                return Err(Failure::At(self.at));
+                return Err(Failure::At {
+                    at: self.at,
+                    msg: "Expecting property name enclosed in double quotes",
+                });
             }
             let key = self.string()?;
             self.whitespace();
-            // "Expecting ':' delimiter".
             if self.peek() != Some(':') {
-                return Err(Failure::At(self.at));
+                return Err(Failure::At {
+                    at: self.at,
+                    msg: "Expecting ':' delimiter",
+                });
             }
             self.at += 1;
             self.whitespace();
@@ -331,15 +372,21 @@ impl Parser<'_> {
                     return Ok(PyValue::Dict(entries));
                 }
                 Some(',') => {}
-                // "Expecting ',' delimiter".
-                _ => return Err(Failure::At(self.at)),
+                _ => {
+                    return Err(Failure::At {
+                        at: self.at,
+                        msg: "Expecting ',' delimiter",
+                    });
+                }
             }
             let comma = self.at;
             self.at += 1;
             self.whitespace();
-            // "Illegal trailing comma before end of object".
             if self.peek() == Some('}') {
-                return Err(Failure::At(comma));
+                return Err(Failure::At {
+                    at: comma,
+                    msg: "Illegal trailing comma before end of object",
+                });
             }
         }
     }
@@ -361,15 +408,21 @@ impl Parser<'_> {
                     return Ok(PyValue::List(items));
                 }
                 Some(',') => {}
-                // "Expecting ',' delimiter".
-                _ => return Err(Failure::At(self.at)),
+                _ => {
+                    return Err(Failure::At {
+                        at: self.at,
+                        msg: "Expecting ',' delimiter",
+                    });
+                }
             }
             let comma = self.at;
             self.at += 1;
             self.whitespace();
-            // "Illegal trailing comma before end of array".
             if self.peek() == Some(']') {
-                return Err(Failure::At(comma));
+                return Err(Failure::At {
+                    at: comma,
+                    msg: "Illegal trailing comma before end of array",
+                });
             }
         }
     }

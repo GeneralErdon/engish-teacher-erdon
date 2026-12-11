@@ -98,7 +98,7 @@ pub(crate) async fn read_body(request: Request) -> Result<BodyInput, ApiError> {
                 unreadable_key,
             }))
         }
-        Err(Failure::At(offset)) => Err(ApiError::Validation(vec![Issue::new(
+        Err(Failure::At { at: offset, .. }) => Err(ApiError::Validation(vec![Issue::new(
             vec![Loc::from("body"), Loc::Index(offset)],
             "json_invalid",
             "JSON decode error",

@@ -12,6 +12,7 @@ pub mod http;
 pub mod lifeline;
 pub mod logs;
 pub mod ports;
+pub mod pydantic_lax;
 pub mod pydatetime;
 pub mod pystr;
 pub mod pyyaml;
