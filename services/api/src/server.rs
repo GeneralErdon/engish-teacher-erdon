@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use http::Version;
+use http::{StatusCode, Version};
 use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
@@ -18,6 +18,8 @@ use crate::app;
 use crate::config::Settings;
 use crate::container::{Resources, StartError, build_container};
 use crate::http::errors::ApiError;
+use crate::http::ws::{self, Conversations};
+use crate::realtime::session::notes_written;
 
 /// An open conversation's note is written on shutdown: longer than the session's 10 s close
 /// grace, within the 15 s the desktop app waits in all.
@@ -25,6 +27,8 @@ pub const GRACEFUL_SHUTDOWN: Duration = Duration::from_secs(12);
 
 /// After the graceful shutdown gave up, how long the cancelled requests get to answer.
 const CANCELLED_CLOSE: Duration = Duration::from_secs(1);
+/// How long the notes of conversations dropped at the deadline get to be written.
+const NOTES_GRACE: Duration = Duration::from_secs(3);
 
 /// The requests being answered, and the signal that cancels them.
 struct Requests {
@@ -50,6 +54,7 @@ pub struct RunningApi {
     serving: JoinHandle<std::io::Result<()>>,
     requests: Arc<Requests>,
     resources: Resources,
+    conversations: Arc<Conversations>,
 }
 
 impl RunningApi {
@@ -70,12 +75,16 @@ impl RunningApi {
             mut serving,
             requests,
             resources,
+            conversations,
             ..
         } = self;
         tracing::info!("Shutting down");
+        let deadline = tokio::time::Instant::now() + GRACEFUL_SHUTDOWN;
         let _ = stop.send(());
-        let served = if let Ok(served) = tokio::time::timeout(GRACEFUL_SHUTDOWN, &mut serving).await
-        {
+        // Open conversations are closed with 1012 at once, as uvicorn's shutdown closed them;
+        // each then closes its session (its corrections' grace, its note).
+        conversations.restart_all();
+        let served = if let Ok(served) = tokio::time::timeout_at(deadline, &mut serving).await {
             served
         } else {
             tracing::error!(
@@ -90,6 +99,15 @@ impl RunningApi {
                 Ok(Ok(()))
             }
         };
+        if tokio::time::timeout_at(deadline, conversations.closed())
+            .await
+            .is_err()
+        {
+            // Still closing at the deadline: dropped, their close's guard saves each note.
+            conversations.abort_all();
+            let _ = tokio::time::timeout(CANCELLED_CLOSE, conversations.closed()).await;
+        }
+        notes_written(NOTES_GRACE).await;
         tracing::info!("Waiting for application shutdown.");
         // A running download stops, and its files are cleaned up, before the clients close.
         resources.close().await;
@@ -130,10 +148,10 @@ pub async fn start(settings: Settings) -> Result<RunningApi, StartError> {
         running: AtomicUsize::new(0),
         cancel: watch::Sender::new(false),
     });
-    let app = app::router(&settings, container, None).layer(axum::middleware::from_fn_with_state(
-        Arc::clone(&requests),
-        access,
-    ));
+    let conversations = Arc::new(Conversations::default());
+    let app = app::router_with(&settings, container, None, Arc::clone(&conversations)).layer(
+        axum::middleware::from_fn_with_state(Arc::clone(&requests), access),
+    );
     let (stop, stopped) = oneshot::channel::<()>();
     let serving = tokio::spawn(async move {
         axum::serve(
@@ -152,6 +170,7 @@ pub async fn start(settings: Settings) -> Result<RunningApi, StartError> {
         serving,
         requests,
         resources,
+        conversations,
     })
 }
 
@@ -175,6 +194,7 @@ async fn access(
         Version::HTTP_3 => "3",
         _ => "1.1",
     };
+    let websocket = ws::is_upgrade(request.headers());
     requests.running.fetch_add(1, Ordering::SeqCst);
     let running = Running(&requests.running);
     let mut cancel = requests.cancel.subscribe();
@@ -183,10 +203,25 @@ async fn access(
         _ = cancel.wait_for(|cancelled| *cancelled) => ApiError::Internal.into_response(),
     };
     drop(running);
-    tracing::info!(
-        target: "vt_api::access",
-        "{client} - \"{method} {target} HTTP/{version}\" {}",
-        response.status().as_u16()
-    );
+    if response.extensions().get::<ws::Unlogged>().is_some() {
+        // websockets refused the handshake before the app ran: uvicorn logged nothing.
+    } else if websocket {
+        // uvicorn's WebSocket lines: accepted, or the HTTP answer the handshake got.
+        if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+            tracing::info!(target: "vt_api::access", "{client} - \"WebSocket {target}\" [accepted]");
+        } else {
+            tracing::info!(
+                target: "vt_api::access",
+                "{client} - \"WebSocket {target}\" {}",
+                response.status().as_u16()
+            );
+        }
+    } else {
+        tracing::info!(
+            target: "vt_api::access",
+            "{client} - \"{method} {target} HTTP/{version}\" {}",
+            response.status().as_u16()
+        );
+    }
     response
 }

@@ -11,3 +11,4 @@ pub mod llm;
 pub mod openapi;
 pub mod speech;
 pub mod static_ui;
+pub mod ws;

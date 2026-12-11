@@ -14,7 +14,7 @@ use std::sync::Arc;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use futures::FutureExt;
-use http::header::{ALLOW, CONTENT_TYPE, HOST, LOCATION};
+use http::header::{ALLOW, CONNECTION, CONTENT_TYPE, HOST, LOCATION};
 use http::{HeaderValue, Method, StatusCode};
 
 use crate::config::Settings;
@@ -22,6 +22,7 @@ use crate::container::Container;
 use crate::http::body::PathParams;
 use crate::http::cors::Cors;
 use crate::http::errors::{ApiError, Unhandled, text_response};
+use crate::http::ws::{self, Conversations};
 use crate::http::{health, hosts, learner, llm, openapi, speech, static_ui};
 
 /// What a route does.
@@ -130,6 +131,9 @@ struct AppState {
     /// Local mode: only the loopback names are answered.
     trusted_hosts: bool,
     ui_dir: Option<PathBuf>,
+    /// `VT_CORS_ORIGINS`: the origins that may open a conversation's socket.
+    cors_origins: Vec<String>,
+    conversations: Arc<Conversations>,
 }
 
 /// The router the server serves. `local_routes`: mount the local-mode routes (`None`: in local
@@ -142,6 +146,21 @@ pub fn router(
     container: Arc<Container>,
     local_routes: Option<bool>,
 ) -> axum::Router {
+    router_with(
+        settings,
+        container,
+        local_routes,
+        Arc::new(Conversations::default()),
+    )
+}
+
+/// [`router`], its conversations tracked in `conversations` (the server's shutdown closes them).
+pub(crate) fn router_with(
+    settings: &Settings,
+    container: Arc<Container>,
+    local_routes: Option<bool>,
+    conversations: Arc<Conversations>,
+) -> axum::Router {
     let local_routes = local_routes.unwrap_or_else(|| settings.local());
     let state = AppState {
         container,
@@ -149,6 +168,8 @@ pub fn router(
         cors: Cors::new(&settings.cors_origins),
         trusted_hosts: settings.local(),
         ui_dir: settings.ui_dir.clone(),
+        cors_origins: settings.cors_origins.clone(),
+        conversations,
     };
     axum::Router::new()
         .fallback(dispatch)
@@ -158,14 +179,39 @@ pub fn router(
 /// The middleware, outermost first: the trusted hosts, CORS, then the routes; a 500 is answered
 /// bare, as Starlette's outermost error middleware answered it.
 async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Response {
+    // websockets judged a handshake before the app saw it.
+    if ws::is_upgrade(request.headers())
+        && let Some(refused) = ws::handshake_refused(request.method(), request.headers())
+    {
+        return refused;
+    }
     if state.trusted_hosts {
         let host = request
             .headers()
             .get(HOST)
             .and_then(|value| value.to_str().ok());
         if !hosts::trusted(host) {
-            return text_response(StatusCode::BAD_REQUEST, "Invalid host header");
+            let mut refused = text_response(StatusCode::BAD_REQUEST, "Invalid host header");
+            if ws::is_upgrade(request.headers()) {
+                // uvicorn closed a WebSocket's connection after an HTTP answer.
+                refused
+                    .headers_mut()
+                    .insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            return refused;
         }
+    }
+    // CORS does not apply to WebSockets: the conversation checks the origin itself.
+    if ws::is_upgrade(request.headers()) {
+        let path = unquote(request.uri().path());
+        return ws::upgrade(
+            Arc::clone(&state.container),
+            &state.cors_origins,
+            Arc::clone(&state.conversations),
+            &path,
+            request,
+        )
+        .await;
     }
     if let Some(preflight) = state.cors.preflight(request.method(), request.headers()) {
         return preflight;
