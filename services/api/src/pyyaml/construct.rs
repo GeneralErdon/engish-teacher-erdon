@@ -23,6 +23,14 @@ use crate::pydatetime::{self, PyDateTime};
 
 type ObjId = usize;
 
+/// The most scalar text one document's value holds, each alias of a text counted again
+/// (ruling: Python shares one string among its aliases, which a [`Value`] copies; a small file
+/// of many aliases to a long text would otherwise exhaust memory where Python read it).
+pub const MAX_TEXT: usize = 16 * 1024 * 1024;
+
+/// The refusal of a document past [`MAX_TEXT`], which `safe_load` reads no further.
+pub const TOO_LARGE: &str = "the YAML's aliases repeat too much text";
+
 /// A Python object while it is built: collections refer to their items by identity.
 #[derive(Debug, Clone)]
 enum Obj {
@@ -132,7 +140,7 @@ pub(crate) fn construct_after(
             constructor.fill(fill, node, object)?;
         }
     }
-    Ok(constructor.value(data))
+    constructor.value(data, document.nodes[document.root].start)
 }
 
 fn constructor_error(context: Option<(&str, Mark)>, problem: String, mark: Mark) -> YamlError {
@@ -693,17 +701,34 @@ impl Constructor {
     /// while it is being turned is [`Value::Recursive`]. Depth first and in order, as a
     /// recursion would go, but on a stack of its own, so that a deep document needs no deep
     /// call stack.
-    fn value(&self, root: ObjId) -> Value {
+    ///
+    /// # Errors
+    /// [`TOO_LARGE`], at `mark`, past [`MAX_TEXT`] of scalar text.
+    fn value(&self, root: ObjId, mark: Mark) -> Result<Value, YamlError> {
         let mut converted: HashMap<ObjId, Value> = HashMap::new();
         let mut open: HashSet<ObjId> = HashSet::new();
+        let mut text = 0_usize;
+        let mut count = |value: &Value| -> Result<(), YamlError> {
+            text += match value {
+                Value::Str(copied) | Value::Int(copied) => copied.len(),
+                Value::Binary(bytes) => bytes.len(),
+                _ => 0,
+            };
+            if text > MAX_TEXT {
+                return Err(YamlError::marked(None, TOO_LARGE, mark));
+            }
+            Ok(())
+        };
         if let Some(value) = self.ready(root, &converted, &open) {
-            return value;
+            count(&value)?;
+            return Ok(value);
         }
         open.insert(root);
         let mut stack = vec![Turning::new(root, self.items(root))];
         while let Some(top) = stack.last_mut() {
             if let Some(&item) = top.items.get(top.done.len()) {
                 if let Some(value) = self.ready(item, &converted, &open) {
+                    count(&value)?;
                     top.done.push(value);
                 } else {
                     open.insert(item);
@@ -719,10 +744,10 @@ impl Constructor {
             converted.insert(finished.object, value.clone());
             match stack.last_mut() {
                 Some(parent) => parent.done.push(value),
-                None => return value,
+                None => return Ok(value),
             }
         }
-        Value::Null
+        Ok(Value::Null)
     }
 
     /// The value of an object that needs no turning: one already turned, a collection being
