@@ -4,8 +4,11 @@
 //! outside world, `services` hold the use cases, and `http` serves them.
 
 pub mod adapters;
+pub mod app;
 pub mod config;
+pub mod container;
 pub mod domain;
+pub mod http;
 pub mod ports;
 pub mod secret;
 pub mod services;

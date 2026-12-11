@@ -1,0 +1,297 @@
+//! The app: every route, the error answers, CORS, the trusted hosts (local mode) and the UI.
+//!
+//! Requests are routed as Starlette's router routed them, not as axum's: routes are tried in the
+//! order the Python app registered them; a path that matches with another method answers 405
+//! naming only the first such route's method; a path that matches only with or without a
+//! trailing slash answers a 307; and with the UI mounted at `/`, every path no route fully
+//! matches goes to the UI's files.
+
+use std::fmt::Write as _;
+use std::panic::AssertUnwindSafe;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::extract::{Request, State};
+use axum::response::{IntoResponse, Response};
+use futures::FutureExt;
+use http::header::{ALLOW, CONTENT_TYPE, HOST, LOCATION};
+use http::{HeaderValue, Method, StatusCode};
+
+use crate::config::Settings;
+use crate::container::Container;
+use crate::http::body::PathParams;
+use crate::http::cors::Cors;
+use crate::http::errors::{ApiError, Unhandled, text_response};
+use crate::http::{health, hosts, learner, llm, openapi, static_ui};
+
+/// What a route does.
+#[derive(Debug, Clone, Copy)]
+enum Handler {
+    Document,
+    Healthz,
+    ListPresets,
+    GetSettings,
+    ResetSettings,
+    AddProvider,
+    UpdateProvider,
+    RemoveProvider,
+    ProviderModels,
+    ListModels,
+    AssignTask,
+    TestConnection,
+    GetLearner,
+    SaveLearner,
+}
+
+/// Every route, in the order the Python app registered them (`/openapi.json` first, then the
+/// health, LLM and learner routers), with its methods: the first route whose path matches names
+/// the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
+/// `FastAPI`'s own routes answer only their method.
+const TABLE: [(&[Method], &str, Handler); 14] = [
+    (
+        &[Method::GET, Method::HEAD],
+        "/openapi.json",
+        Handler::Document,
+    ),
+    (&[Method::GET], "/healthz", Handler::Healthz),
+    (&[Method::GET], "/v1/llm/presets", Handler::ListPresets),
+    (&[Method::GET], "/v1/llm/settings", Handler::GetSettings),
+    (
+        &[Method::DELETE],
+        "/v1/llm/settings",
+        Handler::ResetSettings,
+    ),
+    (&[Method::POST], "/v1/llm/providers", Handler::AddProvider),
+    (
+        &[Method::PUT],
+        "/v1/llm/providers/{provider_id}",
+        Handler::UpdateProvider,
+    ),
+    (
+        &[Method::DELETE],
+        "/v1/llm/providers/{provider_id}",
+        Handler::RemoveProvider,
+    ),
+    (
+        &[Method::GET],
+        "/v1/llm/providers/{provider_id}/models",
+        Handler::ProviderModels,
+    ),
+    (&[Method::POST], "/v1/llm/models", Handler::ListModels),
+    (&[Method::PUT], "/v1/llm/tasks/{task}", Handler::AssignTask),
+    (&[Method::POST], "/v1/llm/test", Handler::TestConnection),
+    (&[Method::GET], "/v1/learner", Handler::GetLearner),
+    (&[Method::PUT], "/v1/learner", Handler::SaveLearner),
+];
+
+struct AppState {
+    container: Arc<Container>,
+    /// The served `OpenAPI` document, as JSON bytes.
+    document: Vec<u8>,
+    cors: Cors,
+    /// Local mode: only the loopback names are answered.
+    trusted_hosts: bool,
+    ui_dir: Option<PathBuf>,
+}
+
+/// The router the server serves. `local_routes`: mount the local-mode routes (`None`: in local
+/// mode only); the served `OpenAPI` document follows it. Unknown paths answer 404
+/// `{"detail":"Not Found"}`, a known path with another method 405 `{"detail":"Method Not
+/// Allowed"}`, and a path that matches only with or without a trailing slash a 307 redirect, as
+/// Starlette does.
+pub fn router(
+    settings: &Settings,
+    container: Arc<Container>,
+    local_routes: Option<bool>,
+) -> axum::Router {
+    let local_routes = local_routes.unwrap_or_else(|| settings.local());
+    let state = AppState {
+        container,
+        document: serde_json::to_vec(&openapi::document(local_routes)).unwrap_or_default(),
+        cors: Cors::new(&settings.cors_origins),
+        trusted_hosts: settings.local(),
+        ui_dir: settings.ui_dir.clone(),
+    };
+    axum::Router::new()
+        .fallback(dispatch)
+        .with_state(Arc::new(state))
+}
+
+/// The middleware, outermost first: the trusted hosts, CORS, then the routes; a 500 is answered
+/// bare, as Starlette's outermost error middleware answered it.
+async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Response {
+    if state.trusted_hosts {
+        let host = request
+            .headers()
+            .get(HOST)
+            .and_then(|value| value.to_str().ok());
+        if !hosts::trusted(host) {
+            return text_response(StatusCode::BAD_REQUEST, "Invalid host header");
+        }
+    }
+    if let Some(preflight) = state.cors.preflight(request.method(), request.headers()) {
+        return preflight;
+    }
+    let headers = request.headers().clone();
+    let mut response = AssertUnwindSafe(route(&state, request))
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| ApiError::Internal.into_response());
+    if response.extensions().get::<Unhandled>().is_none() {
+        state.cors.decorate(&headers, &mut response);
+    }
+    response
+}
+
+/// The path parameters of `path` under `template` (`{name}` matches one non-empty segment).
+fn matches(template: &'static str, path: &str) -> Option<PathParams> {
+    let wanted: Vec<&'static str> = template.split('/').collect();
+    let given: Vec<&str> = path.split('/').collect();
+    if wanted.len() != given.len() {
+        return None;
+    }
+    let mut params = Vec::new();
+    for (segment, value) in wanted.into_iter().zip(given) {
+        let name = segment
+            .strip_prefix('{')
+            .and_then(|name| name.strip_suffix('}'));
+        match name {
+            Some(name) if !value.is_empty() => params.push((name, value.to_owned())),
+            None if segment == value => {}
+            _ => return None,
+        }
+    }
+    Some(PathParams(params))
+}
+
+async fn route(state: &AppState, mut request: Request) -> Response {
+    let method = request.method().clone();
+    let path = unquote(request.uri().path());
+    let host = request
+        .headers()
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let query = request.uri().query().map(str::to_owned);
+
+    let mut partial: Option<&[Method]> = None;
+    for (route_methods, template, handler) in &TABLE {
+        if let Some(params) = matches(template, &path) {
+            if route_methods.contains(&method) {
+                request.extensions_mut().insert(params.clone());
+                return call(*handler, state, params, request).await;
+            }
+            partial.get_or_insert(route_methods);
+        }
+    }
+    if let Some(folder) = &state.ui_dir {
+        return static_ui::serve(folder.clone(), &method, path, |slashed| {
+            redirect(host.as_deref(), &slashed, query.as_deref())
+        })
+        .await;
+    }
+    if let Some(allowed) = partial {
+        let mut response = ApiError::Detail(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Method Not Allowed".to_owned(),
+        )
+        .into_response();
+        let names: Vec<&str> = allowed.iter().map(Method::as_str).collect();
+        if let Ok(value) = HeaderValue::from_str(&names.join(", ")) {
+            response.headers_mut().insert(ALLOW, value);
+        }
+        return response;
+    }
+    if path != "/" {
+        let other = if path.ends_with('/') {
+            path.trim_end_matches('/').to_owned()
+        } else {
+            format!("{path}/")
+        };
+        if TABLE
+            .iter()
+            .any(|(_, template, _)| matches(template, &other).is_some())
+        {
+            return redirect(host.as_deref(), &other, query.as_deref());
+        }
+    }
+    ApiError::Detail(StatusCode::NOT_FOUND, "Not Found".to_owned()).into_response()
+}
+
+async fn call(
+    handler: Handler,
+    state: &AppState,
+    params: PathParams,
+    request: Request,
+) -> Response {
+    let container = &state.container;
+    match handler {
+        Handler::Document => {
+            let mut response = (StatusCode::OK, state.document.clone()).into_response();
+            response
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            response
+        }
+        Handler::Healthz => health::healthz(),
+        Handler::ListPresets => llm::list_presets(),
+        Handler::GetSettings => llm::get_settings(container).await,
+        Handler::ResetSettings => llm::reset_settings(container).await,
+        Handler::AddProvider => llm::add_provider(container, request).await,
+        Handler::UpdateProvider => llm::update_provider(container, &params, request).await,
+        Handler::RemoveProvider => llm::remove_provider(container, &params).await,
+        Handler::ProviderModels => llm::provider_models(container, &params).await,
+        Handler::ListModels => llm::list_models(container, request).await,
+        Handler::AssignTask => llm::assign_task(container, &params, request).await,
+        Handler::TestConnection => llm::test_connection(container, request).await,
+        Handler::GetLearner => learner::get_learner(container).await,
+        Handler::SaveLearner => learner::save_learner(container, request).await,
+    }
+}
+
+/// A 307 to `path` (decoded) on the request's host, the query kept, quoted as Starlette's
+/// `RedirectResponse` quotes a URL. Without a `Host` header the URL is the bare path, which the
+/// client resolves against the address it used (Starlette wrote the server's own address).
+fn redirect(host: Option<&str>, path: &str, query: Option<&str>) -> Response {
+    let mut url = host.map_or_else(|| path.to_owned(), |host| format!("http://{host}{path}"));
+    if let Some(query) = query.filter(|query| !query.is_empty()) {
+        url.push('?');
+        url.push_str(query);
+    }
+    let mut quoted = String::with_capacity(url.len());
+    for byte in url.bytes() {
+        if byte.is_ascii_alphanumeric() || b"_.-~:/%#?=@[]!$&'()*+,;".contains(&byte) {
+            quoted.push(char::from(byte));
+        } else {
+            let _ = write!(quoted, "%{byte:02X}");
+        }
+    }
+    match HeaderValue::from_str(&quoted) {
+        Ok(location) => (StatusCode::TEMPORARY_REDIRECT, [(LOCATION, location)]).into_response(),
+        Err(_) => ApiError::Detail(StatusCode::NOT_FOUND, "Not Found".to_owned()).into_response(),
+    }
+}
+
+/// The path as the ASGI server decoded it: `%XX` decoded, the bytes read as UTF-8 (bad ones as
+/// U+FFFD).
+fn unquote(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escape = (bytes[index] == b'%')
+            .then(|| bytes.get(index + 1..index + 3))
+            .flatten()
+            .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(byte) = escape {
+            decoded.push(byte);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}

@@ -28,8 +28,23 @@ pub(crate) enum PyValue {
     Dict(Vec<(Vec<u32>, PyValue)>),
 }
 
+/// Why `json.loads` raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// A `JSONDecodeError` at this character offset.
+    At(usize),
+    /// Nested deeper than [`MAX_DEPTH`] (Python's `RecursionError`), or an integer longer than
+    /// Python's `int()` takes (a `ValueError`): not a decode error.
+    Other,
+}
+
 /// `json.loads(text)`, or `None` where it raises.
 pub(crate) fn loads(text: &str) -> Option<PyValue> {
+    parse(text).ok()
+}
+
+/// `json.loads(text)` with the error it raises: the offsets are those of `CPython`'s C scanner.
+pub(crate) fn parse(text: &str) -> Result<PyValue, Failure> {
     let chars: Vec<char> = text.chars().collect();
     let mut parser = Parser {
         chars: &chars,
@@ -39,18 +54,53 @@ pub(crate) fn loads(text: &str) -> Option<PyValue> {
     parser.whitespace();
     let value = parser.value()?;
     parser.whitespace();
-    (parser.at == chars.len()).then_some(value)
+    if parser.at == chars.len() {
+        Ok(value)
+    } else {
+        // "Extra data".
+        Err(Failure::At(parser.at))
+    }
 }
 
 /// Python's `str()` of a parsed value: a string as it is, anything else as its `repr()`.
 pub(crate) fn str_of(value: &PyValue) -> String {
     match value {
-        PyValue::Str(points) => points
-            .iter()
-            .map(|&point| char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect(),
+        PyValue::Str(points) => text_of(points),
         other => repr(other),
     }
+}
+
+/// The value as `serde_json` holds it, for the request validators: an integer too large for 64
+/// bits becomes a float, a non-finite float `null`, a lone surrogate U+FFFD.
+pub(crate) fn to_serde(value: &PyValue) -> serde_json::Value {
+    use serde_json::{Number, Value};
+    match value {
+        PyValue::None => Value::Null,
+        PyValue::Bool(flag) => Value::Bool(*flag),
+        PyValue::Int(digits) => digits
+            .parse::<i64>()
+            .map(Number::from)
+            .or_else(|_| digits.parse::<u64>().map(Number::from))
+            .ok()
+            .or_else(|| digits.parse::<f64>().ok().and_then(Number::from_f64))
+            .map_or(Value::Null, Value::Number),
+        PyValue::Float(float) => Number::from_f64(*float).map_or(Value::Null, Value::Number),
+        PyValue::Str(points) => Value::String(text_of(points)),
+        PyValue::List(items) => Value::Array(items.iter().map(to_serde).collect()),
+        PyValue::Dict(entries) => Value::Object(
+            entries
+                .iter()
+                .map(|(key, value)| (text_of(key), to_serde(value)))
+                .collect(),
+        ),
+    }
+}
+
+pub(crate) fn text_of(points: &[u32]) -> String {
+    points
+        .iter()
+        .map(|&point| char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
 }
 
 struct Parser<'a> {
@@ -59,6 +109,8 @@ struct Parser<'a> {
     /// How many lists and dicts are open.
     depth: usize,
 }
+
+type Parsed<T> = Result<T, Failure>;
 
 impl Parser<'_> {
     fn peek(&self) -> Option<char> {
@@ -81,32 +133,38 @@ impl Parser<'_> {
         }
     }
 
-    fn value(&mut self) -> Option<PyValue> {
-        match self.peek()? {
-            '"' => self.string().map(PyValue::Str),
-            '{' => self.object(),
-            '[' => self.array(),
-            'n' if self.literal("null") => Some(PyValue::None),
-            't' if self.literal("true") => Some(PyValue::Bool(true)),
-            'f' if self.literal("false") => Some(PyValue::Bool(false)),
-            'N' if self.literal("NaN") => Some(PyValue::Float(f64::NAN)),
-            'I' if self.literal("Infinity") => Some(PyValue::Float(f64::INFINITY)),
-            '-' if self.literal("-Infinity") => Some(PyValue::Float(f64::NEG_INFINITY)),
-            '-' | '0'..='9' => self.number(),
-            _ => None,
+    /// `scan_once`: a value starting here, or `StopIteration` at its start ("Expecting value").
+    fn value(&mut self) -> Parsed<PyValue> {
+        let start = self.at;
+        match self.peek() {
+            None => Err(Failure::At(start)),
+            Some('"') => self.string().map(PyValue::Str),
+            Some('{') => self.object(),
+            Some('[') => self.array(),
+            Some('n') if self.literal("null") => Ok(PyValue::None),
+            Some('t') if self.literal("true") => Ok(PyValue::Bool(true)),
+            Some('f') if self.literal("false") => Ok(PyValue::Bool(false)),
+            Some('N') if self.literal("NaN") => Ok(PyValue::Float(f64::NAN)),
+            Some('I') if self.literal("Infinity") => Ok(PyValue::Float(f64::INFINITY)),
+            Some('-') if self.literal("-Infinity") => Ok(PyValue::Float(f64::NEG_INFINITY)),
+            Some(_) => self.number().ok_or(Failure::At(start))?,
         }
     }
 
     /// `-?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?`: an int without a fraction or an exponent.
-    fn number(&mut self) -> Option<PyValue> {
+    /// `None` when there is no number here; `Some(Err)` for an int `int()` refuses.
+    fn number(&mut self) -> Option<Parsed<PyValue>> {
         let start = self.at;
         if self.peek() == Some('-') {
             self.at += 1;
         }
-        match self.peek()? {
-            '0' => self.at += 1,
-            '1'..='9' => self.digits(),
-            _ => return None,
+        match self.peek() {
+            Some('0') => self.at += 1,
+            Some('1'..='9') => self.digits(),
+            _ => {
+                self.at = start;
+                return None;
+            }
         }
         let integer_end = self.at;
         let mut float = false;
@@ -135,17 +193,17 @@ impl Parser<'_> {
         }
         let text: String = self.chars[start..self.at].iter().collect();
         if float {
-            return text.parse().ok().map(PyValue::Float);
+            return Some(Ok(PyValue::Float(text.parse().unwrap_or(f64::NAN))));
         }
         let integer: String = self.chars[start..integer_end].iter().collect();
         if integer.trim_start_matches('-').len() > MAX_INT_DIGITS {
-            return None;
+            return Some(Err(Failure::Other));
         }
-        Some(PyValue::Int(if integer == "-0" {
+        Some(Ok(PyValue::Int(if integer == "-0" {
             "0".to_owned()
         } else {
             integer
-        }))
+        })))
     }
 
     fn digits(&mut self) {
@@ -154,107 +212,131 @@ impl Parser<'_> {
         }
     }
 
-    fn hex4(&mut self) -> Option<u32> {
-        let hex: String = self.chars.get(self.at..self.at + 4)?.iter().collect();
+    /// Four hex digits from `from`, if they are there.
+    fn hex4(&self, from: usize) -> Option<u32> {
+        let hex: String = self.chars.get(from..from + 4)?.iter().collect();
         if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
         }
-        self.at += 4;
         u32::from_str_radix(&hex, 16).ok()
     }
 
-    /// A string in strict mode: no raw control characters; `😀` pairs joined, lone
-    /// surrogates kept.
-    fn string(&mut self) -> Option<Vec<u32>> {
+    /// `scanstring` in strict mode, from the opening quote: no raw control characters,
+    /// `😀` pairs joined, lone surrogates kept. Errors at the C scanner's offsets.
+    fn string(&mut self) -> Parsed<Vec<u32>> {
+        let begin = self.at;
+        let length = self.chars.len();
         self.at += 1;
         let mut points = Vec::new();
         loop {
-            let c = self.peek()?;
-            self.at += 1;
+            let Some(c) = self.peek() else {
+                // "Unterminated string starting at".
+                return Err(Failure::At(begin));
+            };
             match c {
-                '"' => return Some(points),
-                '\\' => {
-                    let escape = self.peek()?;
+                '"' => {
                     self.at += 1;
-                    let point = match escape {
-                        '"' => u32::from('"'),
-                        '\\' => u32::from('\\'),
-                        '/' => u32::from('/'),
-                        'b' => 0x08,
-                        'f' => 0x0c,
-                        'n' => 0x0a,
-                        'r' => 0x0d,
-                        't' => 0x09,
-                        'u' => {
-                            let high = self.hex4()?;
-                            if (0xd800..=0xdbff).contains(&high)
-                                && self.chars[self.at..].starts_with(&['\\', 'u'])
-                            {
-                                let mark = self.at;
-                                self.at += 2;
-                                match self.hex4() {
-                                    Some(low) if (0xdc00..=0xdfff).contains(&low) => {
-                                        0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00)
-                                    }
-                                    _ => {
-                                        self.at = mark;
-                                        high
-                                    }
-                                }
-                            } else {
-                                high
-                            }
-                        }
-                        _ => return None,
-                    };
-                    points.push(point);
+                    return Ok(points);
                 }
-                _ if u32::from(c) < 0x20 => return None,
-                _ => points.push(u32::from(c)),
+                '\\' => {
+                    let backslash = self.at;
+                    let Some(escape) = self.chars.get(backslash + 1).copied() else {
+                        return Err(Failure::At(begin));
+                    };
+                    if escape != 'u' {
+                        let point = match escape {
+                            '"' => u32::from('"'),
+                            '\\' => u32::from('\\'),
+                            '/' => u32::from('/'),
+                            'b' => 0x08,
+                            'f' => 0x0c,
+                            'n' => 0x0a,
+                            'r' => 0x0d,
+                            't' => 0x09,
+                            // "Invalid \escape", at the backslash.
+                            _ => return Err(Failure::At(backslash)),
+                        };
+                        points.push(point);
+                        self.at = backslash + 2;
+                        continue;
+                    }
+                    // "Invalid \uXXXX escape", at the `u`; it needs one more character after.
+                    let u = backslash + 1;
+                    let end = u + 5;
+                    if end >= length {
+                        return Err(Failure::At(u));
+                    }
+                    let Some(mut point) = self.hex4(u + 1) else {
+                        return Err(Failure::At(u));
+                    };
+                    let mut after = end;
+                    if (0xd800..=0xdbff).contains(&point)
+                        && end + 6 < length
+                        && self.chars[end] == '\\'
+                        && self.chars[end + 1] == 'u'
+                    {
+                        let Some(low) = self.hex4(end + 2) else {
+                            return Err(Failure::At(end + 1));
+                        };
+                        if (0xdc00..=0xdfff).contains(&low) {
+                            point = 0x10000 + ((point - 0xd800) << 10) + (low - 0xdc00);
+                            after = end + 6;
+                        }
+                    }
+                    points.push(point);
+                    self.at = after;
+                }
+                // "Invalid control character at".
+                _ if u32::from(c) <= 0x1f => return Err(Failure::At(self.at)),
+                _ => {
+                    points.push(u32::from(c));
+                    self.at += 1;
+                }
             }
         }
     }
 
-    fn object(&mut self) -> Option<PyValue> {
+    /// One more list or dict open, if within [`MAX_DEPTH`].
+    fn nested(&mut self) -> Parsed<()> {
+        if self.depth >= MAX_DEPTH {
+            return Err(Failure::Other);
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn object(&mut self) -> Parsed<PyValue> {
         self.nested()?;
         let value = self.object_entries();
         self.depth -= 1;
         value
     }
 
-    fn array(&mut self) -> Option<PyValue> {
+    fn array(&mut self) -> Parsed<PyValue> {
         self.nested()?;
         let value = self.array_items();
         self.depth -= 1;
         value
     }
 
-    /// One more list or dict open, if within [`MAX_DEPTH`].
-    fn nested(&mut self) -> Option<()> {
-        if self.depth >= MAX_DEPTH {
-            return None;
-        }
-        self.depth += 1;
-        Some(())
-    }
-
-    fn object_entries(&mut self) -> Option<PyValue> {
+    fn object_entries(&mut self) -> Parsed<PyValue> {
         self.at += 1;
         let mut entries: Vec<(Vec<u32>, PyValue)> = Vec::new();
         self.whitespace();
         if self.peek() == Some('}') {
             self.at += 1;
-            return Some(PyValue::Dict(entries));
+            return Ok(PyValue::Dict(entries));
         }
         loop {
-            self.whitespace();
+            // "Expecting property name enclosed in double quotes".
             if self.peek() != Some('"') {
-                return None;
+                return Err(Failure::At(self.at));
             }
             let key = self.string()?;
             self.whitespace();
+            // "Expecting ':' delimiter".
             if self.peek() != Some(':') {
-                return None;
+                return Err(Failure::At(self.at));
             }
             self.at += 1;
             self.whitespace();
@@ -264,36 +346,51 @@ impl Parser<'_> {
                 None => entries.push((key, value)),
             }
             self.whitespace();
-            match self.peek()? {
-                ',' => self.at += 1,
-                '}' => {
+            match self.peek() {
+                Some('}') => {
                     self.at += 1;
-                    return Some(PyValue::Dict(entries));
+                    return Ok(PyValue::Dict(entries));
                 }
-                _ => return None,
+                Some(',') => {}
+                // "Expecting ',' delimiter".
+                _ => return Err(Failure::At(self.at)),
+            }
+            let comma = self.at;
+            self.at += 1;
+            self.whitespace();
+            // "Illegal trailing comma before end of object".
+            if self.peek() == Some('}') {
+                return Err(Failure::At(comma));
             }
         }
     }
 
-    fn array_items(&mut self) -> Option<PyValue> {
+    fn array_items(&mut self) -> Parsed<PyValue> {
         self.at += 1;
         let mut items = Vec::new();
         self.whitespace();
         if self.peek() == Some(']') {
             self.at += 1;
-            return Some(PyValue::List(items));
+            return Ok(PyValue::List(items));
         }
         loop {
-            self.whitespace();
             items.push(self.value()?);
             self.whitespace();
-            match self.peek()? {
-                ',' => self.at += 1,
-                ']' => {
+            match self.peek() {
+                Some(']') => {
                     self.at += 1;
-                    return Some(PyValue::List(items));
+                    return Ok(PyValue::List(items));
                 }
-                _ => return None,
+                Some(',') => {}
+                // "Expecting ',' delimiter".
+                _ => return Err(Failure::At(self.at)),
+            }
+            let comma = self.at;
+            self.at += 1;
+            self.whitespace();
+            // "Illegal trailing comma before end of array".
+            if self.peek() == Some(']') {
+                return Err(Failure::At(comma));
             }
         }
     }

@@ -6,7 +6,7 @@ pub mod http_client;
 pub mod openai_chat;
 pub mod os_keyring;
 pub mod provider_errors;
-mod python_json;
+pub(crate) mod python_json;
 pub mod secret_box;
 pub mod secret_key;
 pub mod sql;
