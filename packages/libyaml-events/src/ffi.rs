@@ -3,6 +3,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::CStr;
+use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 
 use unsafe_libyaml::{
@@ -92,47 +93,88 @@ unsafe fn bytes(bytes: *const u8) -> Option<Vec<u8>> {
     Some(bytes.to_bytes().to_vec())
 }
 
-/// libyaml's events for `source`, up to its end or its first error.
-pub(crate) fn parse(source: &[u8]) -> Events {
-    let mut events = Vec::new();
-    let Some(mut parser) = Parser::new() else {
-        return Events {
-            events,
-            error: Some(memory_error()),
+/// libyaml's events for `source`, read one at a time: the parser stops where its reader stops.
+pub struct EventStream<'a> {
+    /// `None` once the stream ended or failed.
+    parser: Option<Parser>,
+    /// The parser reads `source` through a pointer: the stream borrows it for as long.
+    source: PhantomData<&'a [u8]>,
+    /// The parser could not be made: one memory error, then nothing.
+    unmade: bool,
+}
+
+impl<'a> EventStream<'a> {
+    pub(crate) fn new(source: &'a [u8]) -> Self {
+        let Some(mut parser) = Parser::new() else {
+            return Self {
+                parser: None,
+                source: PhantomData,
+                unmade: true,
+            };
         };
-    };
-    // SAFETY: the parser is initialised, and `source` outlives it: it is borrowed for this whole
-    // function, and the parser is dropped (deleted) before it returns.
-    unsafe {
-        yaml_parser_set_input_string(parser.as_mut_ptr(), source.as_ptr(), source.len() as u64);
+        // SAFETY: the parser is initialised, and `source` outlives it: the stream borrows it for
+        // `'a`, and the parser is dropped (deleted) with the stream or before. The parser stays
+        // in its box, whose address libyaml keeps as its reader's data.
+        unsafe {
+            yaml_parser_set_input_string(parser.as_mut_ptr(), source.as_ptr(), source.len() as u64);
+        }
+        Self {
+            parser: Some(parser),
+            source: PhantomData,
+            unmade: false,
+        }
     }
-    loop {
+}
+
+impl Iterator for EventStream<'_> {
+    type Item = Result<RawEvent, RawError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.unmade {
+            self.unmade = false;
+            return Some(Err(memory_error()));
+        }
+        let parser = self.parser.as_mut()?;
         let mut event = MaybeUninit::<yaml_event_t>::uninit();
         // SAFETY: the parser is initialised and its input set; `event` is writable memory of the
         // right size, which `yaml_parser_parse` fills (zeroing it first).
         let parsed = unsafe { yaml_parser_parse(parser.as_mut_ptr(), event.as_mut_ptr()) };
         if !parsed.ok {
-            return Events {
-                events,
-                error: Some(error(parser.get())),
-            };
+            let failure = error(parser.get());
+            self.parser = None;
+            return Some(Err(failure));
         }
         let event = Event(event);
         // SAFETY: `yaml_parser_parse` succeeded, so the event is filled.
         let raw = unsafe { raw_event(event.0.assume_init_ref()) };
-        let ended = raw
-            .as_ref()
-            .is_none_or(|raw| raw.kind == RawKind::StreamEnd);
-        if let Some(raw) = raw {
-            events.push(raw);
-        }
         drop(event);
-        if ended {
-            return Events {
-                events,
-                error: None,
-            };
+        if raw
+            .as_ref()
+            .is_none_or(|raw| raw.kind == RawKind::StreamEnd)
+        {
+            self.parser = None;
         }
+        raw.map(Ok)
+    }
+}
+
+/// libyaml's events for `source`, up to its end or its first error.
+pub(crate) fn parse(source: &[u8]) -> Events {
+    let mut events = Vec::new();
+    for item in EventStream::new(source) {
+        match item {
+            Ok(event) => events.push(event),
+            Err(error) => {
+                return Events {
+                    events,
+                    error: Some(error),
+                };
+            }
+        }
+    }
+    Events {
+        events,
+        error: None,
     }
 }
 

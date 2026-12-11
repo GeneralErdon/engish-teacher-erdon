@@ -114,11 +114,7 @@ fn error(raw: RawError) -> YamlError {
 
 /// The events libyaml reads, one at a time, ending with its error if it stops at one.
 fn stream(source: &str) -> impl Iterator<Item = Result<Event, YamlError>> {
-    let raw = vt_libyaml_events::events(source);
-    raw.events
-        .into_iter()
-        .map(|raw| Ok(event(raw)))
-        .chain(raw.error.map(|raw| Err(error(raw))))
+    vt_libyaml_events::stream(source).map(|item| item.map(event).map_err(error))
 }
 
 /// libyaml's events for `source`, as PyYAML's.

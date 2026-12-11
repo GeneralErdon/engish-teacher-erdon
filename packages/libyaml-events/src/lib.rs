@@ -92,6 +92,15 @@ pub struct Events {
     pub error: Option<RawError>,
 }
 
+pub use ffi::EventStream;
+
+/// libyaml 0.2.5's events for `source`, one at a time, as `CParser` asks for them: the stream
+/// ends after `StreamEnd` or after its first error.
+#[must_use]
+pub fn stream(source: &str) -> EventStream<'_> {
+    EventStream::new(source.as_bytes())
+}
+
 /// libyaml's events for `source`, every one up to the stream's end or the first error.
 #[must_use]
 pub fn events(source: &str) -> Events {
