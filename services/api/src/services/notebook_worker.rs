@@ -31,11 +31,14 @@ use chrono::NaiveDate;
 
 use crate::domain::llm::ChatMessage;
 use crate::domain::notebook::answers::parse_json_answer;
-use crate::domain::notebook::exercises::{ExerciseVerdict, FilledItem};
+use crate::domain::notebook::exercises::{
+    ExerciseSet, ExerciseVerdict, FilledItem, append_set, set_numbers,
+};
 use crate::domain::notebook::frontmatter::{FrontMatterError, Meta, set_keys};
+use crate::domain::notebook::guides::render_guide;
 use crate::domain::notebook::mistakes::{KeyCount, key_counts, normalise_key, recurring};
 use crate::domain::notebook::paths::{
-    PROGRESS_FILE, RelPath, SESSIONS_DIR, STATE_FILE, exercises_path, slugify,
+    PROGRESS_FILE, RelPath, SESSIONS_DIR, STATE_FILE, exercises_path, guide_path, slugify,
 };
 use crate::domain::notebook::progress::{
     AgentWrote, GOAL_TITLE_MAX, ProgressData, apply_progress, read_progress,
@@ -57,8 +60,8 @@ use crate::services::learner::LearnerService;
 use crate::services::llm::{LlmService, TaskModel};
 use crate::services::notebook::{JobError, NoteTaker, read_state, sentence};
 use crate::teacher::notebook::{
-    CheckAnswer, NotesAnswer, NotesContext, VerdictAnswer, check_messages, notes_messages,
-    retry_messages,
+    CheckAnswer, MaterialPlan, NotesAnswer, NotesContext, VerdictAnswer, check_messages,
+    exercises_messages, guide_messages, notes_messages, plan_messages, retry_messages,
 };
 
 /// Notes passes per note in one api run with the same provider and model.
@@ -357,6 +360,30 @@ fn model_verdicts(
             ))
         })
         .collect()
+}
+
+/// `_free_write`: `text` at `base`, or `-2`, `-3`… when that name is taken; never overwrite.
+async fn free_write(
+    store: &dyn FolderStore,
+    base: &RelPath,
+    text: &str,
+) -> Result<RelPath, Failure> {
+    for number in 1..100 {
+        let path = if number == 1 {
+            base.clone()
+        } else {
+            let name = format!("{}-{number}{}", base.stem(), base.suffix());
+            base.with_name(&name).unwrap_or_else(|_| base.clone())
+        };
+        if write_step(
+            store
+                .write_if_unchanged(&path, text, Expected::Absent)
+                .await,
+        )? {
+            return Ok(path);
+        }
+    }
+    Err(Failure::Unusable(format!("No free name for {base}")))
 }
 
 /// Every file in the folder, as text.
@@ -1012,14 +1039,132 @@ impl NotebookWorker {
         Ok(())
     }
 
-    /// `_make_requested`.
-    #[allow(clippy::unused_async, reason = "Task 16 makes the material")]
+    /// `_make_requested`: a plan for the request, then exercises on its key or a guide.
     async fn make_requested(
         &self,
-        _store: &Arc<dyn FolderStore>,
-        _request: &QueuedRequest,
+        store: &Arc<dyn FolderStore>,
+        request: &QueuedRequest,
     ) -> Result<Made, Failure> {
-        unimplemented!("material requests arrive in Task 16")
+        let (state, _) = read_state(&**store).await?;
+        let counts = key_counts(&self.deps.cache.session_metas(&**store).await?);
+        let avoid: Vec<String> = state
+            .deleted
+            .iter()
+            .map(|created| created.path.clone())
+            .collect();
+        let profile = self.deps.learner.profile().await?;
+        let messages = plan_messages(
+            &request.text,
+            &profile,
+            self.deps.learner.native_language(),
+            &counts,
+            &avoid,
+        );
+        let plan = self
+            .ask(LlmTask::Material, &messages, MaterialPlan::from_value)
+            .await?;
+        if plan.kind == MaterialKind::Guide {
+            return self.guide(store, &plan, Some(&request.text), None).await;
+        }
+        let known: Vec<String> = counts.iter().map(|count| count.key.clone()).collect();
+        let key = normalise_key(
+            &slugify(plan.key.as_deref().unwrap_or(""), &plan.title),
+            &known,
+        );
+        let found = counts.iter().find(|count| count.key == key);
+        let label = found.map_or(plan.title.as_str(), |count| count.label.as_str());
+        let examples = found.map_or(&[][..], |count| count.examples.as_slice());
+        self.exercises(store, &key, label, examples, Some(&request.text), false)
+            .await
+    }
+
+    /// `_exercises`: a new set at the end of the key's file. `must_exist`: the file is being
+    /// continued, so if the learner deleted it meanwhile nothing is written.
+    async fn exercises(
+        &self,
+        store: &Arc<dyn FolderStore>,
+        key: &str,
+        label: &str,
+        examples: &[String],
+        request: Option<&str>,
+        must_exist: bool,
+    ) -> Result<Made, Failure> {
+        let profile = self.deps.learner.profile().await?;
+        let messages = exercises_messages(
+            key,
+            label,
+            examples,
+            &profile,
+            self.deps.learner.native_language(),
+            request,
+        );
+        let exercises = self
+            .ask(LlmTask::Material, &messages, ExerciseSet::from_value)
+            .await?;
+        let path = exercises_path(key);
+        let mut written: Option<(bool, Vec<ExerciseItemRecord>)> = None;
+        let add = |text: Option<&str>| -> Option<String> {
+            written = None;
+            if text.is_none() && must_exist {
+                return None;
+            }
+            let last = set_numbers(text.unwrap_or(""))
+                .into_iter()
+                .max()
+                .unwrap_or(0);
+            // A file whose last set is numbered `i64::MAX` gets no more (ruling).
+            let next = last.checked_add(1)?;
+            let (new_text, records) = append_set(text, key, &exercises, next, self.today());
+            written = Some((text.is_none(), records));
+            Some(new_text)
+        };
+        let outcome = write_step(self.guarded(&**store, &path, add).await)?;
+        let Some((is_new, items)) = written.filter(|_| outcome == Outcome::Written) else {
+            return Err(Failure::Unusable(format!(
+                "{path} was deleted or kept changing while the exercises were written"
+            )));
+        };
+        let created = is_new.then(|| CreatedFile {
+            path: path.to_string(),
+            kind: MaterialKind::Exercises,
+            key: key.to_owned(),
+            created: self.today(),
+        });
+        Ok(Made { created, items })
+    }
+
+    /// `_guide`: the guide the plan describes, under a free name in its category.
+    async fn guide(
+        &self,
+        store: &Arc<dyn FolderStore>,
+        plan: &MaterialPlan,
+        request: Option<&str>,
+        key: Option<String>,
+    ) -> Result<Made, Failure> {
+        let profile = self.deps.learner.profile().await?;
+        let messages = guide_messages(plan, &profile, self.deps.learner.native_language(), request);
+        let body = self.stream(LlmTask::Material, &messages).await?;
+        let category = plan
+            .category
+            .as_deref()
+            .filter(|category| !category.is_empty())
+            .unwrap_or("general");
+        let today = self.today();
+        let text = render_guide(&plan.title, category, &body, request, today);
+        let base = guide_path(category, &plan.title);
+        let path = free_write(&**store, &base, &text).await?;
+        let key = key
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| slugify(&plan.title, "untitled"));
+        Ok(Made {
+            created: Some(CreatedFile {
+                path: path.to_string(),
+                kind: MaterialKind::Guide,
+                key,
+                created: today,
+            }),
+            items: Vec::new(),
+        })
     }
 
     /// `_automatic`: with Automatic material on, exercises for recurring mistakes, then a guide
@@ -1079,25 +1224,49 @@ impl NotebookWorker {
         Ok(())
     }
 
-    /// `_auto_exercises`.
-    #[allow(clippy::unused_async, reason = "Task 16 makes the material")]
+    /// `_auto_exercises`: a set for a recurring mistake.
     async fn auto_exercises(
         &self,
-        _store: &Arc<dyn FolderStore>,
-        _count: &KeyCount,
-        _exists: bool,
+        store: &Arc<dyn FolderStore>,
+        count: &KeyCount,
+        exists: bool,
     ) -> Result<Made, Failure> {
-        unimplemented!("automatic exercises arrive in Task 16")
+        self.exercises(
+            store,
+            &count.key,
+            &count.label,
+            &count.examples,
+            None,
+            exists,
+        )
+        .await
     }
 
-    /// `_goal_guide`.
-    #[allow(clippy::unused_async, reason = "Task 16 makes the material")]
-    async fn goal_guide(
-        &self,
-        _store: &Arc<dyn FolderStore>,
-        _title: &str,
-    ) -> Result<Made, Failure> {
-        unimplemented!("goal guides arrive in Task 16")
+    /// `_goal_guide`: a guide for a goal this pass added, whatever kind the plan names.
+    async fn goal_guide(&self, store: &Arc<dyn FolderStore>, title: &str) -> Result<Made, Failure> {
+        let (state, _) = read_state(&**store).await?;
+        let avoid: Vec<String> = state
+            .deleted
+            .iter()
+            .map(|created| created.path.clone())
+            .collect();
+        let profile = self.deps.learner.profile().await?;
+        let messages = plan_messages(
+            &format!("A guide for the learner's new goal: {title}"),
+            &profile,
+            self.deps.learner.native_language(),
+            &[],
+            &avoid,
+        );
+        let plan = self
+            .ask(LlmTask::Material, &messages, MaterialPlan::from_value)
+            .await?;
+        let guide = MaterialPlan {
+            kind: MaterialKind::Guide,
+            ..plan
+        };
+        self.guide(store, &guide, None, Some(slugify(title, "untitled")))
+            .await
     }
 
     /// `_check_job`: judge the answers filled in one file: exact matches by the code, the rest
