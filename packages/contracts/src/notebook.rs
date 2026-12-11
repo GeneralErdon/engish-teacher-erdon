@@ -53,3 +53,68 @@ pub struct NotebookView {
 pub struct MaterialRequest {
     pub text: String,
 }
+
+mod validation {
+    use serde_json::Value;
+
+    use super::{MaterialRequest, NotebookSettings};
+    use crate::validate::{
+        Fields, FromJson, Issue, Loc, boolean, max_length, min_length, pydantic_strip,
+        python_strip, string,
+    };
+
+    /// The longest learning folder path.
+    const FOLDER_MAX: usize = 1024;
+    /// The longest material request.
+    const REQUEST_MAX: usize = 500;
+
+    /// `folder`: `_blank_is_none` first (Python's `str.strip()`; blank is `None`), then
+    /// `str | None` of at most 1024 characters. Anything not a string goes on to the union.
+    fn folder(value: &Value, loc: Vec<Loc>) -> Result<Option<String>, Issue> {
+        match value {
+            Value::Null => Ok(None),
+            Value::String(text) => {
+                let stripped = python_strip(text);
+                if stripped.is_empty() {
+                    return Ok(None);
+                }
+                max_length(stripped.to_owned(), FOLDER_MAX, loc).map(Some)
+            }
+            other => string(other, loc).map(Some),
+        }
+    }
+
+    /// `text`: `StringConstraints(strip_whitespace=True, min_length=1, max_length=500)`.
+    fn request_text(value: &Value, loc: Vec<Loc>) -> Result<String, Issue> {
+        let text = string(value, loc.clone())?;
+        let text = min_length(pydantic_strip(&text).to_owned(), 1, loc.clone())?;
+        max_length(text, REQUEST_MAX, loc)
+    }
+
+    fn done<T>(fields: Fields<'_>, build: impl FnOnce() -> T) -> Result<T, Vec<Issue>> {
+        fields.finish()?;
+        Ok(build())
+    }
+
+    impl FromJson for NotebookSettings {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["folder", "auto_material"])?;
+            let folder = fields.optional("folder", None, folder);
+            let auto_material = fields.optional("auto_material", false, boolean);
+            done(fields, || Self {
+                folder: folder.expect("checked"),
+                auto_material: auto_material.expect("checked"),
+            })
+        }
+    }
+
+    impl FromJson for MaterialRequest {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["text"])?;
+            let text = fields.required("text", request_text);
+            done(fields, || Self {
+                text: text.expect("checked"),
+            })
+        }
+    }
+}

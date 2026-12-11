@@ -215,3 +215,73 @@ pub struct FolderListing {
     pub parent: Option<String>,
     pub folders: Vec<String>,
 }
+
+mod validation {
+    use serde_json::Value;
+
+    use super::{CheckRequest, FILE_TEXT_MAX, FileWrite, LIBRARY_PATH_MAX, MoveRequest, NewFolder};
+    use crate::validate::{Fields, FromJson, Issue, Loc, max_length, min_length, nullable, string};
+
+    /// A path in the folder: 1 to 1024 characters, as it is (nothing stripped).
+    fn path(value: &Value, loc: Vec<Loc>) -> Result<String, Issue> {
+        let text = min_length(string(value, loc.clone())?, 1, loc.clone())?;
+        max_length(text, LIBRARY_PATH_MAX, loc)
+    }
+
+    /// A note's text: at most a million characters.
+    fn file_text(value: &Value, loc: Vec<Loc>) -> Result<String, Issue> {
+        max_length(string(value, loc.clone())?, FILE_TEXT_MAX, loc)
+    }
+
+    fn done<T>(fields: Fields<'_>, build: impl FnOnce() -> T) -> Result<T, Vec<Issue>> {
+        fields.finish()?;
+        Ok(build())
+    }
+
+    impl FromJson for FileWrite {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["path", "text", "version"])?;
+            let path = fields.required("path", path);
+            let text = fields.required("text", file_text);
+            // Required, though it may be null: `None` creates the file.
+            let version = fields.required("version", nullable(string));
+            done(fields, || Self {
+                path: path.expect("checked"),
+                text: text.expect("checked"),
+                version: version.expect("checked"),
+            })
+        }
+    }
+
+    impl FromJson for NewFolder {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["path"])?;
+            let path = fields.required("path", path);
+            done(fields, || Self {
+                path: path.expect("checked"),
+            })
+        }
+    }
+
+    impl FromJson for CheckRequest {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["path"])?;
+            let path = fields.required("path", path);
+            done(fields, || Self {
+                path: path.expect("checked"),
+            })
+        }
+    }
+
+    impl FromJson for MoveRequest {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["source", "target"])?;
+            let source = fields.required("source", path);
+            let target = fields.required("target", path);
+            done(fields, || Self {
+                source: source.expect("checked"),
+                target: target.expect("checked"),
+            })
+        }
+    }
+}
