@@ -5296,3 +5296,145 @@ async fn empty_linked_headers_fall_back_as_python_s_or_did() {
     );
     assert_eq!(blob_names(&repo), [named]);
 }
+
+// ---------------------------------------------------------------- audit: one runtime after another
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("a runtime")
+}
+
+/// The Hub, serving `state` from `listener`.
+async fn hub_on(listener: TcpListener, state: &Arc<HubState>) -> MockServer {
+    let server = MockServer::builder().listener(listener).start().await;
+    Mock::given(any())
+        .respond_with(HubResponder {
+            state: Arc::clone(state),
+            prefix: String::new(),
+            cdn: None,
+        })
+        .mount(&server)
+        .await;
+    server
+}
+
+/// `MODEL` from the Hub at `uri` into `cache`, with a client of its own for the `GET`.
+async fn fetch_from(uri: String, cache: PathBuf) -> Result<(), DownloadError> {
+    std::fs::create_dir_all(&cache).expect("the cache folder");
+    let hub = Hub {
+        endpoint: Url::parse(&uri).expect("the Hub's URL"),
+        token: None,
+    };
+    Box::pin(hf_download::download(
+        &http(),
+        &hub,
+        &cache,
+        MODEL,
+        &CancellationToken::new(),
+        |_| {},
+    ))
+    .await
+}
+
+/// A listener on `address` again, once its last server has let it go.
+fn bind_again(address: std::net::SocketAddr) -> TcpListener {
+    let started = Instant::now();
+    loop {
+        match TcpListener::bind(address) {
+            Ok(listener) => return listener,
+            Err(error) if started.elapsed() > Duration::from_secs(5) => {
+                panic!("{address} is still taken: {error}")
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+}
+
+#[test]
+fn a_download_on_a_new_runtime_after_another_ended_gets_through() {
+    // The api stopped and started again in one process (an embedding app): the second start's
+    // first download, to the same Hub, on a runtime of its own.
+    let dir = TempDir::new().expect("a temporary folder");
+    let state = Arc::new(HubState::default());
+    state.publish(model_repo());
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let address = listener.local_addr().expect("an address");
+
+    let first = runtime();
+    first.block_on(async {
+        let server = hub_on(listener, &state).await;
+        fetch_from(server.uri(), dir.path().join("first"))
+            .await
+            .expect("the first download");
+    });
+    drop(first);
+    let listener = bind_again(address);
+    let second = runtime();
+
+    second.block_on(async {
+        let server = hub_on(listener, &state).await;
+        fetch_from(server.uri(), dir.path().join("second"))
+            .await
+            .expect("the second download, from the same address");
+    });
+}
+
+#[test]
+fn a_download_outlives_the_runtime_of_the_one_before_it() {
+    // Two runtimes at once, as each test has its own: a download starts on one while another
+    // runtime, whose download went to the same Hub, ends. Nothing pooled may tie the second
+    // download to the first runtime.
+    let dir = TempDir::new().expect("a temporary folder");
+    let state = Arc::new(HubState::default());
+    state.publish(model_repo());
+    let first = runtime();
+    let server = first.block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let server = hub_on(listener, &state).await;
+        fetch_from(server.uri(), dir.path().join("first"))
+            .await
+            .expect("the first download");
+        // From now on a `HEAD` is answered 2 s late: the first runtime ends meanwhile.
+        let slow = Slow {
+            hub: HubResponder {
+                state: Arc::clone(&state),
+                prefix: String::new(),
+                cdn: None,
+            },
+            delay: Duration::from_secs(2),
+        };
+        Mock::given(method("HEAD"))
+            .respond_with(slow)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        server
+    });
+    let second = runtime();
+    let download = second.spawn(fetch_from(server.uri(), dir.path().join("second")));
+    second.block_on(within(async {
+        while hub_heads(&server).await < 2 {
+            pause(5).await;
+        }
+    }));
+
+    drop(first);
+
+    second
+        .block_on(within(download))
+        .expect("the download did not panic")
+        .expect("the second download, after the first runtime ended");
+}
+
+async fn hub_heads(server: &MockServer) -> usize {
+    server
+        .received_requests()
+        .await
+        .expect("wiremock records requests")
+        .iter()
+        .filter(|request| request.method.as_str() == "HEAD")
+        .count()
+}
