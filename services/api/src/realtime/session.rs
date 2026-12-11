@@ -17,25 +17,27 @@ use bytes::Bytes;
 use chrono::{DateTime, FixedOffset};
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
-use tokio::sync::watch;
-use tokio::task::AbortHandle;
-use tokio_util::sync::CancellationToken;
+use tokio::sync::{mpsc, watch};
+use tokio::task::{AbortHandle, JoinHandle};
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
-use vt_contracts::audio::{INPUT_SAMPLE_RATE_HZ, SAMPLE_WIDTH_BYTES};
+use vt_contracts::audio::{INPUT_SAMPLE_RATE_HZ, OUTPUT_SAMPLE_RATE_HZ, SAMPLE_WIDTH_BYTES};
 use vt_contracts::learner::LearnerProfile;
 use vt_contracts::speech::SpeechKind;
 use vt_contracts::ws::{
-    AssistantTextDelta, AssistantTextDone, ClientEvent, Correction, ErrorCode, ErrorEvent,
-    InputSource, PROTOCOL_VERSION, ServerEvent, SessionReady, TranscriptFinal, TurnMetrics,
+    AssistantAudioDone, AssistantAudioStarted, AssistantTextDelta, AssistantTextDone, ClientEvent,
+    Correction, ErrorCode, ErrorEvent, InputSource, PROTOCOL_VERSION, ServerEvent, SessionReady,
+    TranscriptFinal, TurnMetrics,
 };
 
-use crate::domain::audio::duration_s;
+use crate::domain::audio::{duration_s, to_wav};
 use crate::domain::llm::{ChatMessage, ProviderError, Role};
 use crate::domain::notebook::session::SessionRecord;
-use crate::domain::speech::{GpuProblem, Recognition, SessionSpeech};
+use crate::domain::speech::{GpuProblem, Recognition, SessionSpeech, SpeechError, VoiceChoice};
 use crate::ports::StorageError;
 use crate::ports::llm::ChatModel;
 use crate::ports::notebook::SessionNotebook;
+use crate::realtime::sentences::{SentenceSplitter, speakable};
 use crate::services::learner::LearnerService;
 use crate::services::llm::LlmService;
 use crate::services::speech::{SpeechService, SpeechServiceError};
@@ -52,6 +54,17 @@ pub const MEMORY_TIMEOUT: Duration = Duration::from_secs(5);
 /// When the conversation ends, corrections still running get this long to finish before its
 /// note is written.
 pub const CLOSE_GRACE: Duration = Duration::from_secs(10);
+
+const GPU_STOPPED: &str =
+    "whisper.cpp (GPU) stopped answering: Speaches transcribes the rest of this conversation.";
+
+/// The tutor's voice's sample rate, as `assistant.audio.started` says it.
+#[allow(clippy::cast_possible_wrap, reason = "24 000 Hz")]
+const OUTPUT_RATE: i64 = OUTPUT_SAMPLE_RATE_HZ as i64;
+
+/// The microphone's sample rate, as `duration_s` and `to_wav` take it.
+#[allow(clippy::cast_possible_truncation, reason = "16 000 Hz")]
+const INPUT_RATE: u32 = INPUT_SAMPLE_RATE_HZ as u32;
 
 /// The socket is gone: nothing more can be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -138,6 +151,96 @@ impl Drop for Ended {
     }
 }
 
+/// How a reply's voice ended.
+struct Spoken {
+    /// When the tutor's first audio went out, from the learner's message.
+    first_audio_ms: Option<i64>,
+    /// Stopped before all of it was spoken.
+    stopped: bool,
+}
+
+impl Spoken {
+    const fn stopped(first_audio_ms: Option<i64>) -> Self {
+        Self {
+            first_audio_ms,
+            stopped: true,
+        }
+    }
+
+    const fn finished(first_audio_ms: Option<i64>) -> Self {
+        Self {
+            first_audio_ms,
+            stopped: false,
+        }
+    }
+}
+
+/// One reply's voice: its sentences, queued as the reply streams in, spoken on their own task
+/// under a child of the reply's stop.
+struct Speaker {
+    sentences: SentenceSplitter,
+    queue: Option<mpsc::UnboundedSender<String>>,
+    stop: CancellationToken,
+    /// Stops the voice when the reply's task is dropped (its hard stop).
+    _with_the_reply: DropGuard,
+    task: Option<JoinHandle<Spoken>>,
+}
+
+impl Speaker {
+    fn start(
+        session: Arc<ConversationSession>,
+        voice: VoiceChoice,
+        turn_id: String,
+        since: f64,
+        reply_stop: &CancellationToken,
+    ) -> Self {
+        let stop = reply_stop.child_token();
+        let (queue, sentences) = mpsc::unbounded_channel();
+        let task = tokio::spawn({
+            let stop = stop.clone();
+            async move { session.speak(voice, turn_id, since, sentences, stop).await }
+        });
+        Self {
+            sentences: SentenceSplitter::new(),
+            queue: Some(queue),
+            _with_the_reply: stop.clone().drop_guard(),
+            stop,
+            task: Some(task),
+        }
+    }
+
+    fn add(&mut self, text: &str) {
+        let sentences = self.sentences.feed(text);
+        self.queue(sentences);
+    }
+
+    fn queue(&self, sentences: Vec<String>) {
+        if let Some(queue) = &self.queue {
+            for sentence in sentences {
+                let _ = queue.send(sentence);
+            }
+        }
+    }
+
+    /// Speak the rest of the reply, and return how the voice ended.
+    async fn finish(&mut self) -> Spoken {
+        let rest = self.sentences.flush();
+        self.queue(rest);
+        self.queue = None;
+        match self.task.take() {
+            Some(task) => task.await.unwrap_or(Spoken::finished(None)),
+            None => Spoken::finished(None),
+        }
+    }
+
+    /// Stop speaking; how the voice ended, or `None` once it had finished.
+    async fn stop(&mut self) -> Option<Spoken> {
+        let task = self.task.take()?;
+        self.stop.cancel();
+        Some(task.await.unwrap_or(Spoken::stopped(None)))
+    }
+}
+
 #[derive(Default)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -165,10 +268,6 @@ pub struct ConversationSession {
     /// Itself, for the tasks it starts.
     me: Weak<Self>,
     send: SendEvent,
-    #[allow(
-        dead_code,
-        reason = "the tutor's voice is spoken from Task 11 of milestone 2"
-    )]
     send_audio: SendAudio,
     llm: Arc<LlmService>,
     learner: Arc<LearnerService>,
@@ -348,18 +447,16 @@ impl ConversationSession {
     }
 
     async fn commit_audio(&self) -> Result<(), Closed> {
-        let (pcm, _cut, started) = {
+        let (pcm, cut, started) = {
             let mut state = self.state();
             let pcm = std::mem::take(&mut state.audio);
             let cut = std::mem::replace(&mut state.audio_cut, false);
             (pcm, cut, state.started.clone())
         };
-        if started.is_none() {
+        let Some(started) = started else {
             return self.not_started().await;
-        }
-        #[allow(clippy::cast_possible_truncation, reason = "16 000 Hz")]
-        let audio_s = duration_s(pcm.len(), INPUT_SAMPLE_RATE_HZ as u32);
-        if audio_s < MIN_SPEECH_S {
+        };
+        if duration_s(pcm.len(), INPUT_RATE) < MIN_SPEECH_S {
             return self
                 .error(
                     ErrorCode::AudioTooShort,
@@ -367,7 +464,92 @@ impl ConversationSession {
                 )
                 .await;
         }
+        let Some(me) = self.me.upgrade() else {
+            return Ok(());
+        };
+        let task = tokio::spawn(logged(
+            async move { me.run_voice(&started, pcm, cut).await },
+        ));
+        let mut state = self.state();
+        state.transcriptions.retain(|task| !task.is_finished());
+        state.transcriptions.push(task.abort_handle());
         Ok(())
+    }
+
+    async fn run_voice(&self, started: &Started, pcm: Vec<u8>, cut: bool) -> Result<(), Closed> {
+        let since = (self.clock)();
+        let audio_s = duration_s(pcm.len(), INPUT_RATE);
+        let wav = to_wav(&pcm, INPUT_RATE);
+        let text = match self.transcribe(&started.speech, wav, audio_s).await? {
+            Ok(text) => text,
+            Err(error) => {
+                if !self.state().closing {
+                    self.error(
+                        ErrorCode::SttFailed,
+                        format!(
+                            "Speech recognition failed. {}",
+                            error.provider_error().message
+                        ),
+                    )
+                    .await?;
+                }
+                return Ok(());
+            }
+        };
+        if text.is_empty() {
+            if !self.state().closing {
+                self.error(
+                    ErrorCode::NoSpeech,
+                    "I did not catch that. Try again, closer to the mic.".to_owned(),
+                )
+                .await?;
+            }
+            return Ok(());
+        }
+        self.learner_said(text, InputSource::Voice, Some(self.elapsed_ms(since)), cut)
+            .await
+    }
+
+    /// With the session's engine. The first turn to find the GPU server gone switches the rest
+    /// of the conversation to the fallback, warns once, and is transcribed there itself. A slow
+    /// or failing server that still answers is an error for the turn.
+    async fn transcribe(
+        &self,
+        speech: &SessionSpeech,
+        wav: Vec<u8>,
+        audio_s: f64,
+    ) -> Result<Result<String, SpeechError>, Closed> {
+        let recognition = self
+            .state()
+            .recognition
+            .clone()
+            .unwrap_or_else(|| speech.recognition.clone());
+        let Some(fallback) = speech.fallback.clone() else {
+            return Ok(self.speech.transcribe(wav, audio_s, &recognition).await);
+        };
+        match self
+            .speech
+            .transcribe(wav.clone(), audio_s, &recognition)
+            .await
+        {
+            Err(SpeechError::EngineUnreachable { .. }) => {}
+            other => return Ok(other),
+        }
+        // No await between this check and the switch: of turns failing together, one warns.
+        let switched = {
+            let mut state = self.state();
+            if state.recognition.as_ref() == Some(&fallback) {
+                false
+            } else {
+                state.recognition = Some(fallback.clone());
+                true
+            }
+        };
+        if switched {
+            self.error(ErrorCode::SpeechEngineUnavailable, GPU_STOPPED.to_owned())
+                .await?;
+        }
+        Ok(self.speech.transcribe(wav, audio_s, &fallback).await)
     }
 
     async fn not_started(&self) -> Result<(), Closed> {
@@ -576,6 +758,38 @@ impl ConversationSession {
             // Stopped before it began: nothing was said, nothing to report.
             return Ok(());
         }
+        // Whether it is spoken is settled now: `session.update` applies from the next reply.
+        let speak = self.state().speak;
+        let mut speaker = match self.me.upgrade() {
+            Some(me) if speak => Some(Speaker::start(
+                me,
+                started.speech.voice.clone(),
+                turn_id.to_owned(),
+                since,
+                stop,
+            )),
+            _ => None,
+        };
+        let replied = self
+            .reply(started, turn_id, since, stop, speaker.as_mut())
+            .await;
+        // The voice stops with its reply (nothing to do once it finished).
+        if let Some(mut speaker) = speaker
+            && let Some(spoken) = speaker.stop().await
+        {
+            self.voice_interrupted(turn_id, &spoken).await;
+        }
+        replied
+    }
+
+    async fn reply(
+        &self,
+        started: &Started,
+        turn_id: &str,
+        since: f64,
+        stop: &CancellationToken,
+        mut speaker: Option<&mut Speaker>,
+    ) -> Result<(), Closed> {
         let history: Vec<ChatMessage> = {
             let state = self.state();
             let from = state.history.len().saturating_sub(HISTORY_LIMIT);
@@ -614,7 +828,7 @@ impl ConversationSession {
                     let delta = ServerEvent::AssistantTextDelta(AssistantTextDelta {
                         v: PROTOCOL_VERSION,
                         turn_id: turn_id.to_owned(),
-                        text: chunk,
+                        text: chunk.clone(),
                     });
                     match until_stopped(stop, self.send_event(delta)).await {
                         None => return self.reply_stopped(started, turn_id, &parts).await,
@@ -625,6 +839,9 @@ impl ConversationSession {
                             return Err(closed);
                         }
                         Some(Ok(())) => {}
+                    }
+                    if let Some(speaker) = speaker.as_deref_mut() {
+                        speaker.add(&chunk);
                     }
                 }
             }
@@ -644,12 +861,25 @@ impl ConversationSession {
         {
             return Ok(());
         }
+        let first_audio_ms = match speaker {
+            Some(speaker) => {
+                let spoken = speaker.finish().await;
+                if spoken.stopped {
+                    // Stopped while the rest was spoken: the voice ends interrupted, and no
+                    // metrics follow.
+                    self.voice_interrupted(turn_id, &spoken).await;
+                    return Ok(());
+                }
+                spoken.first_audio_ms
+            }
+            None => None,
+        };
         let metrics = ServerEvent::TurnMetrics(TurnMetrics {
             v: PROTOCOL_VERSION,
             turn_id: turn_id.to_owned(),
             first_token_ms,
             reply_ms,
-            first_audio_ms: None,
+            first_audio_ms,
         });
         until_stopped(stop, self.send_event(metrics))
             .await
@@ -675,6 +905,113 @@ impl ConversationSession {
             }))
             .await;
         Ok(())
+    }
+
+    /// A voice stopped once its audio began ends as interrupted (the socket may be gone); one
+    /// that ended by itself (its failure said, or the socket gone) is left as it ended.
+    async fn voice_interrupted(&self, turn_id: &str, spoken: &Spoken) {
+        if spoken.stopped && spoken.first_audio_ms.is_some() {
+            let _ = self
+                .send_event(ServerEvent::AssistantAudioDone(AssistantAudioDone {
+                    v: PROTOCOL_VERSION,
+                    turn_id: turn_id.to_owned(),
+                    interrupted: true,
+                }))
+                .await;
+        }
+    }
+
+    /// Speaks one reply while it streams in: each complete sentence goes to text-to-speech, one
+    /// at a time and in order, and its audio to the learner as soon as it is produced. Every
+    /// await watches `stop`: once it is cancelled, no audio frame goes out.
+    async fn speak(
+        &self,
+        voice: VoiceChoice,
+        turn_id: String,
+        since: f64,
+        mut sentences: mpsc::UnboundedReceiver<String>,
+        stop: CancellationToken,
+    ) -> Spoken {
+        let mut first_audio_ms = None;
+        loop {
+            let Some(next) = until_stopped(&stop, sentences.recv()).await else {
+                return Spoken::stopped(first_audio_ms);
+            };
+            let Some(sentence) = next else {
+                break;
+            };
+            let Some(text) = speakable(&sentence).filter(|text| !text.is_empty()) else {
+                continue;
+            };
+            let mut audio = self.speech.synthesize(&text, &voice);
+            loop {
+                let Some(next) = until_stopped(&stop, audio.next()).await else {
+                    return Spoken::stopped(first_audio_ms);
+                };
+                let sent = match next {
+                    None => break,
+                    Some(Err(error)) => {
+                        // The reply goes on as text only: no later sentence is spoken.
+                        let failed = self.error(
+                            ErrorCode::TtsFailed,
+                            format!(
+                                "The tutor's voice failed. {}",
+                                error.provider_error().message
+                            ),
+                        );
+                        match until_stopped(&stop, failed).await {
+                            None => return Spoken::stopped(first_audio_ms),
+                            Some(Err(_)) => return Spoken::finished(first_audio_ms),
+                            Some(Ok(())) => {}
+                        }
+                        return self.voice_done(&turn_id, first_audio_ms, &stop).await;
+                    }
+                    Some(Ok(pcm)) => {
+                        if first_audio_ms.is_none() {
+                            first_audio_ms = Some(self.elapsed_ms(since));
+                            let started =
+                                ServerEvent::AssistantAudioStarted(AssistantAudioStarted {
+                                    v: PROTOCOL_VERSION,
+                                    turn_id: turn_id.clone(),
+                                    sample_rate: OUTPUT_RATE,
+                                });
+                            match until_stopped(&stop, self.send_event(started)).await {
+                                None => return Spoken::stopped(first_audio_ms),
+                                Some(Err(_)) => return Spoken::finished(first_audio_ms),
+                                Some(Ok(())) => {}
+                            }
+                        }
+                        until_stopped(&stop, (self.send_audio)(pcm)).await
+                    }
+                };
+                match sent {
+                    None => return Spoken::stopped(first_audio_ms),
+                    Some(Err(_)) => return Spoken::finished(first_audio_ms),
+                    Some(Ok(())) => {}
+                }
+            }
+        }
+        self.voice_done(&turn_id, first_audio_ms, &stop).await
+    }
+
+    /// The voice's end, once its audio began.
+    async fn voice_done(
+        &self,
+        turn_id: &str,
+        first_audio_ms: Option<i64>,
+        stop: &CancellationToken,
+    ) -> Spoken {
+        if first_audio_ms.is_some() {
+            let done = ServerEvent::AssistantAudioDone(AssistantAudioDone {
+                v: PROTOCOL_VERSION,
+                turn_id: turn_id.to_owned(),
+                interrupted: false,
+            });
+            if until_stopped(stop, self.send_event(done)).await.is_none() {
+                return Spoken::stopped(first_audio_ms);
+            }
+        }
+        Spoken::finished(first_audio_ms)
     }
 
     fn remember_reply(&self, started: &Started, turn_id: &str, parts: &str, interrupted: bool) {
