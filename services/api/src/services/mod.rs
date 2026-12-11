@@ -5,6 +5,7 @@ pub mod downloads;
 pub mod exercise_checks;
 pub mod folder_cache;
 pub mod learner;
+pub mod library;
 pub mod llm;
 pub mod notebook;
 pub mod notebook_worker;

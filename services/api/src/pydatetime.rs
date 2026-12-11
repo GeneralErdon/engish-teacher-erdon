@@ -594,3 +594,44 @@ fn iso_time(bytes: &[u8]) -> Option<(i64, i64, i64, i64, Option<i64>)> {
         Some(sign * (hours * 3600 + minutes * 60 + seconds)),
     ))
 }
+
+/// `datetime.fromtimestamp(ns // 10**9 + (ns % 10**9) * 1e-9, UTC)`, as the library dates a
+/// stamp: float seconds, the microseconds rounded half to even, `None` outside the years 1–9999
+/// (Python's `ValueError` and `OverflowError`).
+#[must_use]
+pub fn from_timestamp_utc(mtime_ns: i128) -> Option<DateTime<FixedOffset>> {
+    const BILLION: i128 = 1_000_000_000;
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "Python's int + float rounds the int to the nearest float, as `as` does"
+    )]
+    let seconds = mtime_ns.div_euclid(BILLION) as f64 + mtime_ns.rem_euclid(BILLION) as f64 * 1e-9;
+    if !seconds.is_finite() {
+        return None;
+    }
+    // `_PyTime_DoubleToDenominator`, rounding half to even.
+    let mut whole = seconds.trunc();
+    let mut micros = ((seconds - whole) * 1e6).round_ties_even();
+    if micros >= 1e6 {
+        micros -= 1e6;
+        whole += 1.0;
+    } else if micros < 0.0 {
+        micros += 1e6;
+        whole -= 1.0;
+    }
+    // Past ±2^62 seconds no calendar here goes anyway.
+    if whole.abs() > 4.611_686_018_427_388e18 {
+        return None;
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "`whole` is integral and bounded above; `micros` is integral in 0..10^6"
+    )]
+    let (whole, micros) = (whole as i64, micros as u32);
+    let moment = DateTime::from_timestamp(whole, micros * 1000)?;
+    if !(1..=9999).contains(&moment.year()) {
+        return None;
+    }
+    Some(moment.fixed_offset())
+}

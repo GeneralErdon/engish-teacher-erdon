@@ -68,6 +68,12 @@ impl FolderCache {
         }
     }
 
+    /// The zone session notes' naive times are read in.
+    #[must_use]
+    pub fn zone(&self) -> &LocalZone {
+        &self.zone
+    }
+
     fn maps(&self) -> MutexGuard<'_, Maps> {
         self.maps.lock().unwrap_or_else(PoisonError::into_inner)
     }
