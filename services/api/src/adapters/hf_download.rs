@@ -241,9 +241,13 @@ pub fn validate_repo_id(repo_id: &str) -> Result<(), String> {
 }
 
 /// The `HEAD` client: it follows no redirect itself (those on the Hub are followed by hand, the
-/// token with them; one to a storage host carries the file's metadata).
-static HEAD_CLIENT: LazyLock<reqwest::Client> =
-    LazyLock::new(|| super::http_client::without_redirects(true, FILE_TIMEOUT));
+/// token with them; one to a storage host carries the file's metadata). One per download, not
+/// one per process: a pooled connection belongs to the runtime that opened it, and two runtimes
+/// alive at once (an embedding app, or tests) must not hand each other a connection that dies
+/// with its runtime.
+fn head_client() -> reqwest::Client {
+    super::http_client::without_redirects(true, FILE_TIMEOUT)
+}
 
 /// `model_id` (`org/name`, or `org/name/file`) from `hub` into `cache_dir`, with `progress`
 /// told the model's bytes on disk (its complete files and the partial being written) as they
@@ -268,6 +272,7 @@ pub async fn download(
         None => siblings,
     };
     let storage = cache_dir.join(repo_folder_name(&repo_id));
+    let head = head_client();
     if let Some(name) = names
         .iter()
         .find(|name| !inside_the_snapshot(&commit, name))
@@ -287,7 +292,7 @@ pub async fn download(
             continue;
         }
         let url = format!("{}/{repo_id}/resolve/{commit}/{name}", hub.base());
-        let metadata = cancellable(cancel, file_metadata(hub, &url)).await??;
+        let metadata = cancellable(cancel, file_metadata(&head, hub, &url)).await??;
         let blob = storage.join("blobs").join(&metadata.etag);
         if !blob.is_file() {
             fs::create_dir_all(blob.parent().unwrap_or(&storage))?;
@@ -387,10 +392,14 @@ struct Metadata {
 
 /// `get_hf_file_metadata`: a `HEAD` asking for the bytes as they are, following the redirects
 /// that stay on the Hub (its token with them).
-async fn file_metadata(hub: &Hub, url: &str) -> Result<Metadata, DownloadError> {
+async fn file_metadata(
+    head: &reqwest::Client,
+    hub: &Hub,
+    url: &str,
+) -> Result<Metadata, DownloadError> {
     let mut url = Url::parse(url).map_err(|error| DownloadError::Failed(error.to_string()))?;
     for _ in 0..MAX_REDIRECTS {
-        let request = HEAD_CLIENT
+        let request = head
             .head(url.clone())
             .header("accept-encoding", "identity")
             .timeout(FILE_TIMEOUT);
