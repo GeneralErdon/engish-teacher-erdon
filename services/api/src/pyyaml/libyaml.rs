@@ -6,7 +6,7 @@ use vt_libyaml_events::{RawError, RawEvent, RawKind, RawMark, RawScalarStyle};
 use super::compose::compose;
 use super::construct::construct;
 use super::event::{Event, EventKind, Mark, ScalarStyle};
-use super::{ErrorKind, Value, YamlError};
+use super::{ErrorKind, Value, YamlError, utf8_error};
 
 fn mark(mark: RawMark) -> Mark {
     Mark {
@@ -16,8 +16,25 @@ fn mark(mark: RawMark) -> Mark {
     }
 }
 
+/// A tag's bytes as `CParser` decodes them: strictly. A `UnicodeDecodeError` is kept for the
+/// composer, which raises it after its duplicate-anchor check, as `CParser` does.
+fn tag(bytes: Option<Vec<u8>>, start: Mark, undecoded: &mut Option<YamlError>) -> Option<String> {
+    match String::from_utf8(bytes?) {
+        Ok(tag) => Some(tag),
+        Err(error) => {
+            *undecoded = Some(YamlError::escape(
+                utf8_error(error.as_bytes(), error.utf8_error()),
+                start,
+            ));
+            None
+        }
+    }
+}
+
 /// A libyaml event as `CParser` turns it into PyYAML's.
 fn event(raw: RawEvent) -> Event {
+    let start = mark(raw.start);
+    let mut undecoded = None;
     let kind = match raw.kind {
         RawKind::StreamStart => EventKind::StreamStart,
         RawKind::StreamEnd => EventKind::StreamEnd,
@@ -36,7 +53,7 @@ fn event(raw: RawEvent) -> Event {
         },
         RawKind::Scalar => EventKind::Scalar {
             anchor: raw.anchor,
-            tag: raw.tag,
+            tag: tag(raw.tag, start, &mut undecoded),
             implicit: (raw.plain_implicit, raw.quoted_implicit),
             value: raw.value,
             style: match raw.scalar_style {
@@ -50,14 +67,14 @@ fn event(raw: RawEvent) -> Event {
         },
         RawKind::SequenceStart => EventKind::SequenceStart {
             anchor: raw.anchor,
-            tag: raw.tag,
+            tag: tag(raw.tag, start, &mut undecoded),
             implicit: raw.implicit,
             flow: raw.flow,
         },
         RawKind::SequenceEnd => EventKind::SequenceEnd,
         RawKind::MappingStart => EventKind::MappingStart {
             anchor: raw.anchor,
-            tag: raw.tag,
+            tag: tag(raw.tag, start, &mut undecoded),
             implicit: raw.implicit,
             flow: raw.flow,
         },
@@ -65,8 +82,9 @@ fn event(raw: RawEvent) -> Event {
     };
     Event {
         kind,
-        start: mark(raw.start),
+        start,
         end: mark(raw.end),
+        undecoded,
     }
 }
 

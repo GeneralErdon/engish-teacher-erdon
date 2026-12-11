@@ -79,6 +79,19 @@ unsafe fn text(text: *const u8) -> Option<String> {
     Some(String::from_utf8_lossy(text.to_bytes()).into_owned())
 }
 
+/// A NUL-terminated byte string libyaml owns, copied as bytes; `None` for a null pointer.
+///
+/// # Safety
+/// `bytes` is null or points to a NUL-terminated string that outlives the call.
+unsafe fn bytes(bytes: *const u8) -> Option<Vec<u8>> {
+    if bytes.is_null() {
+        return None;
+    }
+    // SAFETY: the caller guarantees a NUL-terminated string.
+    let bytes = unsafe { CStr::from_ptr(bytes.cast()) };
+    Some(bytes.to_bytes().to_vec())
+}
+
 /// libyaml's events for `source`, up to its end or its first error.
 pub(crate) fn parse(source: &[u8]) -> Events {
     let mut events = Vec::new();
@@ -169,7 +182,7 @@ unsafe fn raw_event(event: &yaml_event_t) -> Option<RawEvent> {
             raw.kind = RawKind::Scalar;
             let scalar = unsafe { event.data.scalar };
             raw.anchor = unsafe { text(scalar.anchor) };
-            raw.tag = unsafe { text(scalar.tag) };
+            raw.tag = unsafe { bytes(scalar.tag) };
             if !scalar.value.is_null() {
                 let length = usize::try_from(scalar.length).unwrap_or(0);
                 let bytes = unsafe { std::slice::from_raw_parts(scalar.value, length) };
@@ -190,7 +203,7 @@ unsafe fn raw_event(event: &yaml_event_t) -> Option<RawEvent> {
             raw.kind = RawKind::SequenceStart;
             let start = unsafe { event.data.sequence_start };
             raw.anchor = unsafe { text(start.anchor) };
-            raw.tag = unsafe { text(start.tag) };
+            raw.tag = unsafe { bytes(start.tag) };
             raw.implicit = start.implicit;
             raw.flow = start.style == YAML_FLOW_SEQUENCE_STYLE;
         }
@@ -199,7 +212,7 @@ unsafe fn raw_event(event: &yaml_event_t) -> Option<RawEvent> {
             raw.kind = RawKind::MappingStart;
             let start = unsafe { event.data.mapping_start };
             raw.anchor = unsafe { text(start.anchor) };
-            raw.tag = unsafe { text(start.tag) };
+            raw.tag = unsafe { bytes(start.tag) };
             raw.implicit = start.implicit;
             raw.flow = start.style == YAML_FLOW_MAPPING_STYLE;
         }

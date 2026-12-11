@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use vt_contracts::python::string_repr;
 
 use super::super::event::Mark;
-use super::super::{ErrorKind, YamlError};
+use super::super::{ErrorKind, YamlError, utf8_error};
 use super::reader::Reader;
 use super::token::{DirectiveValue, Token, TokenKind};
 
@@ -91,28 +91,6 @@ fn escape_code(ch: char) -> Option<usize> {
         'u' => Some(4),
         'U' => Some(8),
         _ => None,
-    }
-}
-
-/// `bytes.decode('utf-8')`'s `UnicodeDecodeError` text, which CPython and Rust agree on: the
-/// first invalid sequence, as its longest valid prefix.
-fn utf8_error(bytes: &[u8], error: std::str::Utf8Error) -> String {
-    let start = error.valid_up_to();
-    let first = bytes.get(start).copied().unwrap_or(0);
-    let (end, reason) = match error.error_len() {
-        None => (bytes.len(), "unexpected end of data"),
-        Some(length) if (0xc2..=0xf4).contains(&first) => {
-            (start + length, "invalid continuation byte")
-        }
-        Some(length) => (start + length, "invalid start byte"),
-    };
-    if end.saturating_sub(start) <= 1 {
-        format!("'utf-8' codec can't decode byte 0x{first:02x} in position {start}: {reason}")
-    } else {
-        format!(
-            "'utf-8' codec can't decode bytes in position {start}-{}: {reason}",
-            end - 1
-        )
     }
 }
 

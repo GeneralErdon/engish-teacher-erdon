@@ -6,14 +6,31 @@ use std::collections::HashMap;
 
 use vt_contracts::python::{points, string_repr};
 
-use super::YamlError;
 use super::event::{Event, EventKind, Mark, ScalarStyle};
 use super::resolve::resolve_scalar;
 use super::tags;
+use super::{RECURSION, YamlError};
 
 /// The deepest nesting of collections read. Python loaded 10,000 levels (its constructor is
 /// iterative); deeper nesting is refused here (ruling).
 pub const MAX_DEPTH: usize = 1000;
+
+/// The refusal of a nesting deeper than [`MAX_DEPTH`], which `safe_load` reads no further.
+pub const TOO_DEEP: &str = "the YAML is nested too deeply";
+
+/// The deepest nesting pure PyYAML's composer reaches: it calls itself, two Python frames a
+/// level, under the api's caller, `yaml.safe_load` and the parser's own frames (ruling: Python's
+/// limit falls between 487 and 490 levels, by construct).
+pub const PURE_MAX_DEPTH: usize = 488;
+
+/// Which composer's depth limit applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nesting {
+    /// `CSafeLoader`'s, in C: past [`MAX_DEPTH`], [`TOO_DEEP`] (ruling).
+    Libyaml,
+    /// Pure PyYAML's: past [`PURE_MAX_DEPTH`], its `RecursionError` escapes.
+    Pure,
+}
 
 pub type NodeId = usize;
 
@@ -90,12 +107,23 @@ impl Events<'_> {
 pub fn compose(
     events: &mut dyn Iterator<Item = Result<Event, YamlError>>,
 ) -> Result<Option<Document>, YamlError> {
+    compose_with(events, Nesting::Libyaml)
+}
+
+/// [`compose`], with `nesting`'s depth limit.
+///
+/// # Errors
+/// As [`compose`]'s.
+pub fn compose_with(
+    events: &mut dyn Iterator<Item = Result<Event, YamlError>>,
+    nesting: Nesting,
+) -> Result<Option<Document>, YamlError> {
     let mut events = Events { events, next: None };
     // Drop the STREAM-START event.
     events.get()?;
     let mut document = None;
     if !events.at_stream_end()? {
-        document = Some(compose_document(&mut events)?);
+        document = Some(compose_document(&mut events, nesting)?);
     }
     if !events.at_stream_end()? {
         let event = events.get()?;
@@ -122,7 +150,7 @@ struct Open {
     key: Option<NodeId>,
 }
 
-fn compose_document(events: &mut Events<'_>) -> Result<Document, YamlError> {
+fn compose_document(events: &mut Events<'_>, nesting: Nesting) -> Result<Document, YamlError> {
     // Drop the DOCUMENT-START event.
     events.get()?;
     let mut nodes: Vec<Node> = Vec::new();
@@ -130,6 +158,7 @@ fn compose_document(events: &mut Events<'_>) -> Result<Document, YamlError> {
     let mut open: Vec<Open> = Vec::new();
     let root = loop {
         let event = events.get()?;
+        let undecoded = event.undecoded;
         let sequence = matches!(event.kind, EventKind::SequenceStart { .. });
         let (anchor, node) = match event.kind {
             EventKind::Alias { anchor } => {
@@ -150,6 +179,9 @@ fn compose_document(events: &mut Events<'_>) -> Result<Document, YamlError> {
                 style,
             } => {
                 check_anchor(&anchors, &nodes, anchor.as_deref(), event.start)?;
+                if let Some(error) = undecoded {
+                    return Err(error);
+                }
                 let tag = match tag {
                     Some(tag) if tag != "!" => tag,
                     _ => resolve_scalar(&value, implicit).to_owned(),
@@ -165,12 +197,17 @@ fn compose_document(events: &mut Events<'_>) -> Result<Document, YamlError> {
             EventKind::SequenceStart { anchor, tag, .. }
             | EventKind::MappingStart { anchor, tag, .. } => {
                 check_anchor(&anchors, &nodes, anchor.as_deref(), event.start)?;
-                if open.len() >= MAX_DEPTH {
-                    return Err(YamlError::marked(
-                        None,
-                        "the YAML is nested too deeply",
-                        event.start,
-                    ));
+                if let Some(error) = undecoded {
+                    return Err(error);
+                }
+                match nesting {
+                    Nesting::Libyaml if open.len() >= MAX_DEPTH => {
+                        return Err(YamlError::marked(None, TOO_DEEP, event.start));
+                    }
+                    Nesting::Pure if open.len() >= PURE_MAX_DEPTH => {
+                        return Err(YamlError::escape(RECURSION, event.start));
+                    }
+                    _ => {}
                 }
                 let node = push_collection(&mut nodes, tag, sequence, event.start, event.end);
                 if let Some(anchor) = anchor {

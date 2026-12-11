@@ -18,7 +18,7 @@ use super::compose::{Document, Node, NodeId, NodeKind};
 use super::event::Mark;
 use super::numbers::{Big, py_float, py_int};
 use super::value::{SHARED_NAN, Value, exact_integer};
-use super::{YamlError, tags};
+use super::{RECURSION, YamlError, tags};
 use crate::pydatetime::{self, PyDateTime};
 
 type ObjId = usize;
@@ -89,23 +89,16 @@ struct Constructor {
     nan: Option<ObjId>,
     /// The depth of the `construct_object` frame running now, as Python counts frames.
     frame: usize,
+    /// A collection's generator, which `construct_document` resumes to fill it.
+    generator_frame: usize,
 }
 
 /// Python's recursion limit: a frame deeper than this raises `RecursionError`.
 const RECURSION_LIMIT: usize = 1000;
 
-/// `str()` of a `RecursionError`.
-const RECURSION: &str = "maximum recursion depth exceeded";
-
 /// The api's Python frames below `yaml.load`, from a worker thread's bootstrap down to
 /// `_safe_load` (ruling: an estimate; Python's limit depends on the caller's depth).
-const CALLER_FRAMES: usize = 11;
-
-/// `construct_document`'s frame, under `yaml.load` and `get_single_data`.
-const DOCUMENT_FRAME: usize = CALLER_FRAMES + 3;
-
-/// A collection's generator, which `construct_document` resumes to fill it.
-const GENERATOR_FRAME: usize = DOCUMENT_FRAME + 1;
+pub(crate) const CALLER_FRAMES: usize = 11;
 
 /// `construct_document`: the document's value.
 ///
@@ -113,6 +106,15 @@ const GENERATOR_FRAME: usize = DOCUMENT_FRAME + 1;
 /// A `ConstructorError` (`ErrorKind::Yaml`), or an exception Python let escape
 /// (`ErrorKind::Escape`), at the node's line.
 pub fn construct(document: &Document) -> Result<Value, YamlError> {
+    construct_after(document, CALLER_FRAMES)
+}
+
+/// [`construct`], with `caller_frames` Python frames below `yaml.load`.
+pub(crate) fn construct_after(
+    document: &Document,
+    caller_frames: usize,
+) -> Result<Value, YamlError> {
+    let document_frame = caller_frames + 3;
     let mut constructor = Constructor {
         nodes: document.nodes.clone(),
         objects: Vec::new(),
@@ -121,8 +123,9 @@ pub fn construct(document: &Document) -> Result<Value, YamlError> {
         fills: Vec::new(),
         nan: None,
         frame: 0,
+        generator_frame: document_frame + 1,
     };
-    let data = constructor.object(document.root, DOCUMENT_FRAME + 1)?;
+    let data = constructor.object(document.root, document_frame + 1)?;
     while !constructor.fills.is_empty() {
         let round = std::mem::take(&mut constructor.fills);
         for (fill, node, object) in round {
@@ -451,7 +454,7 @@ impl Constructor {
         let children = children.clone();
         children
             .into_iter()
-            .map(|child| self.object(child, GENERATOR_FRAME + 2))
+            .map(|child| self.object(child, self.generator_frame + 2))
             .collect()
     }
 
@@ -459,7 +462,7 @@ impl Constructor {
     /// equal to an earlier one keeping its place and taking the later value.
     fn mapping(&mut self, node: NodeId) -> Result<Vec<(ObjId, ObjId)>, YamlError> {
         if matches!(self.nodes[node].kind, NodeKind::Mapping(_)) {
-            self.flatten(node, GENERATOR_FRAME + 2)?;
+            self.flatten(node, self.generator_frame + 2)?;
         }
         let NodeKind::Mapping(pairs) = &self.nodes[node].kind else {
             return Err(constructor_error(
@@ -475,7 +478,7 @@ impl Constructor {
         let mut entries: Vec<(ObjId, ObjId)> = Vec::new();
         let mut index: HashMap<Key, usize> = HashMap::new();
         for (key_node, value_node) in pairs {
-            let key = self.object(key_node, GENERATOR_FRAME + 3)?;
+            let key = self.object(key_node, self.generator_frame + 3)?;
             let Some(hash) = self.key(key) else {
                 return Err(constructor_error(
                     Some(("while constructing a mapping", self.start(node))),
@@ -483,7 +486,7 @@ impl Constructor {
                     self.start(key_node),
                 ));
             };
-            let value = self.object(value_node, GENERATOR_FRAME + 3)?;
+            let value = self.object(value_node, self.generator_frame + 3)?;
             if let Some(&at) = index.get(&hash) {
                 entries[at].1 = value;
             } else {
@@ -531,8 +534,8 @@ impl Constructor {
                 ));
             }
             let (key_node, value_node) = items[0];
-            let key = self.object(key_node, GENERATOR_FRAME + 1)?;
-            let value = self.object(value_node, GENERATOR_FRAME + 1)?;
+            let key = self.object(key_node, self.generator_frame + 1)?;
+            let value = self.object(value_node, self.generator_frame + 1)?;
             pairs.push((key, value));
         }
         Ok(pairs)

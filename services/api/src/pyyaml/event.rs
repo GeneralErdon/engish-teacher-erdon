@@ -1,5 +1,7 @@
 //! PyYAML's events (`events.py`), as the composer reads them.
 
+use super::YamlError;
+
 /// A position in the text: 0-based, `index` counting characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Mark {
@@ -61,4 +63,7 @@ pub struct Event {
     pub kind: EventKind,
     pub start: Mark,
     pub end: Mark,
+    /// A node's tag `CParser` could not decode: its `UnicodeDecodeError`, which it raises as it
+    /// composes the node, after its duplicate-anchor check. The tag itself is then `None`.
+    pub undecoded: Option<YamlError>,
 }

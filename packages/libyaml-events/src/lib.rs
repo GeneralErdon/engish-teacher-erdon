@@ -50,7 +50,9 @@ pub enum RawScalarStyle {
 pub struct RawEvent {
     pub kind: RawKind,
     pub anchor: Option<String>,
-    pub tag: Option<String>,
+    /// The tag's bytes: libyaml checks only the shape of the UTF-8 its `%`-escapes make, and
+    /// PyYAML's `CParser` decodes them strictly.
+    pub tag: Option<Vec<u8>>,
     /// A scalar's value.
     pub value: String,
     pub plain_implicit: bool,
