@@ -85,7 +85,7 @@ The real `NotebookService` replaces milestone 2's `GateOnlyNotebook` in `contain
    - A warm scan reads no file's content.
    - The browser lists at most 500 folders.
    - Tree, search and dashboard on 5,000 notes answer within 2 s once warm.
-   - *(Task 11: `a_loop_link_inside_the_root_ends_the_walk`, `a_linked_folder_inside_is_listed_once_and_not_entered`, `an_unreadable_subfolder_is_skipped_silently`, `an_unreadable_start_folder_is_reported`, `a_home_of_2000_folders_lists_500_sorted`. Task 12: `a_warm_scan_of_5000_notes_reads_no_file`. Task 17: `tree_search_and_dashboard_of_5000_notes_answer_within_2_s_warm`.)*
+   - *(Task 11: `a_loop_link_inside_the_root_ends_the_walk`, `a_linked_folder_inside_is_listed_once_and_not_entered`, `an_unreadable_subfolder_is_skipped_silently`, `an_unreadable_start_folder_is_reported`, `a_home_of_2000_folders_lists_500_sorted`. Task 12: `a_warm_scan_of_5000_notes_reads_no_file`. Task 17: `tree_search_and_dashboard_of_5000_notes_answer_in_linear_time_warm`.)*
 3. **Time zones and DST.** Sessions started near midnight in other offsets, a conversation across a DST change, notes written by hand without an offset, and a naive time inside a DST gap or overlap.
    - Expected, as Python:
      - a note is named and counted on its own `started` day, in its own offset;
@@ -483,7 +483,7 @@ The real `NotebookService` replaces milestone 2's `GateOnlyNotebook` in `contain
   - extras of every YAML type;
   - learner edits to focus and advice.
 
-  A bounded-time test (`apply_progress_on_an_alias_bomb_answers_within_a_second`) puts an alias bomb inside a goal's extras.
+  A bounded-time test (`apply_progress_on_an_alias_bomb_answers_in_bounded_time`) puts an alias bomb inside a goal's extras.
 - [ ] **Step 2: RED.** Run: `cargo test -p vt-api --test notebook_progress`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: GREEN.** Same command. Expected: PASS.
@@ -958,7 +958,7 @@ The real `NotebookService` replaces milestone 2's `GateOnlyNotebook` in `contain
   - **Search** folds in `spawn_blocking`, and the cache keeps the fresh views.
 
 - [ ] **Step 1: The testing agent writes the tests.** It translates the sections above and adds:
-  - `tree_search_and_dashboard_of_5000_notes_answer_within_2_s_warm`;
+  - `tree_search_and_dashboard_of_5000_notes_answer_in_linear_time_warm`;
   - `the_panel_uses_now_in_its_own_offset`;
   - `properties_json` cases: the per-property budget with a container cut short, integers past 64 bits and past `f64`, and datetimes with and without offsets or fractions;
   - `from_timestamp_utc` before year 1 and after year 9999;
