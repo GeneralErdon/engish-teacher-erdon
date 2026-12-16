@@ -146,3 +146,24 @@ pub struct LocalChatModels {
     #[serde(default)]
     pub last_error: Option<String>,
 }
+
+mod validation {
+    use serde_json::Value;
+
+    use super::SetupChoice;
+    use crate::validate::{Fields, FromJson, Issue, literal, nullable};
+
+    impl FromJson for SetupChoice {
+        fn from_json(value: &Value) -> Result<Self, Vec<Issue>> {
+            let mut fields = Fields::of(value, &["chat", "tier"])?;
+            let chat = fields.required("chat", literal);
+            let tier = fields.optional("tier", None, nullable(literal));
+            fields.finish()?;
+            match (chat, tier) {
+                (Some(chat), Some(tier)) => Ok(Self { chat, tier }),
+                // `finish` reports every field that did not read.
+                _ => Err(Vec::new()),
+            }
+        }
+    }
+}
