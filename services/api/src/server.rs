@@ -17,20 +17,26 @@ use tokio::task::JoinHandle;
 
 use crate::app;
 use crate::config::Settings;
-use crate::container::{Resources, StartError, build_container};
+use crate::container::{Overrides, Resources, StartError, build_container_with};
 use crate::http::errors::ApiError;
 use crate::http::ws::{self, Conversations};
-use crate::realtime::session::notes_written;
+use crate::realtime::session::notes_written_by;
 use crate::services::notebook::NotebookService;
 
 /// An open conversation's note is written on shutdown: longer than the session's 10 s close
 /// grace, within the 15 s the desktop app waits in all.
 pub const GRACEFUL_SHUTDOWN: Duration = Duration::from_secs(12);
 
+/// From SIGTERM or Ctrl-C to the process's exit, everything included (the conversations' 12 s,
+/// the tail, the database's close and the runtime's close): inside Docker's 20 s
+/// `stop_grace_period`.
+pub const SIGNAL_SHUTDOWN: Duration = Duration::from_secs(19);
+
+/// How long the runtime's own close gets, after the shutdown, inside its deadline.
+pub const RUNTIME_CLOSE: Duration = Duration::from_secs(1);
+
 /// After the graceful shutdown gave up, how long the cancelled requests get to answer.
 const CANCELLED_CLOSE: Duration = Duration::from_secs(1);
-/// How long the notes of conversations dropped at the deadline get to be written.
-const NOTES_GRACE: Duration = Duration::from_secs(3);
 
 /// The requests being answered, and the signal that cancels them.
 struct Requests {
@@ -91,13 +97,27 @@ impl RunningApi {
 
     /// Stops taking connections, lets the open requests and conversations finish for up to
     /// [`GRACEFUL_SHUTDOWN`] (then cancels them; their notes are written then) while the engines
-    /// still run, then closes the note-taker and the model downloads together (each within the
-    /// note-taker's writes grace) with the engines stopping beside them, then what the container
-    /// opened.
+    /// still run, then stops the engines, writes the notes of conversations cut short, closes
+    /// the note-taker and the model downloads together, then what the container opened: all
+    /// within [`SIGNAL_SHUTDOWN`] less the runtime's close, as for SIGTERM.
     ///
     /// # Errors
     /// Serving had stopped with an error.
     pub async fn shutdown(self) -> Result<(), StartError> {
+        let deadline = tokio::time::Instant::now() + SIGNAL_SHUTDOWN - RUNTIME_CLOSE;
+        self.shutdown_by(deadline).await
+    }
+
+    /// [`RunningApi::shutdown`], ended by `deadline`. The conversations keep their
+    /// [`GRACEFUL_SHUTDOWN`] if the deadline leaves it; the tail gets what is left: the engines
+    /// are terminated as it starts and killed after their grace or at the deadline; the notes
+    /// of conversations cut short are written first, then the note-taker and the downloads
+    /// close together; the database's close waits for the operation in progress until the
+    /// deadline at most.
+    ///
+    /// # Errors
+    /// Serving had stopped with an error.
+    pub async fn shutdown_by(self, deadline: tokio::time::Instant) -> Result<(), StartError> {
         let Self {
             stop,
             mut serving,
@@ -108,15 +128,15 @@ impl RunningApi {
             conversations,
             ..
         } = self;
-        let deadline = tokio::time::Instant::now() + GRACEFUL_SHUTDOWN;
+        let graceful = (tokio::time::Instant::now() + GRACEFUL_SHUTDOWN).min(deadline);
         let _ = stop.send(());
         // uvicorn closed its sockets as it logged the line: no connection is taken after it.
-        let _ = tokio::time::timeout_at(deadline, accepting).await;
+        let _ = tokio::time::timeout_at(graceful, accepting).await;
         tracing::info!("Shutting down");
         // Open conversations are closed with 1012 at once, as uvicorn's shutdown closed them;
         // each then closes its session (its corrections' grace, its note).
         conversations.restart_all();
-        let served = tokio::time::timeout_at(deadline, &mut serving).await.ok();
+        let served = tokio::time::timeout_at(graceful, &mut serving).await.ok();
         if served.is_none() {
             tracing::error!(
                 "Cancel {} running task(s), timeout graceful shutdown exceeded",
@@ -124,16 +144,15 @@ impl RunningApi {
             );
             requests.cancel.send_replace(true);
         }
-        let closed = tokio::time::timeout_at(deadline, conversations.closed())
+        let closed = tokio::time::timeout_at(graceful, conversations.closed())
             .await
             .is_ok();
         if !closed {
             // Still closing at the deadline: dropped, their close's guard saves each note.
             conversations.abort_all();
         }
-        // The cancelled requests and the dropped conversations share one last window, so that
-        // the worst case stays under the lifeline's forced exit.
-        let cancelled_close = tokio::time::Instant::now() + CANCELLED_CLOSE;
+        // The cancelled requests and the dropped conversations share one last window.
+        let cancelled_close = (tokio::time::Instant::now() + CANCELLED_CLOSE).min(deadline);
         let served = match served {
             Some(served) => served,
             None => {
@@ -149,15 +168,18 @@ impl RunningApi {
             let _ = tokio::time::timeout_at(cancelled_close, conversations.closed()).await;
         }
         tracing::info!("Waiting for application shutdown.");
-        // The notes of conversations cut short are written while the note-taker stops (its
-        // answered writes finish) and the downloads stop, before the clients and the database
-        // close; the engines stop beside them (terminated, killed after 5 s, reaped): 12 + 1 + 5
-        // s at worst, plus the reap. Nothing here needs the engines any more.
-        tokio::join!(
-            notes_written(NOTES_GRACE),
-            notebook.close(),
-            resources.close()
-        );
+        // Nothing needs the engines any more: they stop beside the rest. The notes of
+        // conversations cut short are written before the note-taker and the downloads close.
+        tokio::join!(resources.stop_engines_by(deadline), async {
+            notes_written_by(deadline).await;
+            let closing = async {
+                tokio::join!(notebook.close(), resources.stop_downloads_by(deadline));
+            };
+            if tokio::time::timeout_at(deadline, closing).await.is_err() {
+                tracing::warn!("The note-taker did not stop in time; it is aborted.");
+            }
+        });
+        resources.close_database_by(deadline).await;
         drop(resources);
         tracing::info!("Application shutdown complete.");
         match served {
@@ -178,7 +200,19 @@ impl RunningApi {
 /// # Errors
 /// The master key or the database cannot be used, or the address cannot be bound.
 pub async fn start(settings: Settings) -> Result<RunningApi, StartError> {
-    let (container, resources) = build_container(&settings).await?;
+    start_with(settings, Overrides::default()).await
+}
+
+/// [`start`], with `overrides` in place of the production pieces it names (the engines'
+/// launcher, the probes, the model files…).
+///
+/// # Errors
+/// As [`start`].
+pub async fn start_with(
+    settings: Settings,
+    overrides: Overrides,
+) -> Result<RunningApi, StartError> {
+    let (container, resources) = build_container_with(&settings, overrides).await?;
     let address = if settings.host.contains(':') {
         format!("[{}]:{}", settings.host, settings.port)
     } else {

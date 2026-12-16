@@ -1213,7 +1213,14 @@ fn save_detached(notebook: Arc<dyn SessionNotebook>, record: SessionRecord) {
 /// the wait for them is measured on it too (a paused or hurried runtime clock does not cut it
 /// short).
 pub async fn notes_written(timeout: Duration) {
-    let deadline = std::time::Instant::now() + timeout;
+    notes_written_by(tokio::time::Instant::now() + timeout).await;
+}
+
+/// [`notes_written`], until `deadline`: on the runtime's clock (the shutdown's deadline) and,
+/// for as long again, on the system's.
+pub async fn notes_written_by(deadline: tokio::time::Instant) {
+    let real_deadline =
+        std::time::Instant::now() + deadline.saturating_duration_since(tokio::time::Instant::now());
     loop {
         let writing = {
             let mut saves = locked(&SAVING);
@@ -1224,7 +1231,9 @@ pub async fn notes_written(timeout: Duration) {
             saves.retain(|save| !save.is_finished());
             saves.len()
         };
-        if writing == 0 || std::time::Instant::now() >= deadline {
+        let passed =
+            tokio::time::Instant::now() >= deadline && std::time::Instant::now() >= real_deadline;
+        if writing == 0 || passed {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

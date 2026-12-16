@@ -119,39 +119,64 @@ impl Resources {
     /// keeps a resumable partial. The engines stop beside them: terminated, killed after their
     /// grace and reaped, which ends by itself, so no timeout cuts it short before its kill.
     pub async fn close(&self) {
-        let downloads = async {
-            let stopping = async {
-                tokio::join!(
-                    self.speech.close(),
-                    async {
-                        if let Some(setup) = &self.setup {
-                            setup.close().await;
-                        }
-                    },
-                    async {
-                        if let Some(local_models) = &self.local_models {
-                            local_models.close().await;
-                        }
-                    }
-                );
-            };
-            if tokio::time::timeout(WRITES_GRACE, stopping).await.is_err() {
-                tracing::warn!("The model downloads did not stop in time; they are aborted.");
-            }
-        };
         let engines = async {
             if let Some(engines) = &self.engines {
                 engines.close().await;
             }
         };
-        tokio::join!(downloads, engines);
+        tokio::join!(
+            self.stop_downloads_by(tokio::time::Instant::now() + WRITES_GRACE),
+            engines
+        );
+    }
+
+    /// The model downloads stop together, by `deadline` (then they are aborted, and their drop
+    /// guards run); local mode keeps a resumable partial.
+    pub async fn stop_downloads_by(&self, deadline: tokio::time::Instant) {
+        let stopping = async {
+            tokio::join!(
+                self.speech.close(),
+                async {
+                    if let Some(setup) = &self.setup {
+                        setup.close().await;
+                    }
+                },
+                async {
+                    if let Some(local_models) = &self.local_models {
+                        local_models.close().await;
+                    }
+                }
+            );
+        };
+        if tokio::time::timeout_at(deadline, stopping).await.is_err() {
+            tracing::warn!("The model downloads did not stop in time; they are aborted.");
+        }
+    }
+
+    /// Local mode: the engines are terminated now, killed after their grace or at `deadline`,
+    /// whichever comes first, and reaped (by `deadline`: a process that will not be reaped is
+    /// left to the spawner's end).
+    pub async fn stop_engines_by(&self, deadline: tokio::time::Instant) {
+        if let Some(engines) = &self.engines
+            && tokio::time::timeout_at(deadline, engines.close())
+                .await
+                .is_err()
+        {
+            engines.abort();
+        }
+    }
+
+    /// The database's close, waiting for the operation in progress no later than `deadline`.
+    pub async fn close_database_by(&self, deadline: tokio::time::Instant) {
+        self.database.close_by(deadline).await;
     }
 }
 
 impl Drop for Resources {
     /// Without [`Resources::close`] (the api dropped), the running downloads are aborted (their
     /// files' drop guard removes what they wrote, but a resumable partial in local mode), and so
-    /// are the note-taker and its recovery; the engines are killed.
+    /// are the note-taker and its recovery; the engines are killed. The database closes without
+    /// waiting: an operation in progress (one waiting out a busy timeout) closes it as it ends.
     fn drop(&mut self) {
         self.running.take();
         self.speech.abort_download();
@@ -164,7 +189,7 @@ impl Drop for Resources {
         if let Some(engines) = &self.engines {
             engines.abort();
         }
-        self.database.close();
+        self.database.close_soon();
     }
 }
 

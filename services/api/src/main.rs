@@ -2,23 +2,21 @@
 //!
 //! - `vt-api`: serve, configured by the `VT_*` variables and `./.env`. A bad setting exits 1
 //!   before binding, naming each variable. In local mode, the end of stdin begins the graceful
-//!   shutdown (and a forced exit 20 s later); SIGTERM or Ctrl-C does in every mode.
+//!   shutdown, ended within 14 s (and a forced exit 20 s later); SIGTERM or Ctrl-C does in every
+//!   mode, ended within 19 s.
 //! - `vt-api openapi [PATH]`: the `OpenAPI` document, to `PATH` or stdout.
 //! - `vt-api generate-key`: a new master key, base64, for `VT_SECRET_KEY`.
 
 use std::io::Write as _;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use tokio::sync::mpsc;
 use vt_api::adapters::secret_key;
 use vt_api::config::Settings;
 use vt_api::http::openapi::DOCUMENT;
-use vt_api::lifeline::{FORCE_EXIT_AFTER, force_exit_after, watch_stdin};
+use vt_api::lifeline::{FORCE_EXIT_AFTER, LIFELINE_SHUTDOWN, force_exit_after, watch_stdin};
+use vt_api::server::{RUNTIME_CLOSE, SIGNAL_SHUTDOWN};
 use vt_api::{logs, server};
-
-/// Once serving is over, how long the runtime's other tasks get before the process ends.
-const RUNTIME_CLOSE: Duration = Duration::from_secs(1);
 
 const USAGE: &str = "usage: vt-api [openapi [PATH] | generate-key]";
 
@@ -80,10 +78,26 @@ fn serve() -> ExitCode {
 /// Why the api is asked to stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stop {
-    /// The desktop app closed our stdin (local mode), or `docker stop`'s SIGTERM.
+    /// The desktop app closed our stdin (local mode), then.
+    Stdin(std::time::Instant),
+    /// `docker stop`'s SIGTERM, or the console closing on Windows.
     Asked,
     /// Ctrl-C: a second one stops waiting for the open requests, as uvicorn's did.
     Interrupt,
+}
+
+impl Stop {
+    /// When the shutdown must have ended, leaving the runtime its close before the exit.
+    fn deadline(self) -> tokio::time::Instant {
+        match self {
+            Stop::Stdin(closed_at) => {
+                tokio::time::Instant::from_std(closed_at) + LIFELINE_SHUTDOWN - RUNTIME_CLOSE
+            }
+            Stop::Asked | Stop::Interrupt => {
+                tokio::time::Instant::now() + SIGNAL_SHUTDOWN - RUNTIME_CLOSE
+            }
+        }
+    }
 }
 
 async fn run(settings: Settings) -> ExitCode {
@@ -95,7 +109,7 @@ async fn run(settings: Settings) -> ExitCode {
         // hangs then is ended anyway: no api outlives the app.
         let ended = ask_stop.clone();
         watch_stdin(None, move || {
-            let _ = ended.send(Stop::Asked);
+            let _ = ended.send(Stop::Stdin(std::time::Instant::now()));
             let _ = force_exit_after(FORCE_EXIT_AFTER, |code| std::process::exit(code));
         });
     }
@@ -111,7 +125,10 @@ async fn run(settings: Settings) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let _ = stop_asked.recv().await;
+    let deadline = stop_asked
+        .recv()
+        .await
+        .map_or_else(|| Stop::Asked.deadline(), Stop::deadline);
     let forced = async {
         while let Some(stop) = stop_asked.recv().await {
             if stop == Stop::Interrupt {
@@ -123,7 +140,7 @@ async fn run(settings: Settings) -> ExitCode {
     // A forced quit drops the shutdown where it waits: what the container opened is closed
     // then, and the runtime's end cancels the rest.
     let code = tokio::select! {
-        shut = api.shutdown() => match shut {
+        shut = api.shutdown_by(deadline) => match shut {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 tracing::error!("{error}");

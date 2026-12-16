@@ -6,10 +6,15 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-/// After stdin ended, the api exits by itself (code 1) if it is still running: past the graceful
-/// shutdown (12 s). The app's 15 s kill dies with the app when the app crashes; on Linux nothing
-/// else would end an api whose shutdown hangs.
+/// After stdin ended, the api exits by itself (code 1) if it is still running: past its own
+/// deadline ([`LIFELINE_SHUTDOWN`]), for a shutdown that hangs anyway. The app's 15 s kill dies
+/// with the app when the app crashes; on Linux nothing else would end such an api.
 pub const FORCE_EXIT_AFTER: Duration = Duration::from_secs(20);
+
+/// From stdin's end to the process's exit, everything included (the conversations' 12 s, the
+/// tail, the database's close and the runtime's 1 s close): inside the desktop app's 15 s
+/// `STOP_GRACE`, after which it kills the api's group or job.
+pub const LIFELINE_SHUTDOWN: Duration = Duration::from_secs(14);
 
 const CHUNK: usize = 4096;
 

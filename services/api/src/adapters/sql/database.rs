@@ -11,7 +11,8 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use rusqlite::{Connection, ToSql, Transaction};
@@ -31,6 +32,11 @@ const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 
 /// How long a write waits for another connection's transaction, as Python's sqlite3 waited.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A v0.2 file another program holds (an antivirus scanning it, a backup, the old app still
+/// closing) is tried again this often, for up to [`HELD_RETRY_FOR`].
+const HELD_RETRY_EVERY: Duration = Duration::from_millis(250);
+const HELD_RETRY_FOR: Duration = Duration::from_secs(5);
 
 /// The database cannot be opened. The message says which file and why.
 #[derive(Debug, thiserror::Error)]
@@ -64,6 +70,8 @@ impl From<rusqlite::Error> for StorageError {
 /// The open database and the box that seals its secret columns.
 pub struct Database {
     connection: Mutex<Option<Connection>>,
+    /// Set by the first close: the operation in progress, if any, closes the connection.
+    closing: AtomicBool,
     secrets: SecretBox,
 }
 
@@ -95,6 +103,9 @@ impl Database {
                 .connection
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
+            if database.closing.load(Ordering::SeqCst) {
+                close_in(&mut guard);
+            }
             let connection = guard.as_mut().ok_or(StorageError::Closed)?;
             let outcome = panic::catch_unwind(AssertUnwindSafe(|| operation(&mut *connection)));
             // A transaction the operation left open (begun by hand, then an error or a panic) is
@@ -102,6 +113,10 @@ impl Database {
             // would hold the write lock and refuse the next transaction.
             if !connection.is_autocommit() {
                 let _ = connection.execute_batch("ROLLBACK");
+            }
+            // Closed while it ran: the close did not wait for it, so it closes the connection.
+            if database.closing.load(Ordering::SeqCst) {
+                close_in(&mut guard);
             }
             match outcome {
                 Ok(result) => result.map_err(StorageError::from),
@@ -113,16 +128,56 @@ impl Database {
     }
 
     /// Closes the connection once the operation in progress, if any, ends. Later operations
-    /// fail with [`StorageError::Closed`].
+    /// fail with [`StorageError::Closed`]. After [`Database::close_by`] gave up waiting, it does
+    /// not wait either: that operation closes the connection when it ends.
     pub fn close(&self) {
-        let mut guard = self
-            .connection
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(connection) = guard.take() {
-            // A connection that will not close cleanly is dropped all the same.
-            let _ = connection.close();
+        if self.closing.swap(true, Ordering::SeqCst) {
+            self.try_close();
+        } else {
+            close_in(
+                &mut self
+                    .connection
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
         }
+    }
+
+    /// [`Database::close`], waiting for the operation in progress no later than `deadline` (one
+    /// waiting out another program's lock takes up to the 5 s busy timeout). Past it, that
+    /// operation closes the connection when it ends; a process that exits first loses only
+    /// that operation, since what was committed is in the file or its write-ahead log.
+    pub async fn close_by(&self, deadline: tokio::time::Instant) {
+        self.closing.store(true, Ordering::SeqCst);
+        while !self.try_close() && tokio::time::Instant::now() < deadline {
+            let next = tokio::time::Instant::now() + Duration::from_millis(10);
+            tokio::time::sleep_until(next.min(deadline)).await;
+        }
+    }
+
+    /// Closes the connection now, or, while an operation holds it, as soon as that operation
+    /// ends: never waits (a forced quit's drop, which must not wait out a busy timeout).
+    pub fn close_soon(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+        self.try_close();
+    }
+
+    /// Closes the connection if no operation holds it; whether it is closed now.
+    fn try_close(&self) -> bool {
+        match self.connection.try_lock() {
+            Ok(mut guard) => close_in(&mut guard),
+            Err(TryLockError::Poisoned(poisoned)) => close_in(&mut poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => return false,
+        }
+        true
+    }
+}
+
+/// Closes the connection in `guard`, if it is still open.
+fn close_in(guard: &mut MutexGuard<'_, Option<Connection>>) {
+    if let Some(connection) = guard.take() {
+        // A connection that will not close cleanly is dropped all the same.
+        let _ = connection.close();
     }
 }
 
@@ -178,8 +233,13 @@ pub fn open_database(url: &str, master: &MasterKey) -> Result<Arc<Database>, Dat
     {
         private_folder(folder).map_err(file_error(folder))?;
     }
-    if is_legacy(&path).map_err(file_error(&path))? {
-        let aside = move_aside(&path).map_err(file_error(&path))?;
+    let mut held = Held::new(&path, std::thread::sleep);
+    if held
+        .retried(|| is_legacy(&path))
+        .map_err(file_error(&path))?
+    {
+        let aside = move_aside_held(&path, |from, to| fs::rename(from, to), &mut held)
+            .map_err(file_error(&path))?;
         tracing::warn!(
             "The settings database {shown} is from voice-tutor 0.2 (SQLCipher), which this \
              version cannot read. It was moved to {}, and a new one created: enter the \
@@ -203,6 +263,7 @@ pub fn open_database(url: &str, master: &MasterKey) -> Result<Arc<Database>, Dat
         })?;
     Ok(Arc::new(Database {
         connection: Mutex::new(Some(connection)),
+        closing: AtomicBool::new(false),
         secrets: SecretBox::new(derive_key(&master.value, "columns")),
     }))
 }
@@ -300,22 +361,94 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// Moves the file (and its `-wal` and `-shm`, which hold its latest commits) to the first free
-/// name of `<file>.sqlcipher-v0.2`, `.1`, `.2`…
-fn move_aside(path: &Path) -> std::io::Result<PathBuf> {
+/// name of `<file>.sqlcipher-v0.2`, `.1`, `.2`…, through `rename`. A rename refused because
+/// another program holds the file is tried again every 250 ms for up to 5 s, sleeping with
+/// `sleep`, with one WARN on the first refusal.
+///
+/// # Errors
+/// The file cannot be moved: the last refusal once 5 s have gone, or any other error at once.
+pub fn move_aside_with(
+    path: &Path,
+    rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+    sleep: impl FnMut(Duration),
+) -> std::io::Result<PathBuf> {
+    move_aside_held(path, rename, &mut Held::new(path, sleep))
+}
+
+/// [`move_aside_with`], its retries counted in `held`, which the read before it shares.
+fn move_aside_held<S: FnMut(Duration)>(
+    path: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+    held: &mut Held<'_, S>,
+) -> std::io::Result<PathBuf> {
     let mut aside = with_suffix(path, LEGACY_SUFFIX);
     let mut attempt = 0_u32;
     while fs::symlink_metadata(&aside).is_ok() {
         attempt += 1;
         aside = with_suffix(path, &format!("{LEGACY_SUFFIX}.{attempt}"));
     }
-    fs::rename(path, &aside)?;
+    held.retried(|| rename(path, &aside))?;
     for companion in ["-wal", "-shm"] {
         let from = with_suffix(path, companion);
         if fs::symlink_metadata(&from).is_ok() {
-            fs::rename(&from, with_suffix(&aside, companion))?;
+            let to = with_suffix(&aside, companion);
+            held.retried(|| rename(&from, &to))?;
         }
     }
     Ok(aside)
+}
+
+/// The retries of one start's look at a v0.2 file: one budget of [`HELD_RETRY_FOR`] and one
+/// WARN, shared by its read and its renames.
+struct Held<'a, S> {
+    path: &'a Path,
+    sleep: S,
+    waited: Duration,
+    warned: bool,
+}
+
+impl<'a, S: FnMut(Duration)> Held<'a, S> {
+    fn new(path: &'a Path, sleep: S) -> Self {
+        Self {
+            path,
+            sleep,
+            waited: Duration::ZERO,
+            warned: false,
+        }
+    }
+
+    /// `operation`'s result, tried again while another program holds the file and the budget
+    /// lasts.
+    fn retried<T>(
+        &mut self,
+        mut operation: impl FnMut() -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        loop {
+            match operation() {
+                Err(error) if held_by_another(&error) && self.waited < HELD_RETRY_FOR => {
+                    if !self.warned {
+                        self.warned = true;
+                        tracing::warn!(
+                            "The settings database {} is in use by another program ({error}); \
+                             trying again for up to 5 s.",
+                            self.path.display()
+                        );
+                    }
+                    (self.sleep)(HELD_RETRY_EVERY);
+                    self.waited += HELD_RETRY_EVERY;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+}
+
+/// Windows' refusals of a file another program has open: `ERROR_SHARING_VIOLATION` (32),
+/// `ERROR_LOCK_VIOLATION` (33) and `ERROR_ACCESS_DENIED` (5), which a pending delete or an
+/// antivirus' handle gives. Checked by number on every platform, where rename(2) gives none of
+/// them but EIO (5), a failing disk, which is then tried again for 5 s before it is told.
+fn held_by_another(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(32 | 33 | 5))
 }
 
 // ---------------------------------------------------------------- SQLAlchemy's URLs
