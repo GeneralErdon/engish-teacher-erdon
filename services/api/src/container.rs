@@ -35,16 +35,20 @@ use crate::ports::notebook::{
 use crate::ports::speech::ModelFiles;
 use crate::pydatetime::system_zone;
 use crate::secret::Secret;
+use crate::services::engines::EngineSupervisor;
 use crate::services::folder_cache::FolderCache;
 use crate::services::learner::LearnerService;
 use crate::services::library::{LibraryService, LibraryWorker};
 use crate::services::llm::{LlmDeps, LlmService, new_id};
+use crate::services::local_models::LocalModelsService;
 use crate::services::notebook::{
     NoteTaker, NotebookDeps, NotebookService, Running, absolute, expand_user,
 };
 use crate::services::notebook_worker::{NotebookWorker, WRITES_GRACE, WorkerDeps};
 use crate::services::provider_gate::ProviderGate;
+use crate::services::setup::SetupService;
 use crate::services::speech::{SpeechDeps, SpeechService};
+use crate::services::system::SystemService;
 
 /// Per read for the speech servers (the first sentence loads the voice model if the server
 /// unloaded it), as Python's `TTS_TIMEOUT_S`.
@@ -62,6 +66,15 @@ pub struct Container {
     pub notebook: Arc<NotebookService>,
     /// The learning folder as the app shows it.
     pub library: Arc<LibraryService>,
+    /// Local mode (the all-in-one app): the engines it runs. Elsewhere `None`, and so are the
+    /// three below; a local route without them is a 500, as Python's missing attribute was.
+    pub engines: Option<Arc<EngineSupervisor>>,
+    /// Local mode: this computer, for the first-run screen.
+    pub system: Option<Arc<SystemService>>,
+    /// Local mode: the first run.
+    pub setup: Option<Arc<SetupService>>,
+    /// Local mode: the chat tiers "This computer" serves.
+    pub local_models: Option<Arc<LocalModelsService>>,
 }
 
 /// What [`build_container`] opened (the database, the HTTP clients) and started (the
@@ -234,6 +247,10 @@ pub async fn build_container_with(
         gate,
         notebook,
         library,
+        engines: None,
+        system: None,
+        setup: None,
+        local_models: None,
     };
     Ok((Arc::new(container), resources))
 }

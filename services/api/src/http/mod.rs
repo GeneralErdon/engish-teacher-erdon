@@ -9,6 +9,7 @@ pub mod hosts;
 pub mod learner;
 pub mod library;
 pub mod llm;
+pub mod local;
 pub mod notebook;
 pub mod openapi;
 pub mod speech;

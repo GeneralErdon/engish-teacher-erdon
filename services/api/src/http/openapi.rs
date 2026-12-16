@@ -53,6 +53,18 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/v1/speech/status"),
 ];
 
+/// The documented operations only local mode serves (`local_routes`), in `local.py`'s order.
+pub const LOCAL_ROUTES: &[(&str, &str)] = &[
+    ("GET", "/v1/system"),
+    ("GET", "/v1/setup"),
+    ("POST", "/v1/setup"),
+    ("DELETE", "/v1/setup"),
+    ("GET", "/v1/llm/local-models"),
+    ("POST", "/v1/llm/local-models/{key}/download"),
+    ("DELETE", "/v1/llm/local-models/{key}/download"),
+    ("DELETE", "/v1/llm/local-models/{key}"),
+];
+
 /// The document `GET /openapi.json` answers: the committed one, without [`LOCAL_PATHS`] unless
 /// the local routes are served.
 ///

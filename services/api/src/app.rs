@@ -23,7 +23,9 @@ use crate::http::body::PathParams;
 use crate::http::cors::Cors;
 use crate::http::errors::{ApiError, Unhandled, text_response};
 use crate::http::ws::{self, Conversations};
-use crate::http::{health, hosts, learner, library, llm, notebook, openapi, speech, static_ui};
+use crate::http::{
+    health, hosts, learner, library, llm, local, notebook, openapi, speech, static_ui,
+};
 
 /// What a route does.
 #[derive(Debug, Clone, Copy)]
@@ -40,6 +42,14 @@ enum Handler {
     ListModels,
     AssignTask,
     TestConnection,
+    GetSystem,
+    GetSetup,
+    StartSetup,
+    CancelSetup,
+    LocalModels,
+    DownloadLocalModel,
+    CancelLocalDownload,
+    UninstallLocalModel,
     GetLearner,
     SaveLearner,
     LibraryTree,
@@ -67,11 +77,28 @@ enum Handler {
     SpeechStatus,
 }
 
+impl Handler {
+    /// Mounted only with the local-mode routes.
+    const fn local(self) -> bool {
+        matches!(
+            self,
+            Self::GetSystem
+                | Self::GetSetup
+                | Self::StartSetup
+                | Self::CancelSetup
+                | Self::LocalModels
+                | Self::DownloadLocalModel
+                | Self::CancelLocalDownload
+                | Self::UninstallLocalModel
+        )
+    }
+}
+
 /// Every route, in the order the Python app registered them (`/openapi.json` first, then the
-/// health, LLM, learner, library, notebook and speech routers), with its methods: the first route
-/// whose path matches names the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
+/// health, LLM, local-mode (when mounted), learner, library, notebook and speech routers), with
+/// its methods: the first route whose path matches names the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
 /// `FastAPI`'s own routes answer only their method.
-const TABLE: [(&[Method], &str, Handler); 37] = [
+const TABLE: [(&[Method], &str, Handler); 45] = [
     (
         &[Method::GET, Method::HEAD],
         "/openapi.json",
@@ -104,6 +131,26 @@ const TABLE: [(&[Method], &str, Handler); 37] = [
     (&[Method::POST], "/v1/llm/models", Handler::ListModels),
     (&[Method::PUT], "/v1/llm/tasks/{task}", Handler::AssignTask),
     (&[Method::POST], "/v1/llm/test", Handler::TestConnection),
+    (&[Method::GET], "/v1/system", Handler::GetSystem),
+    (&[Method::GET], "/v1/setup", Handler::GetSetup),
+    (&[Method::POST], "/v1/setup", Handler::StartSetup),
+    (&[Method::DELETE], "/v1/setup", Handler::CancelSetup),
+    (&[Method::GET], "/v1/llm/local-models", Handler::LocalModels),
+    (
+        &[Method::POST],
+        "/v1/llm/local-models/{key}/download",
+        Handler::DownloadLocalModel,
+    ),
+    (
+        &[Method::DELETE],
+        "/v1/llm/local-models/{key}/download",
+        Handler::CancelLocalDownload,
+    ),
+    (
+        &[Method::DELETE],
+        "/v1/llm/local-models/{key}",
+        Handler::UninstallLocalModel,
+    ),
     (&[Method::GET], "/v1/learner", Handler::GetLearner),
     (&[Method::PUT], "/v1/learner", Handler::SaveLearner),
     (&[Method::GET], "/v1/library/tree", Handler::LibraryTree),
@@ -165,6 +212,8 @@ const TABLE: [(&[Method], &str, Handler); 37] = [
 
 struct AppState {
     container: Arc<Container>,
+    /// The local-mode routes are mounted.
+    local_routes: bool,
     /// The served `OpenAPI` document, as JSON bytes.
     document: Vec<u8>,
     cors: Cors,
@@ -204,6 +253,7 @@ pub(crate) fn router_with(
     let local_routes = local_routes.unwrap_or_else(|| settings.local());
     let state = AppState {
         container,
+        local_routes,
         document: serde_json::to_vec(&openapi::document(local_routes)).unwrap_or_default(),
         cors: Cors::new(&settings.cors_origins),
         trusted_hosts: settings.local(),
@@ -275,6 +325,15 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
     response
 }
 
+impl AppState {
+    /// The routes this app serves, in order.
+    fn routes(&self) -> impl Iterator<Item = &'static (&'static [Method], &'static str, Handler)> {
+        TABLE
+            .iter()
+            .filter(|(_, _, handler)| self.local_routes || !handler.local())
+    }
+}
+
 /// uvicorn's answer to a request its parser refused: a 400 with its text, the connection
 /// closed, logged as a warning with no access line, and no CORS headers.
 fn invalid_request() -> Response {
@@ -320,7 +379,7 @@ async fn route(state: &AppState, mut request: Request) -> Response {
     let query = request.uri().query().map(str::to_owned);
 
     let mut partial: Option<&[Method]> = None;
-    for (route_methods, template, handler) in &TABLE {
+    for (route_methods, template, handler) in state.routes() {
         if let Some(params) = matches(template, &path) {
             if route_methods.contains(&method) {
                 request.extensions_mut().insert(params.clone());
@@ -353,8 +412,8 @@ async fn route(state: &AppState, mut request: Request) -> Response {
         } else {
             format!("{path}/")
         };
-        if TABLE
-            .iter()
+        if state
+            .routes()
             .any(|(_, template, _)| matches(template, &other).is_some())
         {
             return redirect(host.as_deref(), &other, query.as_deref());
@@ -389,6 +448,20 @@ async fn call(
         Handler::ListModels => llm::list_models(container, request).await,
         Handler::AssignTask => llm::assign_task(container, &params, request).await,
         Handler::TestConnection => llm::test_connection(container, request).await,
+        Handler::GetSystem => local::get_system(container).await.into_response(),
+        Handler::GetSetup => local::get_setup(container).await.into_response(),
+        Handler::StartSetup => local::start_setup(container, request).await.into_response(),
+        Handler::CancelSetup => local::cancel_setup(container).await.into_response(),
+        Handler::LocalModels => local::get_local_models(container).await.into_response(),
+        Handler::DownloadLocalModel => local::download_local_model(container, &params)
+            .await
+            .into_response(),
+        Handler::CancelLocalDownload => local::cancel_local_model_download(container, &params)
+            .await
+            .into_response(),
+        Handler::UninstallLocalModel => local::uninstall_local_model(container, &params)
+            .await
+            .into_response(),
         Handler::GetLearner => learner::get_learner(container).await,
         Handler::SaveLearner => learner::save_learner(container, request).await,
         Handler::LibraryTree => library::get_tree(container).await,
