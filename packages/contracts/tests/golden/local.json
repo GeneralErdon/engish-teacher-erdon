@@ -1,0 +1,1058 @@
+{
+  "SetupChoice": [
+    {
+      "name": "local with the large tier",
+      "input": {
+        "chat": "local",
+        "tier": "large"
+      },
+      "ok": {
+        "chat": "local",
+        "tier": "large"
+      }
+    },
+    {
+      "name": "local with the medium tier",
+      "input": {
+        "chat": "local",
+        "tier": "medium"
+      },
+      "ok": {
+        "chat": "local",
+        "tier": "medium"
+      }
+    },
+    {
+      "name": "local with the small tier",
+      "input": {
+        "chat": "local",
+        "tier": "small"
+      },
+      "ok": {
+        "chat": "local",
+        "tier": "small"
+      }
+    },
+    {
+      "name": "an API, the tier left out",
+      "input": {
+        "chat": "api"
+      },
+      "ok": {
+        "chat": "api",
+        "tier": null
+      }
+    },
+    {
+      "name": "an API with a tier",
+      "input": {
+        "chat": "api",
+        "tier": "small"
+      },
+      "ok": {
+        "chat": "api",
+        "tier": "small"
+      }
+    },
+    {
+      "name": "local without a tier passes here",
+      "input": {
+        "chat": "local"
+      },
+      "ok": {
+        "chat": "local",
+        "tier": null
+      }
+    },
+    {
+      "name": "local with a null tier",
+      "input": {
+        "chat": "local",
+        "tier": null
+      },
+      "ok": {
+        "chat": "local",
+        "tier": null
+      }
+    },
+    {
+      "name": "an API with a null tier",
+      "input": {
+        "chat": "api",
+        "tier": null
+      },
+      "ok": {
+        "chat": "api",
+        "tier": null
+      }
+    },
+    {
+      "name": "the tier before the choice",
+      "input": {
+        "tier": "large",
+        "chat": "local"
+      },
+      "ok": {
+        "chat": "local",
+        "tier": "large"
+      }
+    },
+    {
+      "name": "an empty body",
+      "input": {},
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    {
+      "name": "a tier without a choice",
+      "input": {
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    {
+      "name": "a null tier without a choice",
+      "input": {
+        "tier": null
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    {
+      "name": "a wrong tier without a choice",
+      "input": {
+        "tier": "huge"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        },
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "the choice under another case",
+      "input": {
+        "Chat": "local"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        },
+        {
+          "loc": [
+            "Chat"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "a wrong choice and a wrong tier",
+      "input": {
+        "chat": "cloud",
+        "tier": "huge"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        },
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "an extra field",
+      "input": {
+        "chat": "local",
+        "tier": "large",
+        "extra": 1
+      },
+      "errors": [
+        {
+          "loc": [
+            "extra"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "a null extra field",
+      "input": {
+        "chat": "api",
+        "extra": null
+      },
+      "errors": [
+        {
+          "loc": [
+            "extra"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "the tier under another case is extra",
+      "input": {
+        "chat": "api",
+        "Tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "Tier"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "two extra fields, in the body's order",
+      "input": {
+        "z": 1,
+        "chat": "api",
+        "a": 2
+      },
+      "errors": [
+        {
+          "loc": [
+            "z"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        },
+        {
+          "loc": [
+            "a"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "only an extra field",
+      "input": {
+        "x": 1
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        },
+        {
+          "loc": [
+            "x"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "every problem at once",
+      "input": {
+        "extra": true,
+        "tier": "huge",
+        "chat": "cloud",
+        "another": []
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        },
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        },
+        {
+          "loc": [
+            "extra"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        },
+        {
+          "loc": [
+            "another"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "an empty key",
+      "input": {
+        "chat": "api",
+        "": "local"
+      },
+      "errors": [
+        {
+          "loc": [
+            ""
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    {
+      "name": "chat: cloud",
+      "input": {
+        "chat": "cloud",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: capitalized",
+      "input": {
+        "chat": "Local",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: upper case",
+      "input": {
+        "chat": "API",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: a leading space",
+      "input": {
+        "chat": " local",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: a trailing line break",
+      "input": {
+        "chat": "api\n",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: empty",
+      "input": {
+        "chat": "",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: null",
+      "input": {
+        "chat": null,
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: an integer",
+      "input": {
+        "chat": 1,
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: zero",
+      "input": {
+        "chat": 0,
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: a float",
+      "input": {
+        "chat": 1.5,
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: true",
+      "input": {
+        "chat": true,
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: false",
+      "input": {
+        "chat": false,
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: a list of the value",
+      "input": {
+        "chat": [
+          "local"
+        ],
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: an empty list",
+      "input": {
+        "chat": [],
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: an object",
+      "input": {
+        "chat": {
+          "chat": "local"
+        },
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: an empty object",
+      "input": {
+        "chat": {},
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "chat: a tier",
+      "input": {
+        "chat": "small",
+        "tier": "small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "chat"
+          ],
+          "msg": "Input should be 'local' or 'api'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: huge",
+      "input": {
+        "chat": "local",
+        "tier": "huge"
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: capitalized",
+      "input": {
+        "chat": "local",
+        "tier": "Small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: upper case",
+      "input": {
+        "chat": "local",
+        "tier": "LARGE"
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: a trailing space",
+      "input": {
+        "chat": "local",
+        "tier": "medium "
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: a leading space",
+      "input": {
+        "chat": "local",
+        "tier": " small"
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: empty",
+      "input": {
+        "chat": "local",
+        "tier": ""
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: an integer",
+      "input": {
+        "chat": "local",
+        "tier": 1
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: zero",
+      "input": {
+        "chat": "local",
+        "tier": 0
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: a float",
+      "input": {
+        "chat": "local",
+        "tier": 2.0
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: true",
+      "input": {
+        "chat": "local",
+        "tier": true
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: false",
+      "input": {
+        "chat": "local",
+        "tier": false
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: a list of the value",
+      "input": {
+        "chat": "local",
+        "tier": [
+          "small"
+        ]
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: an empty list",
+      "input": {
+        "chat": "local",
+        "tier": []
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: an object",
+      "input": {
+        "chat": "local",
+        "tier": {
+          "tier": "small"
+        }
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: an empty object",
+      "input": {
+        "chat": "local",
+        "tier": {}
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: a choice",
+      "input": {
+        "chat": "local",
+        "tier": "local"
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "tier: the string null",
+      "input": {
+        "chat": "local",
+        "tier": "null"
+      },
+      "errors": [
+        {
+          "loc": [
+            "tier"
+          ],
+          "msg": "Input should be 'small', 'medium' or 'large'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    {
+      "name": "a JSON array instead of an object",
+      "input": [
+        1,
+        2
+      ],
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "an empty JSON array",
+      "input": [],
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "a JSON string instead of an object",
+      "input": "local",
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "an empty JSON string instead of an object",
+      "input": "",
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "JSON null instead of an object",
+      "input": null,
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "a JSON number instead of an object",
+      "input": 42,
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "a JSON float instead of an object",
+      "input": 1.5,
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "JSON true instead of an object",
+      "input": true,
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "JSON false instead of an object",
+      "input": false,
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "an array holding the body",
+      "input": [
+        {
+          "chat": "local",
+          "tier": "small"
+        }
+      ],
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "an array of key-value pairs",
+      "input": [
+        [
+          "chat",
+          "api"
+        ]
+      ],
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    },
+    {
+      "name": "a JSON-encoded object (a string)",
+      "input": "{\"chat\": \"api\"}",
+      "errors": [
+        {
+          "loc": [],
+          "msg": "Input should be a valid dictionary or object to extract fields from",
+          "type": "model_attributes_type"
+        }
+      ]
+    }
+  ]
+}
