@@ -33,8 +33,11 @@ export type LlmSettings = components['schemas']['LlmSettingsView']
 
 /** The api's start until `/healthz` answers: `python -m vt_api` imports slowly on a loaded machine. */
 const API_START_TIMEOUT_MS = 120_000
-/** The app's grace after closing the api's stdin, before it kills the process tree. */
-const API_STOP_TIMEOUT_MS = 20_000
+/**
+ * The app's grace after closing the api's stdin, before it kills the process tree: the desktop's
+ * `STOP_GRACE` (`src-tauri/src/local/mod.rs`), which the api's shutdown fits inside.
+ */
+const API_STOP_TIMEOUT_MS = 15_000
 /** The first run's downloads from the loopback mirror, and the engines' restart after each. */
 const SETUP_TIMEOUT_MS = 300_000
 /** The engines' start, model loads included, on a CI runner's CPU (the real-engine suite's). */

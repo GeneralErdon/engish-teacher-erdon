@@ -640,11 +640,15 @@ fn closing_stdin_with_an_engine_running_stops_it() {
 #[cfg(unix)]
 #[test]
 fn a_deaf_router_and_a_conversation_held_still_end_before_the_forced_exit() {
-    // The worst the engines add to a shutdown (Task 12: 12 + 1 + 5 s plus the reap, under the
-    // lifeline's 20 s): a conversation whose correction is held for its whole close grace, then
-    // a router that ignores SIGTERM. The engines run while the conversation closes; then the
-    // router is terminated, and killed after `STOP_GRACE_S`, and reaped. The api still ends by
-    // itself, gracefully, before the forced exit.
+    // The worst the engines add to a shutdown: a conversation whose correction is held for its
+    // whole close grace, then a router that ignores SIGTERM. The engines run while the
+    // conversation closes; then the router is terminated, and reaped once killed. Task 12 killed
+    // it after `STOP_GRACE_S` (10 + 5 s, past the desktop's 15 s); since milestone 5 (Task 2) the
+    // lifeline's shutdown has one deadline, 13 s after stdin's close (`LIFELINE_SHUTDOWN` less
+    // the runtime's close), and the router is killed at it, its grace cut short. The api ends by
+    // itself, gracefully, within the desktop app's 15 s, before its kill (and the forced exit).
+    use vt_api::lifeline::LIFELINE_SHUTDOWN;
+    use vt_api::server::RUNTIME_CLOSE;
     use vt_api::services::engines::STOP_GRACE_S;
 
     let folder = TempDir::new().expect("a temporary folder");
@@ -671,7 +675,7 @@ fn a_deaf_router_and_a_conversation_held_still_end_before_the_forced_exit() {
     let closed = Instant::now();
     let close = client.block_on(socket.closing());
     let _ = client.block_on(socket.try_next(Duration::from_millis(200)));
-    let status = api.wait_exit(FORCE_EXIT_AFTER.saturating_sub(closed.elapsed()));
+    let status = api.wait_exit(APP_EXIT.saturating_sub(closed.elapsed()));
     let took = closed.elapsed();
 
     assert_eq!(
@@ -682,7 +686,8 @@ fn a_deaf_router_and_a_conversation_held_still_end_before_the_forced_exit() {
     );
     let Some(status) = status else {
         panic!(
-            "the api still runs {FORCE_EXIT_AFTER:?} after its stdin closed:\n{}",
+            "the api still runs {APP_EXIT:?} after its stdin closed (the desktop app kills it \
+             then):\n{}",
             api.report()
         );
     };
@@ -707,12 +712,21 @@ fn a_deaf_router_and_a_conversation_held_still_end_before_the_forced_exit() {
         "the router was never asked to stop (no SIGTERM): it was only killed\n{}",
         api.report()
     );
-    // Not vacuous: the conversation spent its grace, and the router its own.
+    // The router's grace was cut at the deadline: the api exits within the lifeline's budget,
+    // not 10 + 5 s on (at the desktop app's kill).
     let grace = Duration::from_secs_f64(STOP_GRACE_S);
-    let least = (CLOSE_GRACE + grace).saturating_sub(Duration::from_millis(500));
+    let deadline = LIFELINE_SHUTDOWN.saturating_sub(RUNTIME_CLOSE);
+    assert!(CLOSE_GRACE + grace > deadline);
     assert!(
-        took >= least,
-        "the api exited after {took:?}: the conversation's grace and the router's ({grace:?}) were not both given"
+        took <= LIFELINE_SHUTDOWN + Duration::from_millis(500),
+        "the api exited after {took:?}, its budget {LIFELINE_SHUTDOWN:?}: the router got its whole \
+         grace ({grace:?}) past the deadline ({deadline:?})\n{}",
+        api.report()
+    );
+    // Not vacuous: the conversation spent its grace, then the router got until the deadline.
+    assert!(
+        took >= deadline.saturating_sub(Duration::from_millis(500)),
+        "the api exited after {took:?}: the router was not given until the deadline ({deadline:?})"
     );
     let notes = learning_support::notes(&folder.path().join("notes"));
     assert_eq!(notes.len(), 1, "the conversation's note:\n{}", api.report());
@@ -1273,5 +1287,346 @@ fn every_delay_of_the_worst_shutdown_at_once_still_ends_before_the_forced_exit()
     assert!(
         !state.contains(learning_support::REQUESTED),
         "the Notes pass's writes were not held: {state}"
+    );
+}
+
+// ---------------------------------------------------------------- one deadline per shutdown
+//
+// Milestone 5 (Task 2): the shutdown ends by one deadline, everything included. The lifeline's:
+// stdin's close + `LIFELINE_SHUTDOWN` (14 s), inside the desktop app's 15 s `STOP_GRACE`, after
+// which it kills the api's group or job; a signal's: + `SIGNAL_SHUTDOWN` (19 s), inside Docker's
+// 20 s `stop_grace_period`, after which Docker kills it. Both include the runtime's own close
+// (`RUNTIME_CLOSE`, 1 s) after `shutdown_by` returns.
+//
+// The slow folder is the hung drive of the tests above: reads of a FIFO hold every blocking
+// thread of the api, so that whatever needs one (the database, the folder) waits for the drive,
+// until the test opens the FIFO's other end and puts a plain file in its place ([`answer_again`]).
+
+/// Docker's `stop_grace_period` (and `docker stop`'s default): SIGKILL after it.
+#[cfg(unix)]
+const DOCKER_STOP_GRACE: Duration = Duration::from_secs(20);
+
+/// How long the slow folder holds the conversation's note, from the end of its correction's
+/// grace (when its save begins).
+#[cfg(unix)]
+const NOTE_HELD: Duration = Duration::from_secs(2);
+
+/// A request of `method` with a JSON `body` on a connection of its own, its answer never read.
+#[cfg(unix)]
+fn send_unread_json(
+    address: std::net::SocketAddr,
+    method: &str,
+    target: &str,
+    body: &serde_json::Value,
+) -> TcpStream {
+    let body = body.to_string();
+    let mut stream = TcpStream::connect(address).expect("a connection to the api");
+    write!(
+        stream,
+        "{method} {target} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: \
+         application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("the request is sent");
+    stream
+}
+
+/// The hung drive answers again: the reads waiting to open the FIFO `hung` get it, empty, and
+/// the path is a plain note from now on (no read that comes later hangs).
+#[cfg(unix)]
+fn answer_again(hung: &std::path::Path) {
+    let path = hung.to_owned();
+    let (opened, writer) = std::sync::mpsc::channel();
+    // Its open waits for a reader: the hung reads are there.
+    thread::spawn(move || {
+        let _ = opened.send(fs::OpenOptions::new().write(true).open(&path));
+    });
+    let writer = writer
+        .recv_timeout(Duration::from_secs(5))
+        .expect("a read waits on the hung note")
+        .expect("the hung note opens for writing");
+    fs::remove_file(hung).expect("the hung note goes");
+    fs::write(hung, b"# Answered again\n").expect("a plain note in its place");
+    drop(writer);
+}
+
+/// Sleeps until `when`, if it is still to come.
+#[cfg(unix)]
+fn sleep_until(when: Instant) {
+    thread::sleep(when.saturating_duration_since(Instant::now()));
+}
+
+/// A slow folder when the app closes (Review Focus 6 of milestone 5): a conversation is open, its
+/// correction held past its grace, when the desktop app closes the api's stdin. Its note's save
+/// begins at the end of the grace (10 s), and the learning folder's drive answers only 2 s later
+/// (12 s, the conversations' end): the note is written then, in the tail, before the deadline
+/// (13 s). The router ignores SIGTERM: it is killed at the deadline, not after its own grace
+/// (which would end past the desktop's 15 s). The note is on disk, and the api exits 0 within the
+/// desktop app's 15 s.
+#[cfg(unix)]
+#[test]
+fn stdin_closed_with_a_slow_note_writes_it_and_exits_within_15_s() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let notes_dir = folder.path().join("notes");
+    fs::create_dir_all(&notes_dir).expect("the learning folder");
+    let provider = CorrectionsHeld::start();
+    let setup = ApiSetup::new(folder.path(), true);
+    setup
+        .engines()
+        .configure(Engine::Router, &serde_json::json!({"deaf": true}));
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let Some(router) = setup.engines().running_pid(Engine::Router) else {
+        panic!("the router never ran:\n{}", report(&api));
+    };
+    let saved = save_provider(api.address, "Elsewhere", &provider.base_url);
+    assign_tasks(api.address, &saved, &CONVERSATION_TASKS);
+    let (client, mut socket) = open_conversation(api.address);
+    assert!(
+        provider.holds(1, Duration::from_secs(10)),
+        "the correction never reached the provider:\n{}",
+        report(&api)
+    );
+    // The drive stops answering.
+    let hung = notes_dir.join("hung.md");
+    fifo(&hung);
+    let held = take_every_blocking_thread(api.address);
+
+    api.close_stdin(); // the desktop app is closing
+    let closed = Instant::now();
+    let close = client.block_on(socket.closing());
+    sleep_until(closed + CLOSE_GRACE + NOTE_HELD);
+    let answered_again = std::time::SystemTime::now();
+    answer_again(&hung);
+    let status = api.wait_exit(APP_EXIT.saturating_sub(closed.elapsed()));
+    let took = closed.elapsed();
+    drop(held);
+    let _ = fs::remove_file(&hung);
+
+    assert_eq!(
+        close.close_code(),
+        Some(1012),
+        "{close:?}\n{}",
+        report(&api)
+    );
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {APP_EXIT:?} after its stdin closed (the desktop app kills it \
+             then):\n{}",
+            report(&api)
+        );
+    };
+    assert!(
+        status.success(),
+        "{status} after {took:?}:\n{}",
+        report(&api)
+    );
+    let written = api.api_log();
+    assert!(
+        written.contains("Application shutdown complete."),
+        "{}",
+        report(&api)
+    );
+    let notes = learning_support::notes(&notes_dir);
+    let [(_, body)] = &notes[..] else {
+        panic!(
+            "one note in the learning folder, {} found:\n{}",
+            notes.len(),
+            report(&api)
+        );
+    };
+    assert!(body.contains("**You:** I have went to the beach"), "{body}");
+    // Not vacuous: the note waited for the drive, and the router was killed, not let go.
+    let note = &learning_support::note_paths(&notes_dir)[0];
+    let modified = fs::metadata(note)
+        .and_then(|metadata| metadata.modified())
+        .expect("the note's time");
+    assert!(
+        modified + Duration::from_millis(500) >= answered_again,
+        "the note was written before the drive answered again: it did not wait"
+    );
+    assert!(
+        gone_within(router, DIE_WITHIN),
+        "the router outlived the api"
+    );
+    assert_eq!(
+        setup.engines().terminations(Engine::Router).len(),
+        1,
+        "the router was never asked to stop (no SIGTERM)\n{}",
+        report(&api)
+    );
+}
+
+/// `docker stop` (SIGTERM) on the worst the signal's shutdown meets, in local mode (the lifeline
+/// held open, so that only the signal stops the api):
+/// - the drive hung (every blocking thread waits on it) until 16 s in, so that requests hang past
+///   the conversations' 12 s;
+/// - a router deaf to SIGTERM, killed after its 5 s grace (12 + 5 s);
+/// - another program holding the settings database's write lock, and a save of the learner's
+///   profile queued behind the hung drive: it runs once the drive answers (16 s), and waits on
+///   the lock with the api's one connection for SQLite's 5 s busy timeout, as the database is
+///   closed (Task 12 waited it out: 21 s);
+/// - reads that never end (a second FIFO), so that the runtime's own close waits its whole 1 s.
+///
+/// The api still exits 0 within Docker's 20 s: its shutdown ends by 18 s
+/// (`SIGNAL_SHUTDOWN` less `RUNTIME_CLOSE`), and the runtime's close fits in the last second.
+#[cfg(unix)]
+#[test]
+#[allow(clippy::too_many_lines, reason = "one scenario, step by step")]
+fn sigterm_keeps_its_19_s_with_the_runtime_close_inside() {
+    use vt_api::server::{RUNTIME_CLOSE, SIGNAL_SHUTDOWN};
+
+    /// When the drive answers again, after the signal.
+    const DRIVE_BACK: Duration = Duration::from_secs(16);
+
+    let folder = TempDir::new().expect("a temporary folder");
+    let notes_dir = folder.path().join("notes");
+    fs::create_dir_all(&notes_dir).expect("the learning folder");
+    let setup = ApiSetup::new(folder.path(), true);
+    setup
+        .engines()
+        .configure(Engine::Router, &serde_json::json!({"deaf": true}));
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let Some(router) = setup.engines().running_pid(Engine::Router) else {
+        panic!("the router never ran:\n{}", report(&api));
+    };
+    // Reads that never end: their threads outlive the shutdown.
+    let forever = notes_dir.join("forever.md");
+    fifo(&forever);
+    let endless: Vec<TcpStream> = (0..4)
+        .map(|_| send_unread(api.address, "/v1/library/file?path=forever.md"))
+        .collect();
+    thread::sleep(Duration::from_millis(300));
+    // The drive stops answering.
+    let hung = notes_dir.join("hung.md");
+    fifo(&hung);
+    let held = take_every_blocking_thread(api.address);
+    // Another program holds the database's write lock; a save waits, queued.
+    let holder = rusqlite::Connection::open(setup.database()).expect("another connection");
+    holder
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("the database's write lock");
+    let save = send_unread_json(
+        api.address,
+        "PUT",
+        "/v1/learner",
+        &serde_json::json!({"level": "B2", "explanations": "english"}),
+    );
+    thread::sleep(Duration::from_millis(300));
+
+    api.signal("TERM"); // docker stop
+    let signalled = Instant::now();
+    sleep_until(signalled + DRIVE_BACK);
+    answer_again(&hung);
+    let status = api.wait_exit(DOCKER_STOP_GRACE.saturating_sub(signalled.elapsed()));
+    let took = signalled.elapsed();
+    drop((held, endless, save, holder));
+    for path in [&hung, &forever] {
+        let _ = fs::remove_file(path);
+    }
+
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {DOCKER_STOP_GRACE:?} after SIGTERM (Docker kills it then):\n{}",
+            report(&api)
+        );
+    };
+    assert!(
+        status.success(),
+        "{status} after {took:?}:\n{}",
+        report(&api)
+    );
+    let written = api.api_log();
+    assert!(
+        written.contains("Application shutdown complete."),
+        "{}",
+        report(&api)
+    );
+    assert!(written.contains(&finished(api.pid())), "{}", report(&api));
+    // Not vacuous: requests hung past the conversations' 12 s, the router got its grace, and the
+    // runtime's close its second.
+    assert!(
+        written
+            .lines()
+            .any(|line| line.contains(" ERROR ") && line.contains(GRACEFUL_TIMEOUT)),
+        "{}",
+        report(&api)
+    );
+    let least = GRACEFUL_SHUTDOWN
+        + Duration::from_secs_f64(vt_api::services::engines::STOP_GRACE_S)
+        + RUNTIME_CLOSE;
+    assert!(least <= SIGNAL_SHUTDOWN);
+    assert!(
+        took >= least.saturating_sub(Duration::from_millis(500)),
+        "the api exited after {took:?}: the router's grace and the runtime's close were not both \
+         given"
+    );
+    assert!(
+        gone_within(router, DIE_WITHIN),
+        "the router outlived the api"
+    );
+}
+
+/// Task 2's audit: a second Ctrl-C quits at once (`main.rs`' forced quit "drops the shutdown
+/// where it waits: what the container opened is closed then, and the runtime's end cancels the
+/// rest"), even while a save waits on another program's lock of the settings database. The
+/// database's close in `Resources`' drop must not wait out SQLite's 5 s busy timeout: the brief
+/// has that drop end by the deadline, and `SIGNAL_SHUTDOWN` counts everything from the first
+/// Ctrl-C (a second one pressed late would otherwise end past it).
+#[cfg(unix)]
+#[test]
+fn a_second_ctrl_c_quits_at_once_while_a_save_waits_on_the_database() {
+    use vt_api::server::RUNTIME_CLOSE;
+
+    let folder = TempDir::new().expect("a temporary folder");
+    let setup = ApiSetup::new(folder.path(), true);
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    // Another program holds the database's write lock; a save waits on it.
+    let holder = rusqlite::Connection::open(setup.database()).expect("another connection");
+    holder
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("the database's write lock");
+    let save = send_unread_json(
+        api.address,
+        "PUT",
+        "/v1/learner",
+        &serde_json::json!({"level": "B2", "explanations": "english"}),
+    );
+    let saving = Instant::now();
+    thread::sleep(Duration::from_millis(300));
+    api.signal("INT");
+    assert!(
+        wait_for(Duration::from_secs(5), || api
+            .api_log()
+            .contains(SHUTTING_DOWN)),
+        "{}",
+        api.report()
+    );
+
+    api.signal("INT"); // the second: quit now
+    let again = Instant::now();
+    let exited = api.wait_exit(Duration::from_secs(10));
+    let (took, since_the_save) = (again.elapsed(), saving.elapsed());
+    drop((save, holder));
+
+    assert!(
+        exited.is_some(),
+        "the api still runs {took:?} after a second Ctrl-C:\n{}",
+        api.report()
+    );
+    let most = RUNTIME_CLOSE + Duration::from_secs(1);
+    assert!(
+        took <= most,
+        "the api exited {took:?} after the second Ctrl-C, {since_the_save:?} after the save began \
+         waiting on the database's lock: the forced quit's database close waited for it (SQLite's \
+         5 s busy timeout), not {most:?} at most\n{}",
+        api.report()
+    );
+    assert!(
+        api.api_log().contains(&finished(api.pid())),
+        "{}",
+        api.report()
     );
 }

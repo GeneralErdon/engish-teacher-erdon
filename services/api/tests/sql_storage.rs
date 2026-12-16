@@ -30,9 +30,11 @@
 
 mod support;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -47,7 +49,8 @@ use tempfile::TempDir;
 use vt_api::adapters::secret_box::{SecretBox, derive_key};
 use vt_api::adapters::secret_key::{KeySource, MasterKey};
 use vt_api::adapters::sql::database::{
-    Database, DatabaseError, LEGACY_SUFFIX, open_database, sqlite_path, write_single_row,
+    Database, DatabaseError, LEGACY_SUFFIX, move_aside_with, open_database, sqlite_path,
+    write_single_row,
 };
 use vt_api::adapters::sql::learner_profile::SqlLearnerProfileRepository;
 use vt_api::adapters::sql::llm_config::{SqlLlmConfigRepository, key_context};
@@ -954,6 +957,304 @@ fn a_v02_files_shm_moves_aside_with_it() {
         fs::read(&taken).expect("the earlier file"),
         b"an earlier v0.2 file"
     );
+}
+
+// ---------------------------------------------------------------- a v0.2 file another program holds
+//
+// Upgrading from v0.2 on Windows (Review Focus 4 of milestone 5): the v0.2 api still running, or
+// an antivirus scanning the file, holds it, and Windows refuses to rename a file held without
+// `FILE_SHARE_DELETE`. The move aside tries again every 250 ms for up to 5 s, on the raw errors
+// that say another program holds the file (32 `ERROR_SHARING_VIOLATION`, 33
+// `ERROR_LOCK_VIOLATION`, 5 `ERROR_ACCESS_DENIED`) and on nothing else, and says so once. The
+// fakes below refuse through `move_aside_with`'s rename and record its sleeps: no test waits.
+// They give the raw codes on every system, so the rule is read from the raw code, not from the
+// system the api runs on.
+
+/// How often a held file is tried again, and for how long at most.
+const HELD_RETRY_EVERY: Duration = Duration::from_millis(250);
+const HELD_RETRY_FOR: Duration = Duration::from_secs(5);
+
+/// Windows' raw errors for a file another program holds.
+const SHARING_VIOLATION: i32 = 32;
+const LOCK_VIOLATION: i32 = 33;
+const ACCESS_DENIED: i32 = 5;
+
+/// One call `move_aside_with` made: a rename (from, to), or a sleep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MoveStep {
+    Rename(PathBuf, PathBuf),
+    Sleep(Duration),
+}
+
+/// The warning of the first refusal, in the brief's words.
+fn in_use_warning(path: &Path, refusal: &io::Error) -> String {
+    format!(
+        "The settings database {} is in use by another program ({refusal}); trying again for up \
+         to 5 s.",
+        path.display()
+    )
+}
+
+/// `move_aside_with` on `path`, its renames going through `rename` (after being recorded), its
+/// sleeps recorded and not slept: what it returned, every step in order, and its logs.
+fn move_aside_recorded(
+    path: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> (io::Result<PathBuf>, Vec<MoveStep>, Logs) {
+    let steps = RefCell::new(Vec::new());
+    let (moved, logs) = capture(|| {
+        move_aside_with(
+            path,
+            |from, to| {
+                steps
+                    .borrow_mut()
+                    .push(MoveStep::Rename(from.to_owned(), to.to_owned()));
+                rename(from, to)
+            },
+            |pause| steps.borrow_mut().push(MoveStep::Sleep(pause)),
+        )
+    });
+    (moved, steps.into_inner(), logs)
+}
+
+#[test]
+fn a_held_file_is_retried_then_moved() {
+    // The v0.2 api lets the file go after two refusals: the third try moves it.
+    let folder = TempDir::new().expect("a temporary folder");
+    let path = folder.path().join(DATABASE_FILE);
+    let aside = with_suffix(&path, LEGACY_SUFFIX);
+    let old = noise(16 * 1024, 13);
+    fs::write(&path, &old).expect("the v0.2 file");
+    let mut refusals = 2;
+
+    let (moved, steps, logs) = move_aside_recorded(&path, |from, to| {
+        if from == path && refusals > 0 {
+            refusals -= 1;
+            return Err(io::Error::from_raw_os_error(SHARING_VIOLATION));
+        }
+        fs::rename(from, to)
+    });
+
+    assert_eq!(
+        moved.as_ref().ok(),
+        Some(&aside),
+        "not moved after two refusals: {moved:?}; steps {steps:?}\n{}",
+        logs.text()
+    );
+    assert_eq!(
+        steps,
+        [
+            MoveStep::Rename(path.clone(), aside.clone()),
+            MoveStep::Sleep(HELD_RETRY_EVERY),
+            MoveStep::Rename(path.clone(), aside.clone()),
+            MoveStep::Sleep(HELD_RETRY_EVERY),
+            MoveStep::Rename(path.clone(), aside.clone()),
+        ],
+        "tried, then again every {HELD_RETRY_EVERY:?}, to the same name"
+    );
+    assert_eq!(fs::read(&aside).expect("the file moved aside"), old);
+    assert!(!path.exists(), "the v0.2 file is still in place");
+    let warnings = logs.at("WARN");
+    assert_eq!(
+        warnings.len(),
+        1,
+        "one warning, on the first refusal:\n{}",
+        logs.text()
+    );
+    let expected = in_use_warning(&path, &io::Error::from_raw_os_error(SHARING_VIOLATION));
+    assert!(
+        warnings[0].contains(&expected),
+        "the warning says neither which file nor why it waits:\n{}\nexpected: {expected}",
+        warnings[0]
+    );
+}
+
+#[test]
+fn a_file_held_past_5_s_fails_the_start_with_the_reason() {
+    // Held for good, with each of the three refusals in turn: tried every 250 ms for 5 s, then
+    // the last refusal is the error, which `open_database` gives as its file error (the start
+    // fails naming the file and the system's reason). The file stays where it is.
+    let folder = TempDir::new().expect("a temporary folder");
+    let path = folder.path().join(DATABASE_FILE);
+    let old = noise(4 * 1024, 14);
+    fs::write(&path, &old).expect("the v0.2 file");
+    let codes = [SHARING_VIOLATION, LOCK_VIOLATION, ACCESS_DENIED];
+    let mut refused = Vec::new();
+
+    let (moved, steps, logs) = move_aside_recorded(&path, |_, _| {
+        let code = codes[refused.len() % codes.len()];
+        refused.push(code);
+        Err(io::Error::from_raw_os_error(code))
+    });
+
+    let Err(error) = moved else {
+        panic!("moved although every rename was refused: {moved:?}");
+    };
+    assert_eq!(
+        error.raw_os_error(),
+        refused.last().copied(),
+        "the error is not the last refusal: {error} (refused {refused:?})"
+    );
+    let sleeps: Vec<Duration> = steps
+        .iter()
+        .filter_map(|step| match step {
+            MoveStep::Sleep(pause) => Some(*pause),
+            MoveStep::Rename(..) => None,
+        })
+        .collect();
+    assert!(
+        sleeps.iter().all(|pause| *pause == HELD_RETRY_EVERY),
+        "every pause is {HELD_RETRY_EVERY:?}: {sleeps:?}"
+    );
+    let waited: Duration = sleeps.iter().sum();
+    assert!(
+        waited > HELD_RETRY_FOR.saturating_sub(HELD_RETRY_EVERY) && waited <= HELD_RETRY_FOR,
+        "it waited {waited:?} in all, not up to {HELD_RETRY_FOR:?}"
+    );
+    assert_eq!(
+        refused.len(),
+        sleeps.len() + 1,
+        "a try after every pause, and none without one: {steps:?}"
+    );
+    assert!(
+        matches!(steps.last(), Some(MoveStep::Rename(..))),
+        "it slept after its last try: {steps:?}"
+    );
+    assert_eq!(fs::read(&path).expect("the v0.2 file"), old);
+    assert!(!with_suffix(&path, LEGACY_SUFFIX).exists());
+    let warnings = logs.at("WARN");
+    assert_eq!(
+        warnings.len(),
+        1,
+        "one warning, on the first refusal:\n{}",
+        logs.text()
+    );
+    let expected = in_use_warning(&path, &io::Error::from_raw_os_error(SHARING_VIOLATION));
+    assert!(warnings[0].contains(&expected), "{}", warnings[0]);
+}
+
+#[test]
+fn other_errors_are_not_retried() {
+    // A refusal that is not "another program holds it" fails at once: no pause, no warning.
+    let cases = [
+        ("not found (2)", io::Error::from_raw_os_error(2)),
+        ("13", io::Error::from_raw_os_error(13)),
+        ("the disk is full (112)", io::Error::from_raw_os_error(112)),
+        (
+            "permission denied without a raw code",
+            io::Error::new(io::ErrorKind::PermissionDenied, "refused"),
+        ),
+        ("another error", io::Error::other("something else")),
+    ];
+    for (name, refusal) in cases {
+        let folder = TempDir::new().expect("a temporary folder");
+        let path = folder.path().join(DATABASE_FILE);
+        let old = noise(4 * 1024, 15);
+        fs::write(&path, &old).expect("the v0.2 file");
+        let (raw, kind) = (refusal.raw_os_error(), refusal.kind());
+        let mut refusal = Some(refusal);
+
+        let (moved, steps, logs) = move_aside_recorded(&path, |_, _| {
+            Err(refusal
+                .take()
+                .unwrap_or_else(|| io::Error::other("tried again")))
+        });
+
+        let Err(error) = moved else {
+            panic!("{name}: moved although the rename was refused");
+        };
+        assert_eq!(
+            (error.raw_os_error(), error.kind()),
+            (raw, kind),
+            "{name}: not the refusal: {error}"
+        );
+        assert_eq!(
+            steps,
+            [MoveStep::Rename(
+                path.clone(),
+                with_suffix(&path, LEGACY_SUFFIX)
+            )],
+            "{name}: tried again"
+        );
+        assert_eq!(
+            logs.at("WARN"),
+            Vec::<String>::new(),
+            "{name}: {}",
+            logs.text()
+        );
+        assert_eq!(fs::read(&path).expect("the v0.2 file"), old, "{name}");
+    }
+}
+
+/// A real hold on Windows: the file opened by another handle without `FILE_SHARE_DELETE`, let go
+/// after 1 s. The start waits for it, says why once, then moves it aside intact and makes a fresh
+/// database. Two holds: SQLite's own (read and write shared, as the v0.2 api held it), and none
+/// shared at all (`share_mode(0)`, as a scanner may hold it), which also refuses the start's read
+/// of the file's first bytes.
+#[cfg(windows)]
+#[test]
+fn a_v02_file_held_without_share_delete_is_moved_once_released() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    const FILE_SHARE_READ: u32 = 0x1;
+    const FILE_SHARE_WRITE: u32 = 0x2;
+    const RELEASED_AFTER: Duration = Duration::from_secs(1);
+    let holds = [
+        ("as SQLite holds it", FILE_SHARE_READ | FILE_SHARE_WRITE),
+        ("shared with nobody", 0),
+    ];
+    for (name, share) in holds {
+        let folder = TempDir::new().expect("a temporary folder");
+        let path = folder.path().join(DATABASE_FILE);
+        let aside = with_suffix(&path, LEGACY_SUFFIX);
+        let old = noise(16 * 1024, 16);
+        fs::write(&path, &old).expect("the v0.2 file");
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(&path)
+            .expect("the v0.2 file, held");
+        let releasing = std::thread::spawn(move || {
+            std::thread::sleep(RELEASED_AFTER);
+            drop(held);
+        });
+
+        let started = Instant::now();
+        let (opened, logs) = capture(|| open_database(&url_of(&path), &master()));
+        let took = started.elapsed();
+        releasing.join().expect("the hold is let go");
+
+        let database = opened.unwrap_or_else(|error| panic!("{name}: the start failed: {error}"));
+        database.close();
+        assert!(
+            took >= RELEASED_AFTER.saturating_sub(HELD_RETRY_EVERY) && took < HELD_RETRY_FOR,
+            "{name}: opened after {took:?}, the file held for {RELEASED_AFTER:?}"
+        );
+        assert_eq!(
+            fs::read(&aside).expect("the file moved aside"),
+            old,
+            "{name}"
+        );
+        assert!(
+            fs::read(&path).expect("the new file").starts_with(HEADER),
+            "{name}: not a fresh SQLite file"
+        );
+        let warnings = logs.at("WARN");
+        assert_eq!(warnings.len(), 2, "{name}:\n{}", logs.text());
+        assert!(
+            warnings[0].contains(&format!(
+                "The settings database {} is in use by another program (",
+                path.display()
+            )) && warnings[0].contains("); trying again for up to 5 s."),
+            "{name}: the first warning does not say why the start waits: {}",
+            warnings[0]
+        );
+        assert!(
+            warnings[1].contains(&aside.display().to_string()),
+            "{name}: the second warning does not say where the file went: {}",
+            warnings[1]
+        );
+    }
 }
 
 #[test]
