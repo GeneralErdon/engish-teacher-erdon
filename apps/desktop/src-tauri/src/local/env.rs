@@ -60,8 +60,6 @@ pub fn api_environment(paths: &ApiPaths, port: u16) -> Vec<(String, String)> {
             shown(&paths.data_dir.join("models")),
         ),
         ("VT_KEYRING", "true".to_owned()),
-        ("PYTHONUTF8", "1".to_owned()),
-        ("PYTHONDONTWRITEBYTECODE", "1".to_owned()),
     ]
     .into_iter()
     .map(|(name, value)| (name.to_owned(), value))

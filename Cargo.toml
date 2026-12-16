@@ -19,6 +19,10 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 
+# Debug builds check multi-GB model downloads with SHA-256: optimised, or it takes minutes.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = true

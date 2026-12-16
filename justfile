@@ -242,11 +242,13 @@ desktop:
 engines:
     uv run --no-project scripts/engines.py fetch --dest .engines
 
-# The all-in-one app in a Tauri dev window: it starts the api (`uv run vt-api`) and the pinned
-# engines itself, as the installed app does. Models download on its first run.
+# The all-in-one app in a Tauri dev window: it starts the api (this repository's debug vt-api,
+# built first and found through `cargo metadata`, as VT_DEV_API_BIN) and the pinned engines
+# itself, as the installed app does. Models download on its first run.
 [group('dev')]
 desktop-local: engines
-    pnpm --filter {{ desktop }} tauri dev --features local-backend
+    cargo build -p vt-api --locked
+    uv run --no-project python -c "import json, os, subprocess, sys; target = json.loads(subprocess.run(['cargo', 'metadata', '--no-deps', '--format-version', '1'], capture_output=True, text=True, check=True).stdout)['target_directory']; os.environ['VT_DEV_API_BIN'] = os.path.join(target, 'debug', 'vt-api.exe' if os.name == 'nt' else 'vt-api'); sys.exit(subprocess.run('pnpm --filter {{ desktop }} tauri dev --features local-backend', shell=True).returncode)"
 
 # Installers for the current OS (CI builds Windows, Linux and Android)
 [group('release')]
