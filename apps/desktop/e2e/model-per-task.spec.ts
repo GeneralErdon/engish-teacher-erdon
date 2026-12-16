@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -10,13 +11,15 @@ import {
   type APIResponse,
   type Locator,
   type Page,
+  type TestInfo,
 } from '@playwright/test'
 
 import type { components } from '../src/generated/api.js'
 import {
   apiEnvironment,
+  databasePath,
   freePort,
-  seedV0003Database,
+  seedV02Database,
   startApi,
   stopProcess,
   waitForHealth,
@@ -61,6 +64,13 @@ const SAVED = 'Saved. It applies from the next conversation.'
 const CORRECTIONS_FAILED =
   'Corrections are unavailable: The provider rejected the API key (HTTP 401). ' +
   'Check the Corrections task in Settings → Language model.'
+
+/** Added to voice-tutor 0.2's settings database's name when the api moves it aside. */
+const V02_SUFFIX = '.sqlcipher-v0.2'
+/** The first bytes of every SQLite 3 database. */
+const SQLITE_HEADER = 'SQLite format 3\0'
+/** A note the learner wrote in the folder themselves, with no front matter. */
+const MY_NOTES = '# My notes\n\nPhrasal verbs to practise: look up, give up, carry on.\n'
 
 /** The run's copy of the built UI, made by `global-setup.ts`. */
 function builtUi(): string {
@@ -123,8 +133,8 @@ test.afterEach(async ({ request }) => {
 })
 
 test.afterAll(async () => {
-  // Anti-goal: a key in a log line. The api's log as its process wrote it (uvicorn's access log,
-  // the warnings of failed corrections), which CI also uploads when a flow fails.
+  // Anti-goal: a key in a log line. The api's log as its process wrote it (its access lines, in
+  // uvicorn's format, the warnings of failed corrections), which CI also uploads when a flow fails.
   const shared = process.env.VT_E2E_API_LOG
   if (!shared) throw new Error('VT_E2E_API_LOG is not set: run the tests with `just e2e`.')
   const logs = await Promise.all([shared, ...apiLogs].map((file) => readFile(file, 'utf8')))
@@ -133,80 +143,91 @@ test.afterAll(async () => {
   expect(logs.flatMap((text, index) => keysIn(text, `api log ${String(index)}`))).toEqual([])
 })
 
-test('upgrade keeps a saved provider working', async ({ page }, testInfo) => {
-  // A second api, on its own database: building it and starting the api take a while.
+test('a v0.2 database is moved aside and the settings start fresh', async ({ page }, testInfo) => {
+  // An api of its own, started twice on its own folder.
   test.setTimeout(120_000)
   const wiremock = wiremockUrl()
-  const cloud = `${wiremock}/cloud`
-  const model = 'gpt-oss:120b'
-  const key = testKey('olla')
-  // The key must survive the migration: the chat stubs answer only a request that carries it.
-  const authorization = `Bearer ${key}`
+  const environment = `${wiremock}/env/v1`
   await stub(
-    ollamaTags(cloud, [model, 'qwen3-coder:480b']),
-    openaiChat({ root: `${cloud}/v1`, model, task: 'conversation', answer: REPLY, authorization }),
     openaiChat({
-      root: `${cloud}/v1`,
-      model,
+      root: environment,
+      model: ENVIRONMENT_MODEL,
+      task: 'conversation',
+      answer: REPLY,
+    }),
+    openaiChat({
+      root: environment,
+      model: ENVIRONMENT_MODEL,
       task: 'corrections',
       answer: noMistakes(MESSAGE),
-      authorization,
     }),
-    openaiChat({ root: `${cloud}/v1`, model, task: 'test', answer: 'Hello!', authorization }),
   )
 
-  // Ollama Cloud saved and active before the provider registry (revision 0003), with its key.
-  const workDir = await mkdtemp(path.join(tmpdir(), 'vt-e2e-v0003-'))
-  const port = await freePort()
-  const base = `http://127.0.0.1:${String(port)}`
-  const env = apiEnvironment({ port, workDir, wiremockUrl: wiremock, uiDir: builtUi() })
+  // voice-tutor 0.2's settings, encrypted whole with SQLCipher, and a note of the learner's own.
+  const workDir = await mkdtemp(path.join(tmpdir(), 'vt-e2e-v02-'))
+  const env = apiEnvironment({
+    port: await freePort(),
+    workDir,
+    wiremockUrl: wiremock,
+    uiDir: builtUi(),
+  })
+  const database = databasePath(env)
+  const aside = `${database}${V02_SUFFIX}`
+  const myNotes = path.join(workDir, 'notes', 'my-notes.md')
   await mkdir(testInfo.outputDir, { recursive: true })
-  const logFile = testInfo.outputPath('api-v0003.log')
-  apiLogs.push(logFile)
   try {
-    await seedV0003Database(env, workDir, {
-      active: 'ollama_cloud',
-      providers: [{ kind: 'ollama_cloud', base_url: cloud, model, api_key: key }],
-    })
-    const api = await startApi(env, workDir, logFile)
-    try {
-      await waitForHealth(base, api, logFile)
+    const seeded = await seedV02Database(env)
+    await mkdir(path.dirname(myNotes), { recursive: true })
+    await writeFile(myNotes, MY_NOTES, 'utf8')
 
+    const firstLog = testInfo.outputPath('api-v02.log')
+    await runApi(env, workDir, firstLog, testInfo, 'api log (v0.2 database)', async (base) => {
+      // Nothing of the old file is read: only the environment's provider, on both tasks.
       await openSettings(page, base)
-      const listed = providers(page).getByRole('listitem').filter({ hasText: 'Ollama Cloud' })
-      await expect(listed).toContainText(cloud)
-      await expect(listed).toContainText(`key …${key.slice(-4)}`)
-      await expect(chosen(providerSelect(page, 'Conversation'))).toHaveText('Ollama Cloud')
-      await expect(modelField(page, 'Conversation')).toHaveValue(model)
+      const listed = providers(page).getByRole('listitem')
+      await expect(listed).toHaveCount(1)
+      await expect(listed).toContainText(ENVIRONMENT)
+      await expect(listed).toContainText('built-in')
+      await expect(chosen(providerSelect(page, 'Conversation'))).toHaveText(ENVIRONMENT)
+      await expect(modelField(page, 'Conversation')).toHaveValue(ENVIRONMENT_MODEL)
       await expect(chosen(providerSelect(page, 'Corrections'))).toHaveText('Same as conversation')
-      await expect(taskRow(page, 'Corrections').getByRole('textbox')).toHaveCount(0)
 
+      // Practice runs on it.
       await openPractice(page, base)
-      await expect(page.getByText(`Ollama Cloud · ${model}`)).toBeVisible()
+      await expect(page.getByText(`${ENVIRONMENT} · ${ENVIRONMENT_MODEL}`)).toBeVisible()
       await say(page, MESSAGE)
       await expect(conversation(page)).toContainText(REPLY)
-      // Corrections follow the conversation: the same server and model check the message.
       await expect(conversation(page).getByText('Looks good')).toBeVisible()
+      const chats = (await turnChats()).map(
+        (logged) => `${new URL(logged.url, wiremock).pathname} ${String(jsonBody(logged).model)}`,
+      )
+      expect(chats).toEqual([
+        `/env/v1/chat/completions ${ENVIRONMENT_MODEL}`,
+        `/env/v1/chat/completions ${ENVIRONMENT_MODEL}`,
+      ])
+      // The learner closes the app: the conversation ends before the api stops.
+      await page.goto('about:blank')
+    })
 
-      // The first change after the upgrade, a rename with the key field left empty, keeps the
-      // key: the first save re-seals every key, and the test still reaches the server with it.
+    // The old file moved aside as it was, a new SQLite one in its place, said once in the log.
+    expect((await readFile(aside)).equals(seeded), `${aside} holds the v0.2 bytes`).toBe(true)
+    expect((await readFile(database)).subarray(0, SQLITE_HEADER.length).toString('latin1')).toBe(
+      SQLITE_HEADER,
+    )
+    expect(v02Warnings(await readFile(firstLog, 'utf8'), database)).toBe(1)
+    expect(await readFile(myNotes, 'utf8')).toBe(MY_NOTES)
+
+    // Started again on the same folder: the new file is kept, and nothing more is moved aside.
+    const secondLog = testInfo.outputPath('api-v02-restart.log')
+    const again = { ...env, VT_PORT: String(await freePort()) }
+    await runApi(again, workDir, secondLog, testInfo, 'api log (restarted)', async (base) => {
       await openSettings(page, base)
-      await providers(page).getByRole('button', { name: 'Edit Ollama Cloud' }).click()
-      const form = page.getByRole('form', { name: 'Edit Ollama Cloud' })
-      await expect(form.getByLabel('Base URL', { exact: true })).toHaveValue(cloud)
-      await form.getByLabel('Name', { exact: true }).fill('Ollama at work')
-      await form.getByRole('button', { name: 'Save' }).click()
-      await expect(form).toHaveCount(0)
-      const renamed = providers(page).getByRole('listitem').filter({ hasText: 'Ollama at work' })
-      await expect(renamed).toContainText(`key …${key.slice(-4)}`)
-      await expect(chosen(providerSelect(page, 'Conversation'))).toHaveText('Ollama at work')
-      const row = taskRow(page, 'Conversation')
-      await row.getByRole('button', { name: 'Test conversation' }).click()
-      await expect(row.getByText(/^Replied in \d+ ms$/)).toBeVisible()
-    } finally {
-      await stopProcess(api)
-      await testInfo.attach('api log (v0003 database)', { path: logFile })
-    }
+      await expect(providers(page).getByRole('listitem')).toHaveCount(1)
+    })
+    expect(existsSync(`${aside}.1`), `${aside}.1 exists`).toBe(false)
+    expect(v02Warnings(await readFile(secondLog, 'utf8'), database)).toBe(0)
+    expect((await readFile(aside)).equals(seeded), `${aside} holds the v0.2 bytes`).toBe(true)
+    expect(await readFile(myNotes, 'utf8')).toBe(MY_NOTES)
   } finally {
     await rm(workDir, { recursive: true, force: true })
   }
@@ -424,6 +445,39 @@ test('reset returns to the environment', async ({ page, request }) => {
     { task: 'material', provider_id: null, model: null, same_as_conversation: true },
   ])
 })
+
+// --- An api of a flow's own ---
+
+/**
+ * The api on `env` from `workDir`, its log in `logFile` (attached as `title`, and read by the
+ * anti-goal of `afterAll`), while `flow` runs against its origin; stopped after, even on a failure.
+ */
+async function runApi(
+  env: NodeJS.ProcessEnv,
+  workDir: string,
+  logFile: string,
+  testInfo: TestInfo,
+  title: string,
+  flow: (base: string) => Promise<void>,
+) {
+  const base = `http://127.0.0.1:${env.VT_PORT ?? ''}`
+  apiLogs.push(logFile)
+  const api = await startApi(env, workDir, logFile)
+  try {
+    await waitForHealth(base, api, logFile)
+    await flow(base)
+  } finally {
+    await stopProcess(api)
+    await testInfo.attach(title, { path: logFile })
+  }
+}
+
+/** How many times `log` says that the settings database `database` was voice-tutor 0.2's. */
+function v02Warnings(log: string, database: string): number {
+  return (
+    log.split(`The settings database ${database} is from voice-tutor 0.2 (SQLCipher)`).length - 1
+  )
+}
 
 // --- Settings → Language model ---
 
