@@ -43,6 +43,8 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 } # let a release age a week before adopting it
     commit-message: { prefix: "chore(deps)" }
+    # The api's build image moves with rust-toolchain.toml, bumped by hand.
+    ignore: [{ dependency-name: rust }]
   - package-ecosystem: docker-compose
     directory: /
     target-branch: develop

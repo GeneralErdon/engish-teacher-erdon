@@ -29,6 +29,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py314"
+# The api image's build stage runs it with Debian trixie's python3 (3.13).
+per-file-target-version = { "scripts/bundle_backend.py" = "py313" }
 src = ["packages/*/src", "services/*/src"]
 extend-exclude = ["apps/"]
 
@@ -85,11 +87,12 @@ testpaths = [
 ]
 # Tests that need Docker or the real engines run only on request: `just test-containers`,
 # `just test-ollama` and `just test-engines`.
-addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama and not engines"]
+addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama and not engines and not image"]
 markers = [
     "containers: needs Docker; starts containers with testcontainers (`just test-containers`)",
     "ollama: needs Docker and downloads a small Ollama model (`just test-ollama`)",
     "engines: runs the pinned llama-server and whisper-server from .engines (`just test-engines`)",
+    "image: builds (or takes VT_TEST_IMAGE) and runs the api's Docker image (`just test-image`)",
 ]
 filterwarnings = ["error"]
 strict = true

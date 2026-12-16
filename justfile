@@ -127,6 +127,12 @@ test-containers:
     uv run pytest -m "containers and not ollama"
     cargo test -p vt-api --locked --test containers_task_routing --test containers_notebook_flow --test containers_library_check -- --ignored
 
+# The api's Docker image, run (needs Docker): VT_TEST_IMAGE names one already built; without it,
+# services/api/Dockerfile is built as voice-tutor-api:test. Not part of `just test`.
+[group('quality')]
+test-image:
+    uv run pytest -m image scripts/tests/test_api_image.py
+
 # The api against the pinned llama.cpp and whisper.cpp engines (fetched first; downloads small
 # test models the first time). Not part of `just test`.
 [group('quality')]
