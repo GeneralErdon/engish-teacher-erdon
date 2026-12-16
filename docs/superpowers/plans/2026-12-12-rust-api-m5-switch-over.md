@@ -53,6 +53,13 @@ Further, for this milestone:
 - **Task 12 deletes every line of Python in the api.** After the switch-over is verified, the app's backend is Rust only.
 - **v0.2 upgrade paths** (Task 2's held v0.2 database, Task 4's NSIS cleanup) only serve the maintainer's own install. Each is kept only where it is cheap; otherwise a ruling drops it.
 
+## Carried from milestone 4
+
+Milestone 4's Execution record (`2026-12-12-rust-api-m4-local-mode.md`) holds its rulings and deferred minors. Two of its rulings land here:
+
+- **The engines' ports.** They are chosen once per api life (`free_port`: bind `:0`, release, the engine binds later), as Python chose them. The auditor confirmed the race with other programs (about 1e-4 per reservation under port churn; recognition's port can stay unbound for hours, until a whisper model is installed). An engine that cannot bind stays failed until the app restarts, and a program on that port would receive the router's key. Decide in this milestone: a new port per launch (the adapters read the base URL per request), or a ruling that keeps it.
+- **Downloads on a release build.** On the debug build the first run's downloads took about 4–5 s longer than Python's (dependencies unoptimised, each file's sha256 checked). Task 8's measurements include a first-run download on the release build; a real slowdown there is a finding.
+
 ## Global Constraints
 
 - **Everything in milestones 1–4's Global Constraints holds:**
