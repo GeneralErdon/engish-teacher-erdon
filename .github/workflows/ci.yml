@@ -311,9 +311,10 @@ jobs:
       - uses: $/.github/actions/setup-python
       - run: just test-ollama
 
-  # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models:
-  # the router serves Kokoro and a chat model behind its key, whisper.cpp transcribes, a killed
-  # engine comes back, and no engine outlives the api. Engines and models are cached by their pins.
+  # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models,
+  # for the Python and the Rust api: the router serves Kokoro and a chat model behind its key,
+  # whisper.cpp transcribes, a killed engine comes back, and no engine outlives the api. Engines
+  # and models are cached by their pins.
   engines:
     name: Engines · real llama.cpp and whisper.cpp
     runs-on: ubuntu-latest
@@ -328,8 +329,16 @@ jobs:
           path: |
             .engines
             ~/.cache/voice-tutor-test-models
-          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py', 'services/api/tests/engines_support/mod.rs') }}
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: engines-rs
+          workspaces: .
+          tauri-libraries: "false"
       - run: just test-engines
+      - name: The Rust api against the same engines
+        if: ${{ !cancelled() }}
+        run: just test-engines-rs
 
   # Windows ends engines through a job object, not a death signal: the process-lifetime tests run
   # there too (the api killed, its stdin closed), with the launcher's own tests.
@@ -347,10 +356,18 @@ jobs:
           path: |
             .engines
             ~/.cache/voice-tutor-test-models
-          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py', 'services/api/tests/engines_support/mod.rs') }}
       - run: uv run python scripts/engines.py fetch --dest .engines
       - run: uv run pytest -m engines -k lifetime services/api/tests/engines
       - run: uv run pytest services/api/tests/unit/test_local_processes.py
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: engines-rs
+          workspaces: .
+          tauri-libraries: "false"
+      - name: The Rust api's launcher and engine lifetimes
+        if: ${{ !cancelled() }}
+        run: cargo test -p vt-api --locked --test local_processes --test engines_lifetime -- --include-ignored
 
   # The security check that is about the pull request itself; the repository-wide scans
   # (security.yml, codeql.yml) run on release pull requests, pushes to master and weekly.

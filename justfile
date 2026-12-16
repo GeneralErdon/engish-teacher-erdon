@@ -133,6 +133,11 @@ test-containers:
 test-engines: engines
     uv run pytest -m engines services/api/tests/engines
 
+# The Rust api against the same pinned engines and test models (fetched first); not in `just test`
+[group('quality')]
+test-engines-rs: engines
+    cargo test -p vt-api --locked --test engines_contract --test engines_lifetime --test engines_probe --test engines_local_api -- --ignored
+
 # The real Ollama round trip (needs Docker; downloads the smallest chat model the first time)
 [group('quality')]
 test-ollama:
