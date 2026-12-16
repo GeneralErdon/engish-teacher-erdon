@@ -5,8 +5,9 @@ HTTP server that records every request:
 - llama.cpp: `llama-server` and its libraries (some of them links) in a folder `llama-bNNNNN/` of
   the Linux tarball, or at the top of the Windows zip;
 - whisper.cpp: `whisper-server` and its own copy of the ggml libraries, in a folder
-  `whisper-bin-ubuntu-x64/` (Linux tarball) or `Release/` (Windows zip);
-- python-build-standalone: a folder `python/`, in a tarball on both systems.
+  `whisper-bin-ubuntu-x64/` (Linux tarball) or `Release/` (Windows zip).
+
+The all-in-one app's api is Rust since milestone 5: `engines.toml` pins no CPython any more.
 """
 
 import ast
@@ -30,7 +31,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, override
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 import engines
 import pytest
@@ -39,12 +40,6 @@ REPO = Path(__file__).resolve().parents[2]
 PLATFORMS: tuple[engines.Platform, ...] = ("linux-x86_64", "windows-x86_64")
 LLAMA_SERVER = b"llama-server, the engine"
 WHISPER_SERVER = b"whisper-server, the engine"
-PYTHON = b"CPython"
-PYTHON_BINARY: dict[engines.Platform, str] = {
-    "linux-x86_64": "bin/python3",
-    "windows-x86_64": "python.exe",
-}
-"""Where python-build-standalone keeps the interpreter, inside its `python/` folder."""
 
 
 # ---------------------------------------------------------------- archives
@@ -220,11 +215,9 @@ def _manifest(
         llama_links[f"{llama_folder}libllama.so"] = "libllama.so.1"
         whisper[f"{whisper_folder}libwhisper.so.1.9.5"] = b"libwhisper"
         whisper_links[f"{whisper_folder}libwhisper.so.1"] = "libwhisper.so.1.9.5"
-    python = {f"python/{PYTHON_BINARY[platform]}": PYTHON, "python/Lib/os.py": b"# os"}
 
     llama_entry = _publish(mirror, platform, f"llama-{platform}", llama, llama_links)
     whisper_entry = _publish(mirror, platform, f"whisper-{platform}", whisper, whisper_links)
-    python_entry = mirror.publish(f"cpython-{platform}.tar.gz", _tar_gz(python))
 
     (other,) = (p for p in PLATFORMS if p != platform)
     elsewhere = {"url": f"{mirror.base_url}/{other}.zip", "sha256": "0" * 64}
@@ -232,7 +225,6 @@ def _manifest(
     return {
         "llama": {"version": "b1", platform: llama_entry, other: elsewhere},
         "whisper": {"version": "v1", "source": source, platform: whisper_entry, other: elsewhere},
-        "python": {"version": "3.14.0", platform: python_entry, other: elsewhere},
     }
 
 
@@ -306,7 +298,6 @@ def test_fetch_lays_out_each_engine_in_its_own_folder(
     assert (dest / "llama" / ggml).read_bytes() == b"ggml, built with llama.cpp"
     assert (dest / "whisper" / ggml).read_bytes() == b"ggml, built with whisper.cpp"
     assert (dest / "llama" / _lib(platform, "llama")).read_bytes() == b"libllama"
-    assert not (dest / "python").exists()  # only on request
     # This platform's two archives, once each: not the other platform's, nor the source.
     assert sorted(mirror.requests) == sorted(
         [mirror.path(manifest["llama"][platform]), mirror.path(manifest["whisper"][platform])]
@@ -326,23 +317,6 @@ def test_fetch_keeps_the_library_links_and_the_exec_bit(mirror: Mirror, tmp_path
     assert (dest / "whisper" / "libwhisper.so.1").read_bytes() == b"libwhisper"
     assert os.access(dest / "llama" / "llama-server", os.X_OK)
     assert os.access(dest / "whisper" / "whisper-server", os.X_OK)
-
-
-@pytest.mark.parametrize("platform", PLATFORMS)
-def test_fetch_lays_out_python_only_when_asked(
-    mirror: Mirror, tmp_path: Path, platform: engines.Platform
-) -> None:
-    manifest = _manifest(mirror, platform)
-    dest = tmp_path / "engines"
-
-    engines.fetch(manifest, dest, platform, only=("python",))
-
-    # The whole of `python/`, not only the folder that holds the interpreter.
-    assert (dest / "python" / PYTHON_BINARY[platform]).read_bytes() == PYTHON
-    assert (dest / "python" / "Lib" / "os.py").read_bytes() == b"# os"
-    assert not (dest / "llama").exists()
-    assert not (dest / "whisper").exists()
-    assert mirror.requests == [mirror.path(manifest["python"][platform])]
 
 
 def test_fetch_uses_the_cache(mirror: Mirror, tmp_path: Path) -> None:
@@ -469,7 +443,7 @@ def test_main_fetches_what_a_manifest_file_pins(mirror: Mirror, tmp_path: Path) 
             "--platform",
             "windows-x86_64",
             "--only",
-            "llama,whisper,python",
+            "llama,whisper",
             "--manifest",
             str(path),
         ]
@@ -478,14 +452,14 @@ def test_main_fetches_what_a_manifest_file_pins(mirror: Mirror, tmp_path: Path) 
     assert status == 0
     assert (dest / "llama" / "llama-server.exe").read_bytes() == LLAMA_SERVER
     assert (dest / "whisper" / "whisper-server.exe").read_bytes() == WHISPER_SERVER
-    assert (dest / "python" / "python.exe").read_bytes() == PYTHON
 
 
 def test_the_repository_manifest_pins_each_engine_for_both_platforms() -> None:
     manifest = engines.load_manifest(REPO / "engines.toml")
 
+    assert "python" not in manifest  # the api is Rust: no CPython ships
     digest = re.compile(r"[0-9a-f]{64}")
-    for engine in ("llama", "whisper", "python"):
+    for engine in ("llama", "whisper"):
         assert manifest[engine]["version"], engine
         for platform in PLATFORMS:
             archive = manifest[engine][platform]
@@ -503,12 +477,6 @@ def test_the_repository_manifest_pins_each_engine_for_both_platforms() -> None:
     assert source["url"].startswith("https://")
     assert manifest["whisper"]["version"] in source["url"]
     assert digest.fullmatch(source["sha256"])
-    # python-build-standalone: CPython 3.14, install_only
-    python = manifest["python"]
-    assert python["version"].startswith("3.14.")
-    for platform in PLATFORMS:
-        assert f"cpython-{python['version']}+" in unquote(python[platform]["url"]), platform
-        assert "install_only" in python[platform]["url"], platform
 
 
 # ---------------------------------------------------------------- audit: pins that change
@@ -761,10 +729,24 @@ def test_fetch_refuses_an_unknown_engine_before_downloading(mirror: Mirror, tmp_
     assert not (dest / "llama").exists()
 
 
+def test_python_is_no_longer_an_engine(mirror: Mirror, tmp_path: Path) -> None:
+    """The bundle builds the Rust api with Cargo: nothing fetches CPython."""
+    manifest = _manifest(mirror, "linux-x86_64")
+    dest = tmp_path / "engines"
+
+    assert engines.ENGINES == ("llama", "whisper")
+    with pytest.raises(ValueError, match="python"):
+        engines.fetch(manifest, dest, "linux-x86_64", only=("python",))
+
+    assert mirror.requests == []
+    assert not (dest / "python").exists()
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
         pytest.param(["--only", "llama,cuda"], id="unknown-engine"),
+        pytest.param(["--only", "llama,python"], id="python-is-gone"),
         pytest.param(["--only", ""], id="no-engine"),
         pytest.param(["--platform", "macos-arm64"], id="unknown-platform"),
     ],
