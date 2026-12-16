@@ -3,6 +3,7 @@
 
 pub(crate) mod background;
 pub mod downloads;
+pub mod engines;
 pub mod exercise_checks;
 pub mod folder_cache;
 pub mod learner;
