@@ -11,7 +11,7 @@
 //! fails.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
@@ -207,15 +207,43 @@ struct Running {
     activate: AtomicBool,
     /// Its files are being fetched: `files.download` has not returned.
     fetching: AtomicBool,
+    /// Who stops it first: [`DOWNLOADING`], [`CANCELLED`] or [`CLOSED`].
+    stopping: AtomicU8,
     files: Arc<dyn ModelFiles>,
     /// `true` once the task has ended.
     ended: watch::Receiver<bool>,
     task: OnceLock<AbortHandle>,
 }
 
+/// A download nobody stopped yet.
+const DOWNLOADING: u8 = 0;
+/// The learner's Cancel: its files go, even those kept for a resume, and a close waits for that.
+const CANCELLED: u8 = 1;
+/// The api's close: the task is aborted, and a resumable partial stays for the next launch.
+const CLOSED: u8 = 2;
+
 impl Running {
     fn ended(&self) -> bool {
         *self.ended.borrow()
+    }
+
+    /// Who stops it, `by` unless someone came first.
+    fn stopped_by(&self, by: u8) -> u8 {
+        self.stopping
+            .compare_exchange(DOWNLOADING, by, Ordering::SeqCst, Ordering::SeqCst)
+            .map_or_else(|first| first, |_| by)
+    }
+
+    fn abort(&self) {
+        if let Some(task) = self.task.get() {
+            // It may be telling the engines: they hear it out on their own task.
+            task.abort();
+        }
+    }
+
+    async fn wait(&self) {
+        let mut ended = self.ended.clone();
+        let _ = ended.wait_for(|ended| *ended).await;
     }
 }
 
@@ -618,10 +646,17 @@ impl SpeechService {
         Ok(to_wav(&pcm, OUTPUT_SAMPLE_RATE_HZ as u32))
     }
 
-    /// Stop the download in progress, so its files do not outlive the api; returns once its
-    /// cleanup is done.
+    /// Stop the download in progress, so it does not outlive the api; returns once it has
+    /// ended. Its partial stays, so the next launch resumes it (a resumable models folder); a
+    /// learner's Cancel already removing its files is waited for, not cut short.
     pub async fn close(&self) {
-        self.stop().await;
+        let Some(running) = self.running() else {
+            return;
+        };
+        if running.stopped_by(CLOSED) == CLOSED {
+            running.abort();
+        }
+        running.wait().await;
     }
 
     /// Abort the download's task at once, for an api dropped without its shutdown: the task is
@@ -1101,6 +1136,7 @@ impl SpeechService {
             entry,
             activate: AtomicBool::new(activate),
             fetching: AtomicBool::new(true),
+            stopping: AtomicU8::new(DOWNLOADING),
             files,
             ended: waiting,
             task: OnceLock::new(),
@@ -1215,20 +1251,19 @@ impl SpeechService {
 
     /// Cancel our download, and return once its task has ended and its files are cleaned up.
     /// A second call waits for the same end, never cutting the first one's cleanup short.
+    /// The learner's Cancel: the download's files go, even those kept for a resume, then its
+    /// task. After a close it only waits for the end.
     async fn stop(&self) {
         let Some(running) = self.running() else {
             return;
         };
-        if running.fetching.load(Ordering::SeqCst) {
-            // The learner's cancel: its files go, even those kept for a resume.
-            running.files.cancel().await;
+        if running.stopped_by(CANCELLED) == CANCELLED {
+            if running.fetching.load(Ordering::SeqCst) {
+                running.files.cancel().await;
+            }
+            running.abort();
         }
-        if let Some(task) = running.task.get() {
-            // It may be telling the engines: they hear it out on their own task.
-            task.abort();
-        }
-        let mut ended = running.ended.clone();
-        let _ = ended.wait_for(|ended| *ended).await;
+        running.wait().await;
     }
 
     /// The track's catalog with each model's state. A server that does not answer has nothing
