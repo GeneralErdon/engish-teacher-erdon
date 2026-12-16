@@ -325,7 +325,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-node
-      - uses: $/.github/actions/setup-python
+      - uses: $/.github/actions/setup-just
+      # `just engines` runs scripts/engines.py with `uv run --no-project`: setup-python's uv.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: 0.13.4 # keep in sync with .github/actions/setup-python
+      # `just e2e-local` builds the debug vt-api and vt-fake-engine the flows start.
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: e2e-local
+          workspaces: .
+          tauri-libraries: "false"
       # Its own key (it holds fewer files than the engines job's), starting from that cache.
       - name: The pinned engines and the test models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -163,6 +163,7 @@ e2e:
 # engines (just engines), models from a local Hugging Face mirror, Tauri stood in by a bridge
 [group('quality')]
 e2e-local: engines
+    cargo build -p vt-api --locked
     pnpm --filter {{ desktop }} build
     pnpm --filter {{ desktop }} exec playwright install chromium
     pnpm --filter {{ desktop }} e2e:local
