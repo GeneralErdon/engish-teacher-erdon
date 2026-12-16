@@ -1055,6 +1055,94 @@ async fn an_unwritable_preset_keeps_the_running_router() {
     h.finish().await;
 }
 
+/// A preset write that fails on a model change leaves no file the supervisor can trust (a full
+/// disk truncates it before the write fails), so the next change writes its preset even when it
+/// is the one the router had before the failure (the change undone: the model removed again);
+/// otherwise the kept router, restarted, reads a broken preset. Here the failed write leaves no
+/// file at all: the folder that stood in its place, which no write gets past, is removed.
+#[tokio::test(start_paused = true)]
+async fn a_change_back_after_a_failed_preset_write_rewrites_the_preset() {
+    let h = Harness::new();
+    h.models.set(router_only());
+    h.start().await;
+    h.running(&[Router]).await;
+    std::fs::remove_file(h.preset_file()).expect("the preset removed");
+    std::fs::create_dir(h.preset_file()).expect("a folder in its place");
+    h.models.set(serving(&[kokoro(), chat()], None));
+    models_changed(&h).await;
+    pass(Duration::from_mins(2)).await;
+    assert_eq!(
+        h.attempts(Router).len(),
+        1,
+        "the running router was not kept"
+    );
+    std::fs::remove_dir(h.preset_file()).expect("the folder removed");
+
+    h.models.set(router_only()); // back to the models the router serves
+    models_changed(&h).await;
+    pass(Duration::from_mins(2)).await;
+
+    assert_eq!(
+        std::fs::read_to_string(h.preset_file()).ok(),
+        Some(preset(&[kokoro()])),
+        "the change back did not rewrite the preset the failed write broke"
+    );
+    // The router crashes: its restart reads that preset.
+    h.running(&[Router]).await;
+    let launches = h.attempts(Router).len();
+    h.crash(Router, 1);
+    h.relaunched(Router, launches + 1).await;
+    assert_eq!(
+        h.attempts(Router)
+            .last()
+            .and_then(|attempt| attempt.preset.clone()),
+        Some(preset(&[kokoro()]))
+    );
+    h.finish().await;
+}
+
+/// A preset write that fails midway, as on a full disk: `/dev/full` stands where the file is, so
+/// opening and truncating it work and the write fails with `ENOSPC`. Whatever the change then
+/// does (the new preset written beside and moved over the file, or the change refused), the file
+/// the router reads at its next start is a whole preset, the old or the new one, never what a
+/// write through the file in place left (on a real disk: an empty or partial file). The router,
+/// crashed, restarts on it.
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn a_preset_write_that_fails_midway_leaves_the_router_a_whole_preset() {
+    let h = Harness::new();
+    h.models.set(router_only());
+    h.start().await;
+    h.running(&[Router]).await;
+    std::fs::remove_file(h.preset_file()).expect("the preset removed");
+    std::os::unix::fs::symlink("/dev/full", h.preset_file()).expect("a full disk in its place");
+    h.models.set(serving(&[kokoro(), chat()], None));
+
+    models_changed(&h).await;
+    pass(Duration::from_mins(2)).await;
+
+    let file = std::fs::symlink_metadata(h.preset_file()).expect("the preset's entry");
+    // Checked before it is read: reading `/dev/full` never ends.
+    assert!(
+        !file.file_type().is_symlink(),
+        "the preset was written in place, through the file: a write that fails midway (a full \
+         disk) leaves the router's preset truncated"
+    );
+    let wholes = [preset(&[kokoro()]), preset(&[kokoro(), chat()])];
+    let written = h.preset();
+    assert!(wholes.contains(&written), "a broken preset: {written:?}");
+    h.running(&[Router]).await;
+    let launches = h.attempts(Router).len();
+    h.crash(Router, 1);
+    h.relaunched(Router, launches + 1).await;
+    let read = h
+        .attempts(Router)
+        .last()
+        .and_then(|attempt| attempt.preset.clone());
+    assert_eq!(read, Some(written));
+    h.finish().await;
+}
+
 /// The speech service is already gone (the api is closing): `models_changed` returns at once and
 /// touches nothing.
 #[tokio::test(start_paused = true)]

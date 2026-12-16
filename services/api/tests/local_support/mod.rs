@@ -845,11 +845,13 @@ impl FakeModels {
     }
 }
 
-/// Ports from 40001 on, one per call.
+/// Ports from 40001 on, one per call; with `same_port_twice`, the second call answers the first
+/// port again.
 #[derive(Default)]
 pub struct FakePorts {
     given: Mutex<Vec<u16>>,
     none_left: AtomicBool,
+    same_port_twice: AtomicBool,
 }
 
 impl FakePorts {
@@ -863,7 +865,10 @@ impl FakePorts {
             return Err(io::Error::other("no free port"));
         }
         let mut given = lock(&self.given);
-        let port = 40_001 + u16::try_from(given.len()).expect("a few ports");
+        let port = match given.as_slice() {
+            [first] if self.same_port_twice.load(Ordering::SeqCst) => *first,
+            _ => 40_001 + u16::try_from(given.len()).expect("a few ports"),
+        };
         given.push(port);
         Ok(port)
     }
@@ -949,6 +954,9 @@ pub struct Options {
     pub run_dir: Option<PathBuf>,
     /// No port can be found.
     pub no_port: bool,
+    /// The port source answers its first port twice (`free_port` lets each port go, so the
+    /// system may hand the same one out again).
+    pub same_port_twice: bool,
 }
 
 pub struct Harness {
@@ -994,6 +1002,9 @@ impl Harness {
         let probe = Arc::new(FakeProbe::new(Arc::clone(&launcher)));
         let ports = Arc::new(FakePorts::default());
         ports.none_left.store(options.no_port, Ordering::SeqCst);
+        ports
+            .same_port_twice
+            .store(options.same_port_twice, Ordering::SeqCst);
         let keys = Arc::new(FakeKeys::default());
         let models = Arc::new(FakeModels::default());
         let (port, new_key) = (Arc::clone(&ports), Arc::clone(&keys));

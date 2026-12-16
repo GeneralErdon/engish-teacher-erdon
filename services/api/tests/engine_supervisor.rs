@@ -286,6 +286,43 @@ async fn ports_and_key_are_chosen_once_when_the_supervisor_is_made() {
     h.finish().await;
 }
 
+/// The ports come from a source that lets each go (`free_port`), so it may answer the same port
+/// twice: the router and recognition still get ports of their own, never one between them (the
+/// second engine could not listen, and the router's key would reach recognition's requests).
+#[tokio::test(start_paused = true)]
+async fn the_engines_get_ports_of_their_own_when_the_source_repeats_one() {
+    let h = Harness::with(Options {
+        same_port_twice: true,
+        ..Options::default()
+    });
+
+    let ports = ENGINES.map(|engine| h.port(engine));
+    assert_ne!(
+        ports[0],
+        ports[1],
+        "the router and recognition share a port (given: {:?})",
+        h.ports.given()
+    );
+    for port in ports {
+        assert!(
+            h.ports.given().contains(&port),
+            "{port} is not the source's"
+        );
+    }
+
+    h.start().await;
+    h.running(&ENGINES).await;
+    assert_eq!(
+        only(&h.attempts(Router)).value_of("--port").to_str(),
+        Some(ports[0].to_string().as_str())
+    );
+    assert_eq!(
+        only(&h.attempts(Recognition)).value_of("--port").to_str(),
+        Some(ports[1].to_string().as_str())
+    );
+    h.finish().await;
+}
+
 #[test]
 fn a_port_that_cannot_be_found_stops_the_supervisor() {
     let refused = Harness::build(Options {
