@@ -90,9 +90,10 @@ impl RunningApi {
     }
 
     /// Stops taking connections, lets the open requests and conversations finish for up to
-    /// [`GRACEFUL_SHUTDOWN`] (then cancels them; their notes are written then), then closes the
-    /// note-taker and the speech service together (each within the note-taker's writes grace),
-    /// then what the container opened.
+    /// [`GRACEFUL_SHUTDOWN`] (then cancels them; their notes are written then) while the engines
+    /// still run, then closes the note-taker and the model downloads together (each within the
+    /// note-taker's writes grace) with the engines stopping beside them, then what the container
+    /// opened.
     ///
     /// # Errors
     /// Serving had stopped with an error.
@@ -149,8 +150,9 @@ impl RunningApi {
         }
         tracing::info!("Waiting for application shutdown.");
         // The notes of conversations cut short are written while the note-taker stops (its
-        // answered writes finish) and a running download stops and its files are cleaned up,
-        // before the clients and the database close: 12 + 1 + 5 s at worst.
+        // answered writes finish) and the downloads stop, before the clients and the database
+        // close; the engines stop beside them (terminated, killed after 5 s, reaped): 12 + 1 + 5
+        // s at worst, plus the reap. Nothing here needs the engines any more.
         tokio::join!(
             notes_written(NOTES_GRACE),
             notebook.close(),

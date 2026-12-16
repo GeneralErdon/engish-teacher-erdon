@@ -105,20 +105,46 @@ pub struct Resources {
     running: Option<Running>,
     /// Local mode: the engines, killed when dropped.
     engines: Option<Arc<EngineSupervisor>>,
+    /// Local mode: the first run's downloads.
+    setup: Option<Arc<SetupService>>,
+    /// Local mode: a local chat model's download.
+    local_models: Option<Arc<LocalModelsService>>,
     /// Local mode: what forks the engines, dropped last (on Linux its end kills what it forked).
     _spawner: Option<Arc<Spawner>>,
 }
 
 impl Resources {
-    /// Stops a model download and waits for its cleanup, for up to [`WRITES_GRACE`]: the
-    /// shutdown runs it with `notebook.close()`, before the resources are dropped.
+    /// The shutdown's step beside the notebook's close. The model downloads (Settings → Voice,
+    /// the first run's, a local chat model's) stop together within [`WRITES_GRACE`]; local mode
+    /// keeps a resumable partial. The engines stop beside them: terminated, killed after their
+    /// grace and reaped, which ends by itself, so no timeout cuts it short before its kill.
     pub async fn close(&self) {
-        if tokio::time::timeout(WRITES_GRACE, self.speech.close())
-            .await
-            .is_err()
-        {
-            tracing::warn!("The model download did not stop in time; it is aborted.");
-        }
+        let downloads = async {
+            let stopping = async {
+                tokio::join!(
+                    self.speech.close(),
+                    async {
+                        if let Some(setup) = &self.setup {
+                            setup.close().await;
+                        }
+                    },
+                    async {
+                        if let Some(local_models) = &self.local_models {
+                            local_models.close().await;
+                        }
+                    }
+                );
+            };
+            if tokio::time::timeout(WRITES_GRACE, stopping).await.is_err() {
+                tracing::warn!("The model downloads did not stop in time; they are aborted.");
+            }
+        };
+        let engines = async {
+            if let Some(engines) = &self.engines {
+                engines.close().await;
+            }
+        };
+        tokio::join!(downloads, engines);
     }
 }
 
@@ -300,6 +326,8 @@ pub async fn build_container_with(
         speech: Arc::clone(&speech),
         running: None,
         engines: engines.clone(),
+        setup: setup.clone(),
+        local_models: local_models.clone(),
         _spawner: spawner,
     };
     let learner = Arc::new(learner);
