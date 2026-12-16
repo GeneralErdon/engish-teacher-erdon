@@ -296,6 +296,20 @@ jobs:
           fi
           "$engines/llama/llama-server" --version
           "$engines/whisper/whisper-server" --help 2>&1 | grep -qi usage
+      # An upgrade from voice-tutor 0.2, whose api ran on its own CPython in backend\python: this
+      # build is installed over it, and the checks below run on what that leaves.
+      - name: voice-tutor 0.2.0, installed first
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'v0.2.0'
+          gh release download v0.2.0 --repo $env:GITHUB_REPOSITORY --pattern 'voice-tutor-windows-x64-setup.exe' --dir $old
+          if ($LASTEXITCODE -ne 0) { throw "v0.2.0's setup could not be downloaded ($LASTEXITCODE)" }
+          $target = Join-Path $env:RUNNER_TEMP 'installed'
+          Start-Process -FilePath (Join-Path $old 'voice-tutor-windows-x64-setup.exe') -Wait -ArgumentList '/S', "/D=$target"
+          if (-not (Test-Path (Join-Path $target 'backend\python'))) { throw "v0.2.0 did not install its backend\python" }
       - name: The Windows installer carries the api and the engines, and they run
         if: runner.os == 'Windows'
         shell: pwsh
@@ -306,7 +320,7 @@ jobs:
           foreach ($file in 'backend\vt-api.exe', 'backend\THIRD-PARTY-NOTICES.txt', 'engines\whisper\whisper-server.exe', 'engines\llama\llama-server.exe') {
             if (-not (Test-Path (Join-Path $target $file))) { throw "The installed app has no $file" }
           }
-          if (Test-Path (Join-Path $target 'backend\python')) { throw "The installed app carries Python" }
+          if (Test-Path (Join-Path $target 'backend\python')) { throw "v0.2's backend\python is still there after the install over it" }
           $api = Join-Path $target 'backend\vt-api.exe'
           # A computer without the Visual C++ runtime must start it: the C runtime is linked in.
           if (Select-String -Path $api -Pattern 'VCRUNTIME140' -SimpleMatch -Quiet) { throw "vt-api.exe imports VCRUNTIME140*" }
