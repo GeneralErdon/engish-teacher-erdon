@@ -31,6 +31,8 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1024]
       - id: detect-private-key
+        # The throwaway test CA's server key (services/api/tests/http_trust.rs).
+        exclude: ^services/api/tests/fixtures/tls/server-key\.pem$
       - id: no-commit-to-branch
         args: [--branch, master, --branch, develop]
 

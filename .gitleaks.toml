@@ -6,3 +6,7 @@ useDefault = true
 [[allowlists]]
 description = "RFC 6455's sample nonce (section 1.3): the WebSocket handshake key in the api's tests"
 regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
+
+[[allowlists]]
+description = "the throwaway test CA's server key (services/api/tests/http_trust.rs)"
+paths = ['''^services/api/tests/fixtures/tls/server-key\.pem$''']
