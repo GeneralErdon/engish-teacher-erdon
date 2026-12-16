@@ -53,7 +53,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 os.environ["HF_HUB_DISABLE_XET"] = "1"  # plain HTTP, as the worker ran (read at import)
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
@@ -64,10 +64,8 @@ import huggingface_hub
 import huggingface_hub.file_download
 import pytest
 from hub_mirror import HubMirror, point_huggingface_hub_at
-from huggingface_hub.utils._cache_manager import (
-    CorruptedCacheException,
-    _scan_cached_repo,
-)
+from huggingface_hub.errors import CorruptedCacheException
+from huggingface_hub.utils._cache_manager import _scan_cached_repo
 
 from vt_api.adapters import model_download
 from vt_api.adapters.model_files import DOWNLOADING_MARKER, HfModelFiles
@@ -188,7 +186,7 @@ def scan(root: Path) -> list[dict[str, Any]]:
                     }
                     for file in revision.files
                 ),
-                key=lambda f: f["file_path"],
+                key=lambda f: cast("str", f["file_path"]),
             )
             revisions.append(
                 {
@@ -229,7 +227,7 @@ def answers(root: Path) -> dict[str, Any]:
 
 def readings(root: Path) -> dict[str, Any]:
     """The tree, `scan` and `answers`, checked against each other."""
-    read = {"tree": tree(root), "scan": scan(root), "answers": answers(root)}
+    read: dict[str, Any] = {"tree": tree(root), "scan": scan(root), "answers": answers(root)}
     scanned = {
         file["file_path"]
         for folder in read["scan"]

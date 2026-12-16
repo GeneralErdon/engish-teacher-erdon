@@ -327,7 +327,9 @@ CHAT: dict[str, Any] = {
 }
 
 
-def _model(alias: str, model: str, mmproj: str | None = None, ctx: int | None = None) -> dict:
+def _model(
+    alias: str, model: str, mmproj: str | None = None, ctx: int | None = None
+) -> dict[str, Any]:
     return {"alias": alias, "model": model, "mmproj": mmproj, "ctx_size": ctx}
 
 
