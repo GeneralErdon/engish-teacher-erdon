@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// A fresh folder of its own under the system temp folder, removed when dropped.
@@ -198,6 +199,105 @@ fn a_marked_log_gives_only_this_starts_lines() {
         after_last_marker(&read(&scratch.log())),
         "Traceback (most recent call last):\nOSError: [Errno 98] address already in use\n"
     );
+}
+
+// --- spawn_failure ---
+
+/// Where the installed api would be, in a folder of a user with spaces and accents.
+fn installed_api() -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("vt-logs-{}-spawn", std::process::id()))
+        .join("José Pérez")
+        .join("voice tutor")
+        .join("backend")
+        .join(if cfg!(windows) {
+            "vt-api.exe"
+        } else {
+            "vt-api"
+        })
+}
+
+fn names_the_antivirus(program: &Path) -> String {
+    format!(
+        "The api is missing or was blocked ({}). An antivirus may have quarantined it: restore it \
+         from the antivirus's quarantine, or reinstall voice-tutor.",
+        program.display()
+    )
+}
+
+/// An antivirus that quarantines the unsigned `vt-api` leaves nothing where it was: starting it
+/// fails as a missing file, which is what the real start gives here too.
+#[test]
+fn a_missing_api_names_the_antivirus() {
+    let program = installed_api();
+    let started = std::process::Command::new(&program)
+        .spawn()
+        .expect_err("nothing is there to start");
+
+    for error in [io::Error::from(io::ErrorKind::NotFound), started] {
+        assert_eq!(
+            spawn_failure(&program, &error),
+            names_the_antivirus(&program),
+            "{error:?}"
+        );
+    }
+}
+
+/// Windows refuses to start a file its antivirus flagged: `ERROR_VIRUS_INFECTED` (225) and
+/// `ERROR_VIRUS_DELETED` (226), which `std` files under no `ErrorKind` of their own.
+#[cfg(windows)]
+#[test]
+fn a_blocked_api_on_windows_names_the_antivirus() {
+    let program = installed_api();
+
+    for code in [225, 226] {
+        let error = io::Error::from_raw_os_error(code);
+
+        assert_eq!(
+            spawn_failure(&program, &error),
+            names_the_antivirus(&program),
+            "{error:?}"
+        );
+    }
+}
+
+/// 225 and 226 name the antivirus only where they mean it: elsewhere they are no error the
+/// system knows, and keep their own text.
+#[cfg(not(windows))]
+#[test]
+fn raw_errors_225_and_226_name_no_antivirus_off_windows() {
+    let program = installed_api();
+
+    for code in [225, 226] {
+        let error = io::Error::from_raw_os_error(code);
+
+        assert_eq!(
+            spawn_failure(&program, &error),
+            format!("The api could not start ({}): {error}.", program.display())
+        );
+    }
+}
+
+#[test]
+fn other_start_failures_keep_their_text() {
+    let program = installed_api();
+    let shown = program.display();
+
+    for (error, expected) in [
+        (
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Permission denied (os error 13)",
+            ),
+            format!("The api could not start ({shown}): Permission denied (os error 13)."),
+        ),
+        (
+            io::Error::other("Exec format error (os error 8)"),
+            format!("The api could not start ({shown}): Exec format error (os error 8)."),
+        ),
+    ] {
+        assert_eq!(spawn_failure(&program, &error), expected);
+    }
 }
 
 // --- failure_message ---

@@ -1,7 +1,5 @@
 use super::*;
-use std::path::{Path, PathBuf};
-
-const RELEASE_ARGS: [&str; 6] = ["-I", "-X", "utf8", "-B", "-m", "vt_api"];
+use std::path::PathBuf;
 
 fn resources() -> PathBuf {
     std::env::temp_dir()
@@ -16,6 +14,13 @@ fn work_dir() -> PathBuf {
         .join("io.github.generalerdon.voicetutor")
 }
 
+fn repository() -> PathBuf {
+    std::env::temp_dir()
+        .join("José Pérez")
+        .join("my projects")
+        .join("voice-tutor")
+}
+
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
 }
@@ -24,42 +29,30 @@ fn names(list: &[&str]) -> Vec<String> {
 
 #[cfg(not(windows))]
 #[test]
-fn the_bundled_python_on_linux_is_bin_python3() {
+fn the_bundled_api_on_linux_is_backend_vt_api() {
     let command = bundled(&resources(), &work_dir());
 
-    assert_eq!(
-        command.program,
-        resources()
-            .join("backend")
-            .join("python")
-            .join("bin")
-            .join("python3")
-    );
+    assert_eq!(command.program, resources().join("backend").join("vt-api"));
 }
 
 #[cfg(windows)]
 #[test]
-fn the_bundled_python_on_windows_is_python_exe() {
+fn the_bundled_api_on_windows_is_backend_vt_api_exe() {
     let command = bundled(&resources(), &work_dir());
 
     assert_eq!(
         command.program,
-        resources()
-            .join("backend")
-            .join("python")
-            .join("python.exe")
+        resources().join("backend").join("vt-api.exe")
     );
 }
 
-/// `-I`: the working folder is not put on `sys.path` (a `secrets.py` there would be imported
-/// instead of the standard library's), and `PYTHON*` variables and the user's site-packages are
-/// ignored. `-I` also ignores `PYTHONUTF8` and `PYTHONDONTWRITEBYTECODE`, hence `-X utf8` and
-/// `-B`.
+/// The api reads everything it needs from its `VT_*` variables: no interpreter flags, no
+/// module to name.
 #[test]
-fn the_bundled_api_runs_isolated_in_utf8_without_bytecode() {
+fn the_bundled_api_takes_no_arguments() {
     let command = bundled(&resources(), &work_dir());
 
-    assert_eq!(command.args, RELEASE_ARGS);
+    assert_eq!(command.args, Vec::<String>::new());
 }
 
 #[test]
@@ -71,39 +64,51 @@ fn the_bundled_api_runs_in_the_work_folder() {
 
 // --- from_repository ---
 
+/// `cargo build -p vt-api` in the repository, when `just desktop-local` names no binary.
 #[test]
-fn the_debug_api_is_uv_run_on_the_repository() {
-    let repo = std::env::temp_dir().join("my projects").join("voice-tutor");
+fn the_debug_api_is_the_repositorys_debug_build() {
+    let command = from_repository(&repository(), &work_dir(), None);
 
-    let command = from_repository(&repo, &work_dir());
-
-    assert_eq!(command.program, PathBuf::from("uv"));
+    let binary = if cfg!(windows) {
+        "vt-api.exe"
+    } else {
+        "vt-api"
+    };
     assert_eq!(
-        command.args,
-        names(&["run", "--project", &repo.to_string_lossy(), "vt-api"])
+        command.program,
+        repository().join("target").join("debug").join(binary)
     );
+    assert_eq!(command.args, Vec::<String>::new());
+}
+
+/// `VT_DEV_API_BIN`, which `just desktop-local` takes from `cargo metadata`: a target folder
+/// moved elsewhere (`CARGO_TARGET_DIR`) is followed, and the repository's own is not looked at.
+#[test]
+fn the_debug_api_is_the_configured_binary_when_given() {
+    let configured = std::env::temp_dir()
+        .join("José Pérez")
+        .join("cargo target")
+        .join("debug")
+        .join("vt-api");
+
+    let command = from_repository(&repository(), &work_dir(), Some(configured.clone()));
+
+    assert_eq!(command.program, configured);
+    assert_eq!(command.args, Vec::<String>::new());
 }
 
 /// Not the repository: its `.env` (with a developer's `VT_SECRET_KEY`) would be read by the
 /// api, and the app's data folder would end up encrypted with that key.
 #[test]
 fn the_debug_api_runs_in_the_work_folder_not_the_repository() {
-    let repo = std::env::temp_dir().join("my projects").join("voice-tutor");
+    let configured = repository().join("target").join("debug").join("vt-api");
 
-    let command = from_repository(&repo, &work_dir());
+    for given in [None, Some(configured)] {
+        let command = from_repository(&repository(), &work_dir(), given);
 
-    assert_eq!(command.current_dir, work_dir());
-    assert_ne!(command.current_dir, repo);
-}
-
-#[test]
-fn the_repository_path_is_one_argument_even_with_spaces() {
-    let repo = Path::new("/home/josé pérez/my projects/voice-tutor");
-
-    let command = from_repository(repo, &work_dir());
-
-    assert_eq!(command.args.len(), 4);
-    assert_eq!(command.args[2], repo.to_string_lossy());
+        assert_eq!(command.current_dir, work_dir());
+        assert_ne!(command.current_dir, repository());
+    }
 }
 
 // --- foreign_variables ---
@@ -159,9 +164,9 @@ fn on_windows_vt_variables_of_any_case_are_foreign() {
 }
 
 /// Beyond the ruling (case-sensitive on Unix), on evidence: the api's settings ignore case on
-/// every OS (pydantic-settings' default `case_sensitive=False` lower-cases the environment), so
-/// an inherited `vt_log_level=DEBUG` reaches `Settings().log_level` on Linux. Checked with the
-/// repo's api: `env -i … vt_log_level=DEBUG python -c "Settings().log_level"` → `DEBUG`.
+/// every OS (`Settings::from_sources` in `services/api/src/config.rs` lower-cases every name and
+/// reads `vt_<field>`, as pydantic-settings did), so an inherited `vt_log_level=DEBUG` reaches
+/// the api's log level on Linux.
 #[test]
 fn vt_variables_of_any_case_are_foreign_because_the_api_reads_them_all() {
     let inherited = names(&["vt_secret_key", "Vt_Llm_Model", "HOME"]);
