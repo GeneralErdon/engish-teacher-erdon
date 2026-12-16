@@ -1,10 +1,12 @@
 //! Ports: what the services need from the outside world, as traits. The adapters implement
 //! them; Android plugs in its own where the desktop's do not fit.
 
+pub mod engines;
 pub mod learner;
 pub mod llm;
 pub mod notebook;
 pub mod speech;
+pub mod system;
 
 /// The settings store failed. Its message names what failed, never a stored value.
 #[derive(Debug, thiserror::Error)]

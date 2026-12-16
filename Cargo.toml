@@ -2,7 +2,7 @@
 # own workspace for now: its bundling and CI paths assume `apps/desktop/src-tauri/target`.
 [workspace]
 resolver = "3"
-members = ["packages/contracts", "packages/libyaml-events", "services/api"]
+members = ["packages/contracts", "packages/libyaml-events", "packages/os", "services/api"]
 exclude = ["apps/desktop/src-tauri", "packages/unsafe-libyaml"]
 
 [workspace.package]

@@ -15,6 +15,7 @@ path = "src/lib.rs"
 [dependencies]
 vt-contracts = { path = "../../packages/contracts" }
 vt-libyaml-events = { path = "../../packages/libyaml-events" }
+vt-os = { path = "../../packages/os" }
 aes-gcm = "=0.11.1"
 async-trait = "=0.1.92"
 axum = { version = "=0.8.9", features = ["ws"] }
@@ -26,6 +27,7 @@ fs4 = "=1.1.0"
 futures = "=0.3.34"
 hkdf = "=0.13.0"
 http = "=1.5.0"
+process-wrap = { version = "=10.0.1", default-features = false, features = ["tokio1", "job-object", "creation-flags", "kill-on-drop"] }
 rand = "=0.10.4"
 regex = "=1.13.2"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "json", "multipart"] }
@@ -39,7 +41,7 @@ speedate = "=0.17.0"
 strum = { version = "=0.27.2", default-features = false }
 thiserror = "=2.0.21"
 tokio-util = { version = "=0.7.20", features = ["rt"] }
-tokio = { version = "=1.54.1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "=1.54.1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "=0.1.44"
 tungstenite = { version = "=0.29.0", default-features = false }
 unicode-general-category = "=1.1.0"
@@ -59,6 +61,18 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-ru
 [target.'cfg(windows)'.dependencies]
 keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
+windows = { version = "=0.62.2", features = ["Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "=0.31.4", features = ["process", "signal", "feature"] }
+
+# The testing agent's fake engine (tests/fake_engine/fake_engine.rs): a program the launcher can
+# start, which links the library so it can also stand in for an api that starts engines.
+[[bin]]
+name = "vt-fake-engine"
+path = "tests/fake_engine/fake_engine.rs"
+test = false
+doc = false
 
 [dev-dependencies]
 jsonschema = { version = "=0.63.2", default-features = false }
@@ -67,6 +81,10 @@ testcontainers = "=0.28.0"
 tokio = { version = "=1.54.1", features = ["macros", "net", "rt", "rt-multi-thread", "test-util"] }
 tokio-tungstenite = "=0.29.0"
 wiremock = "=0.6.5"
+
+# Tests only: finding a process and its descendants on Windows, where there is no /proc.
+[target.'cfg(windows)'.dev-dependencies]
+sysinfo = "=0.39.6"
 
 [lints]
 workspace = true
