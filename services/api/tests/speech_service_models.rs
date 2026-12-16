@@ -1264,6 +1264,325 @@ async fn close_cancels_a_running_download() {
     assert!(!fakes.installed.contains(SMALL));
 }
 
+/// Task 11: the app closing cuts a Settings → Voice download without `files.cancel()`, so the
+/// models folder keeps the partial its resume continues at the next launch, as Python's `aclose`
+/// only cancelled the task (`HfModelFiles` with `resume` keeps a dropped download's partial:
+/// `model_files`' `a_dropped_download_keeps_its_partial_with_resume`). The closed download
+/// chooses nothing. The learner's Cancel still goes through `files.cancel()`, which removes even
+/// a resumable partial (`cancel_removes_partials_even_with_resume`).
+#[tokio::test]
+async fn closing_keeps_a_settings_download_partial() {
+    let fakes = Fakes::new();
+    let service = fakes.local();
+    service
+        .download(LOCAL_BASE_Q8_KEY, true)
+        .await
+        .expect("started");
+    fakes.files.started().await;
+
+    within("close", service.close()).await;
+
+    assert_eq!(fakes.files.running(), None, "the download still runs");
+    assert_eq!(fakes.files.ended.get(), 1);
+    assert_eq!(
+        (fakes.files.cancels.get(), fakes.files.cleanups.get()),
+        (0, 0),
+        "closing removed the partial through files.cancel()"
+    );
+    assert!(!fakes.installed.contains(BASE_Q8));
+    assert_eq!(fakes.repository.saved(), None, "the closed download chose");
+
+    let fakes = Fakes::new();
+    let service = fakes.local();
+    service
+        .download(LOCAL_BASE_Q8_KEY, true)
+        .await
+        .expect("started");
+    fakes.files.started().await;
+
+    within("cancel", service.cancel_download(LOCAL_BASE_Q8_KEY))
+        .await
+        .expect("cancelled");
+
+    assert_eq!(fakes.files.running(), None, "the download still runs");
+    assert_eq!(
+        (
+            fakes.files.cancels.get(),
+            fakes.files.cleanups.get(),
+            fakes.files.cleaned.get()
+        ),
+        (1, 1, 1),
+        "the learner's cancel kept the partial"
+    );
+    assert!(!fakes.installed.contains(BASE_Q8));
+}
+
+// ---------------------------------------------------------------- Task 11 audit: close and cancel
+
+/// A Settings → Voice download in local mode, inside the models folder.
+async fn a_local_download(fakes: &Fakes) -> Arc<SpeechService> {
+    let service = fakes.local();
+    service
+        .download(LOCAL_BASE_Q8_KEY, true)
+        .await
+        .expect("started");
+    fakes.files.started().await;
+    service
+}
+
+fn closing(service: &Arc<SpeechService>) -> tokio::task::JoinHandle<()> {
+    let service = Arc::clone(service);
+    tokio::spawn(async move { service.close().await })
+}
+
+fn cancelling(
+    service: &Arc<SpeechService>,
+) -> tokio::task::JoinHandle<Result<(), SpeechServiceError>> {
+    let service = Arc::clone(service);
+    tokio::spawn(async move { service.cancel_download(LOCAL_BASE_Q8_KEY).await })
+}
+
+/// `(cancels, cleanups, cleaned)` of the models folder.
+fn removals(fakes: &Fakes) -> (usize, usize, usize) {
+    (
+        fakes.files.cancels.get(),
+        fakes.files.cleanups.get(),
+        fakes.files.cleaned.get(),
+    )
+}
+
+/// The learner's Cancel arriving while the api closes (the close has stopped the download, which
+/// has not ended yet) waits for that end and removes nothing: the close came first, and the
+/// partial stays for the next launch. Both run in one step of this task, so the stopped download
+/// cannot end between them.
+#[tokio::test]
+async fn a_cancel_during_a_close_keeps_the_partial() {
+    let fakes = Fakes::new();
+    let service = a_local_download(&fakes).await;
+
+    let ((), cancelled) = within(
+        "the close and the cancel",
+        futures::future::join(service.close(), service.cancel_download(LOCAL_BASE_Q8_KEY)),
+    )
+    .await;
+    cancelled.expect("cancelled");
+
+    assert_eq!(
+        removals(&fakes),
+        (0, 0, 0),
+        "the cancel removed the partial"
+    );
+    assert_eq!((fakes.files.running(), fakes.files.ended.get()), (None, 1));
+    assert_eq!(fakes.repository.saved(), None, "the closed download chose");
+}
+
+/// The api closing while the learner's Cancel removes the download's files waits for that
+/// removal, and never cuts it short.
+#[tokio::test]
+async fn a_close_during_a_cancel_waits_for_its_cleanup() {
+    let fakes = Fakes::new();
+    let service = a_local_download(&fakes).await;
+    fakes.files.hold_cleanup();
+
+    let cancelled = cancelling(&service);
+    eventually("the cancel's cleanup", || fakes.files.cleanups.get() == 1).await;
+    let closed = closing(&service);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(
+        !closed.is_finished(),
+        "the close did not wait for the cleanup"
+    );
+    assert!(
+        !cancelled.is_finished(),
+        "the cancel did not wait for its cleanup"
+    );
+    fakes.files.end_cleanup();
+
+    within("the cancel", cancelled)
+        .await
+        .expect("no panic")
+        .expect("cancelled");
+    within("the close", closed).await.expect("no panic");
+    assert_eq!(removals(&fakes), (1, 1, 1));
+    assert_eq!(fakes.files.running(), None);
+}
+
+/// A close, then two Cancels, at once: the close stops the download, the Cancels wait for that,
+/// and nothing removes the partial.
+#[tokio::test]
+async fn a_close_then_two_cancels_stop_the_download_once() {
+    let fakes = Fakes::new();
+    let service = a_local_download(&fakes).await;
+    // A cleanup would wait: none may begin.
+    fakes.files.hold_cleanup();
+
+    let closed = closing(&service);
+    let first = cancelling(&service);
+    let second = cancelling(&service);
+
+    within("the close", closed).await.expect("no panic");
+    for (name, cancel) in [("first", first), ("second", second)] {
+        within(name, cancel)
+            .await
+            .expect("no panic")
+            .expect("cancelled");
+    }
+    assert_eq!(removals(&fakes), (0, 0, 0), "a cancel removed the partial");
+    assert_eq!((fakes.files.running(), fakes.files.ended.get()), (None, 1));
+}
+
+/// A Cancel, a close and a Cancel, at once, while the cancelled download cleans up: all three
+/// wait for the one end, and the cleanup runs to its end.
+#[tokio::test]
+async fn a_cancel_a_close_and_a_cancel_wait_for_the_one_cleanup() {
+    let fakes = Fakes::new();
+    let service = a_local_download(&fakes).await;
+    fakes.files.hold_cleanup();
+
+    let first = cancelling(&service);
+    let closed = closing(&service);
+    let second = cancelling(&service);
+    eventually("the cancel's cleanup", || fakes.files.cleanups.get() == 1).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(
+        !first.is_finished() && !closed.is_finished() && !second.is_finished(),
+        "one of them did not wait for the cleanup"
+    );
+    fakes.files.end_cleanup();
+
+    for (name, cancel) in [("first", first), ("second", second)] {
+        within(name, cancel)
+            .await
+            .expect("no panic")
+            .expect("cancelled");
+    }
+    within("the close", closed).await.expect("no panic");
+    assert_eq!(fakes.files.cleaned.get(), fakes.files.cleanups.get());
+    assert_eq!(fakes.files.cleanups.get(), 1);
+    assert_eq!((fakes.files.running(), fakes.files.ended.get()), (None, 1));
+}
+
+/// Two closes at once: both wait for the one end, and nothing removes the partial.
+#[tokio::test]
+async fn two_closes_at_once_stop_the_download_once() {
+    let fakes = Fakes::new();
+    let service = a_local_download(&fakes).await;
+
+    let (first, second) = (closing(&service), closing(&service));
+
+    within("the first close", first).await.expect("no panic");
+    within("the second close", second).await.expect("no panic");
+    assert_eq!(removals(&fakes), (0, 0, 0));
+    assert_eq!((fakes.files.running(), fakes.files.ended.get()), (None, 1));
+}
+
+/// A close in the same step as the download's start, before its task first runs: the task never
+/// runs, the models folder is never asked, and nothing is left downloading.
+#[tokio::test]
+async fn a_close_before_the_download_first_runs_stops_it() {
+    let fakes = Fakes::new();
+    let service = fakes.local();
+
+    let (downloaded, ()) =
+        futures::future::join(service.download(LOCAL_BASE_Q8_KEY, true), service.close()).await;
+    downloaded.expect("started");
+
+    assert_eq!(
+        fakes.files.arrived.get(),
+        0,
+        "the download reached the models folder before the close"
+    );
+    assert_eq!(removals(&fakes), (0, 0, 0));
+    let models = models(&service).await;
+    assert_eq!(row(&models, BASE_Q8).state, ModelState::Available);
+    assert_eq!(fakes.repository.saved(), None, "the closed download chose");
+}
+
+/// A close while the download waits for the models folder to take it on: it stops there, and
+/// never starts afterwards.
+#[tokio::test]
+async fn a_close_before_the_folder_takes_the_download_stops_it() {
+    let fakes = Fakes::new();
+    let service = fakes.local();
+    fakes.files.hold_start();
+    service
+        .download(LOCAL_BASE_Q8_KEY, true)
+        .await
+        .expect("started");
+    eventually("the download at the folder", || {
+        fakes.files.arrived.get() == 1
+    })
+    .await;
+
+    within("the close", service.close()).await;
+    fakes.files.let_start();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+
+    assert_eq!(fakes.files.downloads(), Vec::<String>::new(), "it started");
+    assert_eq!(removals(&fakes), (0, 0, 0));
+    let models = models(&service).await;
+    assert_eq!(row(&models, BASE_Q8).state, ModelState::Available);
+    assert_eq!(fakes.repository.saved(), None, "the closed download chose");
+}
+
+/// A close after the download ended (installed, chosen) returns at once and changes nothing.
+#[tokio::test]
+async fn a_close_after_the_download_ended_changes_nothing() {
+    let fakes = Fakes::new();
+    let service = a_local_download(&fakes).await;
+    fakes.files.finish().await;
+    eventually("the model chosen", || {
+        fakes
+            .repository
+            .saved()
+            .is_some_and(|saved| saved.stt_gpu_model == BASE_Q8)
+    })
+    .await;
+
+    within("the close", service.close()).await;
+
+    assert_eq!(removals(&fakes), (0, 0, 0));
+    let models = models(&service).await;
+    assert_eq!(
+        (row(&models, BASE_Q8).state, row(&models, BASE_Q8).selected),
+        (ModelState::Installed, true)
+    );
+}
+
+/// A close while the engines hear of a finished download returns, and the engines still hear
+/// it out (`asyncio.shield`), as with a cancel
+/// (`a_cancel_while_the_engines_hear_of_a_download_returns_and_they_still_hear`).
+#[tokio::test]
+async fn a_close_while_the_engines_hear_of_a_download_returns_and_they_still_hear() {
+    let fakes = Fakes::new();
+    let service = fakes.local_with(|deps| deps.models_changed = Some(fakes.models_changed.hook()));
+    fakes.models_changed.hold();
+    service
+        .download(LOCAL_BASE_Q8_KEY, false)
+        .await
+        .expect("started");
+    fakes.files.finish().await;
+    fakes
+        .models_changed
+        .started
+        .reached(1, "models_changed's start")
+        .await;
+
+    within("the close, while the engines restart", service.close()).await;
+    fakes.models_changed.release();
+
+    fakes
+        .models_changed
+        .finished
+        .reached(1, "models_changed's end")
+        .await;
+    assert_eq!(removals(&fakes), (0, 0, 0));
+    assert_eq!(
+        row(&models(&service).await, BASE_Q8).state,
+        ModelState::Installed
+    );
+}
+
 /// `close` returns once the download's files are cleaned up (see
 /// `two_cancels_wait_for_the_downloads_cleanup`), and with no download at once.
 #[tokio::test]

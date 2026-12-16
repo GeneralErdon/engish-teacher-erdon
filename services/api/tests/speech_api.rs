@@ -19,7 +19,7 @@
 //!   and the routes' order (a 405 names the first route of the path, a trailing slash is a 307);
 //! - a settings store that fails is a bare 500, as milestone 1's routes answer it;
 //! - `build_container` wires services mode as `container.py`'s `_services` does, and local mode
-//!   the same service without the models folder (milestone 4 wires local mode's own);
+//!   its own speech service over the models folder, resumed (`local_wiring` has the rest);
 //! - a running download stops and its partial files go with `RunningApi::shutdown`, or when the
 //!   api is dropped; a bad `HF_ENDPOINT` stops the start. These run the api in a child process of
 //!   this test binary, whose `HF_ENDPOINT` names the fake Hub: `Hub::from_env` reads it there, and
@@ -1247,14 +1247,18 @@ async fn the_models_folder_makes_the_speech_models_manageable() {
     );
 }
 
+/// Milestone 4 ends milestone 2's interim ruling (local mode on services mode's speech service,
+/// without the models folder): local mode wires its own speech service (`SpeechMode::Local`,
+/// both tracks downloadable from Settings → Voice) over the app's models folder, resumed
+/// (`local_files_spec`): what an interrupted download left stays, however long ago, for the next
+/// one to continue, where services mode's folder removes it after 10 quiet minutes. The engines'
+/// folder is empty here, and the api still starts: the engines start in the background, and fail
+/// there. `local_wiring` tests the rest of local mode's wiring, with fake engines.
 #[tokio::test]
-async fn local_mode_wires_the_services_speech_without_the_models_folder() {
-    // Ruling (the plan's Global Constraints): until milestone 4 wires local mode's engines, local
-    // mode gets services mode's speech service with no models folder. `HfModelFiles` (`resume =
-    // false`) would remove the partial downloads local mode keeps there to resume.
+async fn local_mode_wires_its_own_speech_and_keeps_the_partial() {
     let folder = TempDir::new().expect("a temporary folder");
     let cache = folder.path().join("models");
-    let kept = stale_partial(&cache, TINY);
+    let kept = stale_partial(&cache, DEFAULT_GPU_MODEL);
     let settings = Settings {
         local_engines_dir: Some(folder.path().join("engines")),
         speech_models_dir: Some(cache.clone()),
@@ -1270,6 +1274,7 @@ async fn local_mode_wires_the_services_speech_without_the_models_folder() {
         kept.join(DOWNLOADING_MARKER).exists(),
         "the partial is gone"
     );
+    assert!(container.engines.is_some(), "local mode runs no engines");
     let app = spawn_app(&settings, container);
     let models = models(&app).await;
     assert_eq!(
@@ -1278,7 +1283,12 @@ async fn local_mode_wires_the_services_speech_without_the_models_folder() {
             models.recognition_manageable,
             models.voice_manageable
         ),
-        (SpeechMode::Services, false, false)
+        (SpeechMode::Local, true, true)
+    );
+    // A partial is not a model.
+    assert_eq!(
+        state_of(&models, "whispercpp-small-en-q8"),
+        ModelState::Available
     );
 }
 
