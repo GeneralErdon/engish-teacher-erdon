@@ -31,7 +31,12 @@
 //!     its stdin ends: no terminate, no drop, no wait;
 //!   - `api-probe <llama-server>`: a stand-in api that asks `LocalSystemProbe` for the GPUs,
 //!     prints them as JSON once it has them, and exits abruptly when its stdin ends, even
-//!     while the probe still waits.
+//!     while the probe still waits;
+//!   - `catalog`: prints the models a first run in local mode downloads, from the api's own
+//!     catalog, as one JSON line: `{"recognition": <DEFAULT_GPU_MODEL>, "voice": {"model_id":
+//!     <LOCAL_VOICE's>, "files": [<KOKORO_MODEL_FILE>, <KOKORO_MMPROJ_FILE>]}, "chat": [<each
+//!     LOCAL_CHAT model id, in order>]}`. The local-mode flows' Hugging Face mirror
+//!     (`apps/desktop/e2e/local/hf-mirror.ts`) serves its test models under these names.
 //!
 //! An engine inherits the api's environment, `VT_FAKE_ENGINE` included: a stand-in api
 //! therefore gives its engine a mode of its own (`sleep` by default).
@@ -47,6 +52,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vt_api::adapters::local_processes::{Spawner, SubprocessLauncher};
 use vt_api::adapters::system_probe::LocalSystemProbe;
+use vt_api::domain::local_models::LOCAL_CHAT;
+use vt_api::domain::speech::{
+    DEFAULT_GPU_MODEL, KOKORO_MMPROJ_FILE, KOKORO_MODEL_FILE, LOCAL_VOICE,
+};
 use vt_api::ports::engines::ProcessLauncher as _;
 use vt_api::ports::system::SystemProbe as _;
 
@@ -112,6 +121,7 @@ fn main() {
         "child" => child_of_its_own(&arguments),
         "api" => stand_in_api(&arguments),
         "api-probe" => stand_in_api_probing(&arguments),
+        "catalog" => println!("{}", catalog()),
         other => {
             eprintln!("vt-fake-engine: unknown {MODE}={other}");
             exit(2);
@@ -138,6 +148,19 @@ fn environment() -> BTreeMap<String, String> {
             )
         })
         .collect()
+}
+
+/// What a first run in local mode downloads, by the api's catalog: the recognition default, the
+/// voice's two files, and every chat tier.
+fn catalog() -> Value {
+    json!({
+        "recognition": DEFAULT_GPU_MODEL,
+        "voice": {
+            "model_id": LOCAL_VOICE.model_id,
+            "files": [KOKORO_MODEL_FILE, KOKORO_MMPROJ_FILE],
+        },
+        "chat": LOCAL_CHAT.iter().map(|entry| entry.model_id).collect::<Vec<_>>(),
+    })
 }
 
 fn text(arguments: &[OsString], index: usize) -> String {

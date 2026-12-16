@@ -1,18 +1,18 @@
-import { type ChildProcess, spawn } from 'node:child_process'
-import { createWriteStream } from 'node:fs'
-import { mkdir, symlink } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createWriteStream, existsSync } from 'node:fs'
+import { type FileHandle, mkdir, open, rename, rm, stat, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { createInterface } from 'node:readline'
-import { finished } from 'node:stream/promises'
+import { promisify } from 'node:util'
 
-import { repoRoot, tail } from '../stack.js'
+import { repoRoot, tail, targetDirectory } from '../stack.js'
+import { startHubMirror } from './hub-mirror.js'
 
 /**
- * The models of the local-mode flows: a small Hugging Face Hub on 127.0.0.1
- * (`services/api/tests/hub_mirror.py`, in its script mode) that serves tiny test models under the
- * names of the api's real catalog. The api downloads from it as from huggingface.co
- * (`HF_ENDPOINT`), through its own worker, with its progress and its resume.
+ * The models of the local-mode flows: a small Hugging Face Hub on 127.0.0.1 (`hub-mirror.ts`)
+ * that serves tiny test models under the names of the api's real catalog. The api downloads from
+ * it as from huggingface.co (`HF_ENDPOINT`), with its own progress, resume and checksum.
  *
  * - The recognition default (`DEFAULT_GPU_MODEL`, `ggml-small.en-q8_0.bin`, 252 MiB) is
  *   `ggml-tiny.en-q8_0.bin` (42 MiB): a real whisper.cpp model, which whisper-server loads.
@@ -22,17 +22,25 @@ import { repoRoot, tail } from '../stack.js'
  *   screen offers depends on the computer: the medium one on a laptop with an integrated GPU, the
  *   small one on a CI runner without a GPU.
  *
- * The served names come from the api's catalog itself (`vt_api.domain`), so the flows follow it
- * when a file changes there. The test models are downloaded once, at pinned revisions (the
- * real-engine suite's pins, `services/api/tests/engines/conftest.py`), into its cache:
- * `VT_TEST_MODELS_DIR`, by default `~/.cache/voice-tutor-test-models`. A cached file needs no
- * network.
+ * The served names come from the api's catalog itself: `VT_FAKE_ENGINE=catalog vt-fake-engine`
+ * prints them from `vt_api::domain` (`services/api/tests/fake_engine/fake_engine.rs`), so the
+ * flows follow the catalog when a file changes there. The program is `VT_E2E_FAKE_ENGINE_BIN`
+ * (a relative path is from the repository's root), else Cargo's debug build, which
+ * `cargo build -p vt-api` makes.
+ *
+ * The test models are the real-engine suite's, at its pins (`services/api/tests/engines_support`),
+ * in its cache: `VT_TEST_MODELS_DIR`, by default `~/.cache/voice-tutor-test-models`, a Hugging
+ * Face cache (`models--org--name/snapshots/<revision>/<file>`, linked to `blobs/<sha256>`). A
+ * cached file needs no network; a missing one is fetched once from huggingface.co, without a
+ * token, into the same layout, so one download serves both suites.
  */
 
 const MODELS_TIMEOUT_MS = 20 * 60_000
-/** Reading and hashing ~700 MiB of files on a loaded machine. */
-const MIRROR_START_TIMEOUT_MS = 180_000
-const MIRROR_STOP_TIMEOUT_MS = 10_000
+const CATALOG_TIMEOUT_MS = 30_000
+/** Redirects a download follows: the Hub's own, then its storage's signed URL. */
+const MAX_REDIRECTS = 10
+const HUB = 'https://huggingface.co'
+const EXE = process.platform === 'win32' ? '.exe' : ''
 
 /** The real-engine suite's cache: one download serves both. */
 export const testModelsDir =
@@ -53,48 +61,40 @@ const PINS = {
   },
 } as const
 
-/**
- * Downloads the test models (once) and prints what the mirror serves: `{"org/name/file": path}`,
- * keyed by the catalog's own model ids.
- */
-const SERVED = `
-import json, sys
-from huggingface_hub import hf_hub_download
-from vt_api.domain.local_models import LOCAL_CHAT
-from vt_api.domain.speech import DEFAULT_GPU_MODEL, KOKORO_MMPROJ_FILE, KOKORO_MODEL_FILE, LOCAL_VOICE
-
-cache, pins = sys.argv[1], json.loads(sys.argv[2])
-
-def get(repo, revision, file):
-    return hf_hub_download(repo, file, revision=revision, cache_dir=cache)
-
-whisper, chat = pins["whisper"], pins["chat"]
-served = {DEFAULT_GPU_MODEL: get(whisper["repo"], whisper["revision"], whisper["file"])}
-for file in (KOKORO_MODEL_FILE, KOKORO_MMPROJ_FILE):
-    served[f"{LOCAL_VOICE.model_id}/{file}"] = get(
-        LOCAL_VOICE.model_id, pins["kokoro"]["revision"], file
-    )
-chat_file = get(chat["repo"], chat["revision"], chat["file"])
-for entry in LOCAL_CHAT:
-    served[entry.model_id] = chat_file
-print(json.dumps(served))
-`
-
-/** The environment of a process that talks to huggingface.co itself, without the mirror. */
-function realHubEnvironment(): NodeJS.ProcessEnv {
-  const offline = new Set(['HF_ENDPOINT', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE'])
-  return {
-    ...Object.fromEntries(Object.entries(ownEnvironment()).filter(([name]) => !offline.has(name))),
-    HF_HUB_DISABLE_IMPLICIT_TOKEN: '1',
-  }
+/** What `VT_FAKE_ENGINE=catalog vt-fake-engine` prints: the models a first run downloads. */
+interface Catalog {
+  /** `org/name/file`. */
+  recognition: string
+  /** One repository (`org/name`) of two files. */
+  voice: { model_id: string; files: string[] }
+  /** Each `org/name/file`, in the tiers' order. */
+  chat: string[]
 }
 
-/** This environment without the developer's `VT_*` (the `.env` that `just` loads): no key of
- * theirs goes to a helper that has no use for it. */
-function ownEnvironment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
+function fakeEngineBinary(): string {
+  const binary = process.env.VT_E2E_FAKE_ENGINE_BIN
+  if (binary) return path.resolve(repoRoot, binary)
+  return path.join(targetDirectory(), 'debug', `vt-fake-engine${EXE}`)
+}
+
+/** The api's catalog, from the fake engine's `catalog` mode. */
+async function catalog(): Promise<Catalog> {
+  const binary = fakeEngineBinary()
+  if (!existsSync(binary)) {
+    throw new Error(`${binary} is missing: run \`just e2e-local\`, which builds it.`)
+  }
+  // This environment without the developer's `VT_*` (the `.env` that `just` loads): no key of
+  // theirs goes to a helper that has no use for it.
+  const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('VT_')),
   )
+  const { stdout } = await promisify(execFile)(binary, [], {
+    env: { ...env, VT_FAKE_ENGINE: 'catalog' },
+    timeout: CATALOG_TIMEOUT_MS,
+  })
+  const lines = stdout.trim().split('\n')
+  if (lines.length !== 1) throw new Error(`${binary}'s catalog is not one line:\n${stdout}`)
+  return JSON.parse(lines[0] ?? '') as Catalog
 }
 
 /**
@@ -102,17 +102,140 @@ function ownEnvironment(): NodeJS.ProcessEnv {
  * and returns the catalog's model ids it serves.
  */
 export async function prepareMirrorFolder(folder: string, logFile: string): Promise<string[]> {
-  const output = await run(
-    ['run', '--project', repoRoot, 'python', '-c', SERVED, testModelsDir, JSON.stringify(PINS)],
-    { env: realHubEnvironment(), logFile, timeoutMs: MODELS_TIMEOUT_MS },
-  )
-  const served = JSON.parse(output.trim().split('\n').at(-1) ?? '{}') as Record<string, string>
-  for (const [modelId, source] of Object.entries(served)) {
-    const target = path.join(folder, ...modelId.split('/'))
-    await mkdir(path.dirname(target), { recursive: true })
-    await symlink(source, target)
+  const log = createWriteStream(logFile)
+  const write = (line: string) => log.write(`${line}\n`)
+  try {
+    const { recognition, voice, chat } = await catalog()
+    write(`catalog: ${JSON.stringify({ recognition, voice, chat })}`)
+    const signal = AbortSignal.timeout(MODELS_TIMEOUT_MS)
+    const get = (repo: string, revision: string, file: string) =>
+      testModel(repo, revision, file, write, signal)
+    const { whisper, kokoro, chat: smol } = PINS
+    const served = new Map<string, string>([
+      [recognition, await get(whisper.repo, whisper.revision, whisper.file)],
+    ])
+    for (const file of voice.files) {
+      served.set(`${voice.model_id}/${file}`, await get(voice.model_id, kokoro.revision, file))
+    }
+    const chatFile = await get(smol.repo, smol.revision, smol.file)
+    for (const modelId of chat) served.set(modelId, chatFile)
+    for (const [modelId, source] of served) {
+      const target = path.join(folder, ...modelId.split('/'))
+      await mkdir(path.dirname(target), { recursive: true })
+      await symlink(source, target)
+      write(`${modelId} -> ${source}`)
+    }
+    return [...served.keys()]
+  } catch (error) {
+    write(String(error))
+    throw error
+  } finally {
+    await new Promise<void>((resolve) => {
+      log.end(() => {
+        resolve()
+      })
+    })
   }
-  return Object.keys(served)
+}
+
+/** `models--org--name` in the cache. */
+function repoFolder(repo: string): string {
+  return path.join(testModelsDir, `models--${repo.replaceAll('/', '--')}`)
+}
+
+/** The file in the cache (`snapshots/<revision>/<file>`), fetched the first time. */
+async function testModel(
+  repo: string,
+  revision: string,
+  file: string,
+  log: (line: string) => void,
+  signal: AbortSignal,
+): Promise<string> {
+  const cached = path.join(repoFolder(repo), 'snapshots', revision, file)
+  if (await isFile(cached)) return cached
+  await download(`${HUB}/${repo}/resolve/${revision}/${file}`, repo, cached, file, log, signal)
+  return cached
+}
+
+async function isFile(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isFile() // through the link
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Fetches `url` into `blobs/<sha256>` (written to `blobs/<file>.part`, renamed when complete),
+ * then links `snapshot` to it, or moves it there where no link can be made. The bytes are
+ * checked against the answer's `X-Linked-Etag` when it is a SHA-256. No token is sent: the
+ * repositories are public.
+ */
+async function download(
+  url: string,
+  repo: string,
+  snapshot: string,
+  file: string,
+  log: (line: string) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  log(`fetching ${url} into ${testModelsDir}`)
+  let location = url
+  let expected: string | undefined
+  let response: Response | undefined
+  // By hand, not `redirect: 'follow'`: the Hub's own answer, the redirect, carries the checksum.
+  for (let hop = 0; hop <= MAX_REDIRECTS && !response; hop += 1) {
+    const answer = await fetch(location, { redirect: 'manual', signal })
+    expected ??= sha256Of(answer.headers.get('x-linked-etag'))
+    const next = answer.headers.get('location')
+    if (answer.status >= 300 && answer.status < 400 && next !== null) {
+      await answer.body?.cancel()
+      location = new URL(next, location).toString()
+    } else {
+      response = answer
+    }
+  }
+  if (!response?.ok || !response.body) {
+    throw new Error(`${url} answered ${response ? String(response.status) : 'too many redirects'}`)
+  }
+  const blobs = path.join(repoFolder(repo), 'blobs')
+  await mkdir(blobs, { recursive: true })
+  const partial = path.join(blobs, `${file}.part`)
+  const hasher = createHash('sha256')
+  const out: FileHandle = await open(partial, 'w')
+  try {
+    const reader = response.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      hasher.update(value)
+      await out.write(value)
+    }
+    await out.sync()
+  } finally {
+    await out.close()
+  }
+  const sha256 = hasher.digest('hex')
+  if (expected !== undefined && sha256 !== expected) {
+    await rm(partial, { force: true })
+    throw new Error(`${url}: its bytes' SHA-256 is ${sha256}, not ${expected}`)
+  }
+  const blob = path.join(blobs, sha256)
+  await rename(partial, blob)
+  await mkdir(path.dirname(snapshot), { recursive: true })
+  try {
+    await symlink(path.join('..', '..', 'blobs', sha256), snapshot)
+  } catch {
+    await rename(blob, snapshot)
+  }
+  const check = expected === undefined ? 'no SHA-256 given to check' : 'its SHA-256 checked'
+  log(`fetched ${snapshot} (${sha256}, ${check})`)
+}
+
+/** An `X-Linked-Etag` that names a SHA-256 (64 hex digits, quoted): the Hub's LFS files. */
+function sha256Of(etag: string | null): string | undefined {
+  const value = etag?.replace(/^W\//, '').replaceAll('"', '').toLowerCase()
+  return value !== undefined && /^[0-9a-f]{64}$/.test(value) ? value : undefined
 }
 
 export interface HfMirror {
@@ -121,98 +244,33 @@ export interface HfMirror {
   stop: () => Promise<void>
 }
 
-/** Serves `folder` until stopped: `hub_mirror.py` stops when its stdin closes. */
+/** Serves `folder` until stopped, every request logged to `logFile`. */
 export async function startHfMirror(folder: string, logFile: string): Promise<HfMirror> {
   const log = createWriteStream(logFile)
-  const script = path.join(repoRoot, 'services', 'api', 'tests', 'hub_mirror.py')
-  const mirror = spawn('uv', ['run', '--project', repoRoot, 'python', script, folder], {
-    cwd: repoRoot,
-    env: ownEnvironment(),
-    stdio: ['pipe', 'pipe', 'pipe'],
-    detached: true, // its own process group: `uv` and the mirror are killed together if need be
-  })
-  mirror.stderr.pipe(log)
-  await new Promise((resolve, reject) => {
-    mirror.once('spawn', resolve)
-    mirror.once('error', reject)
-  })
-  const stop = () => stopMirror(mirror)
+  const closeLog = () =>
+    new Promise<void>((resolve) => {
+      log.end(() => {
+        resolve()
+      })
+    })
   try {
-    const url = await firstLine(mirror, MIRROR_START_TIMEOUT_MS)
-    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error(`Not a mirror URL: ${url}`)
-    return { url, stop }
+    const mirror = await startHubMirror(folder, (line) => log.write(`${line}\n`))
+    return {
+      url: mirror.url,
+      stop: async () => {
+        try {
+          await mirror.stop()
+        } finally {
+          await closeLog()
+        }
+      },
+    }
   } catch (error) {
-    await stop()
+    log.write(`${String(error)}\n`)
+    await closeLog()
     throw new Error(
       `The Hugging Face mirror did not start (${String(error)}):\n${await tail(logFile)}`,
       { cause: error },
     )
   }
-}
-
-async function stopMirror(mirror: ChildProcess): Promise<void> {
-  if (mirror.exitCode !== null || mirror.signalCode !== null) return
-  const exited = new Promise<void>((resolve) => {
-    mirror.once('exit', () => {
-      resolve()
-    })
-  })
-  mirror.stdin?.end()
-  const timer = setTimeout(() => {
-    try {
-      if (mirror.pid !== undefined) process.kill(-mirror.pid, 'SIGKILL')
-    } catch {
-      mirror.kill('SIGKILL')
-    }
-  }, MIRROR_STOP_TIMEOUT_MS)
-  await exited
-  clearTimeout(timer)
-}
-
-function firstLine(child: ChildProcess, timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!child.stdout) {
-      reject(new Error('no stdout'))
-      return
-    }
-    const lines = createInterface({ input: child.stdout })
-    const timer = setTimeout(() => {
-      reject(new Error(`no URL within ${String(timeoutMs / 1000)} s`))
-    }, timeoutMs)
-    lines.once('line', (line) => {
-      clearTimeout(timer)
-      resolve(line.trim())
-    })
-    child.once('exit', (code) => {
-      clearTimeout(timer)
-      reject(new Error(`exited with ${String(code)}`))
-    })
-  })
-}
-
-/** `uv <args>`: its stdout, its stderr in `logFile`; fails on a non-zero exit or a timeout. */
-async function run(
-  args: string[],
-  { env, logFile, timeoutMs }: { env: NodeJS.ProcessEnv; logFile: string; timeoutMs: number },
-): Promise<string> {
-  const log = createWriteStream(logFile)
-  const child = spawn('uv', args, { cwd: repoRoot, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const output: Buffer[] = []
-  child.stdout.on('data', (chunk: Buffer) => output.push(chunk))
-  child.stderr.pipe(log)
-  const timer = setTimeout(() => {
-    child.kill('SIGKILL')
-  }, timeoutMs)
-  const code = await new Promise<number | null>((resolve, reject) => {
-    child.once('error', reject)
-    child.once('close', resolve)
-  })
-  clearTimeout(timer)
-  await finished(log) // its stderr is all in the file
-  if (code !== 0) {
-    throw new Error(
-      `uv ${args.slice(0, 4).join(' ')} … exited with ${String(code)}:\n${await tail(logFile)}`,
-    )
-  }
-  return Buffer.concat(output).toString('utf8')
 }

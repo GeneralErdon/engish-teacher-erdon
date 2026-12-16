@@ -1,13 +1,13 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { openSync, closeSync } from 'node:fs'
+import { closeSync, existsSync, openSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 
 import { expect } from '@playwright/test'
 
 import type { components } from '../../src/generated/api.js'
-import { apiBinary, freePort, repoRoot, tail } from '../stack.js'
+import { apiBinary, freePort, tail } from '../stack.js'
 
 /**
  * The api in local mode, as the all-in-one app starts it (`src-tauri/src/local/env.rs`): loopback
@@ -19,11 +19,11 @@ import { apiBinary, freePort, repoRoot, tail } from '../stack.js'
  * - `VT_UI_DIR` is the run's copy of the built UI, so the page is served by the api itself, at
  *   the address the Tauri bridge reports (`tauri-bridge.ts`).
  *
- * It gets none of the caller's `VT_*`, `LLAMA_*` or Hugging Face variables, runs from a folder
- * without a `.env`, and never touches the developer's keyring.
+ * It gets none of the caller's `VT_*`, `LLAMA_*`, `PYTHON*` or Hugging Face variables, runs from
+ * a folder without a `.env`, and never touches the developer's keyring.
  *
- * It is `uv run python -m vt_api`, or the Rust api's binary at `VT_E2E_API_BIN` when it is set
- * (`apiBinary` of `../stack.ts`), with the same environment, working folder and logs.
+ * It is the Rust api's binary (`apiBinary` of `../stack.ts`: `VT_E2E_API_BIN`, else Cargo's debug
+ * build), started with no arguments.
  */
 
 export type SetupState = components['schemas']['SetupState']
@@ -31,7 +31,7 @@ export type SystemReport = components['schemas']['SystemReport']
 export type LocalChatModels = components['schemas']['LocalChatModels']
 export type LlmSettings = components['schemas']['LlmSettingsView']
 
-/** The api's start until `/healthz` answers: `python -m vt_api` imports slowly on a loaded machine. */
+/** The api's start until `/healthz` answers, on a loaded machine. */
 const API_START_TIMEOUT_MS = 120_000
 /**
  * The app's grace after closing the api's stdin, before it kills the process tree: the desktop's
@@ -88,14 +88,11 @@ export async function startLocalApi(name: string, logDir: string): Promise<Local
   const consoleLog = path.join(logDir, 'console.log')
   const environment = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([variable]) => !/^(VT_|LLAMA_|HF_|HUGGING_FACE_|TRANSFORMERS_)/i.test(variable),
+      ([variable]) => !/^(VT_|LLAMA_|HF_|HUGGING_FACE_|TRANSFORMERS_|PYTHON)/i.test(variable),
     ),
   )
   const env: NodeJS.ProcessEnv = {
     ...environment,
-    PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring',
-    PYTHONUTF8: '1',
-    PYTHONDONTWRITEBYTECODE: '1',
     VT_HOST: '127.0.0.1',
     VT_PORT: String(port),
     VT_UI_DIR: required('VT_E2E_UI_DIR'),
@@ -111,24 +108,25 @@ export async function startLocalApi(name: string, logDir: string): Promise<Local
     NO_PROXY: '127.0.0.1,localhost',
   }
   const binary = apiBinary()
-  const [command, args]: [string, string[]] = binary
-    ? [binary, []]
-    : ['uv', ['run', '--project', repoRoot, 'python', '-m', 'vt_api']]
+  if (!existsSync(binary)) {
+    throw new Error(
+      `The api's binary ${binary} is missing: run \`just e2e-local\`, which builds it.`,
+    )
+  }
   const output = openSync(consoleLog, 'a')
   let api: ChildProcess
   try {
-    api = spawn(command, args, {
+    api = spawn(binary, [], {
       cwd: dataDir, // no `.env` here
       env,
       stdio: ['pipe', output, output],
-      // Its own process group: a teardown that has to kill it kills the api and its `uv` together.
+      // Its own process group: a teardown that has to kill it kills whatever it left with it.
       detached: true,
     })
   } finally {
     closeSync(output)
   }
-  // Fails here when the api cannot be run at all, e.g. when `uv` is not on PATH or
-  // `VT_E2E_API_BIN` names no program.
+  // Fails here when the api cannot be run at all, e.g. when `VT_E2E_API_BIN` names no program.
   await new Promise((resolve, reject) => {
     api.once('spawn', resolve)
     api.once('error', reject)
@@ -171,7 +169,7 @@ async function stopApi(api: ChildProcess): Promise<void> {
   })
   api.stdin?.end() // the lifeline: the api stops its engines and exits
   const timer = setTimeout(() => {
-    // `uv`, the api and whatever is left in the group; the engines die with the api (Linux).
+    // The api and whatever is left in its group; the engines die with the api (Linux).
     if (api.pid !== undefined) {
       try {
         process.kill(-api.pid, 'SIGKILL')
