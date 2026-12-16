@@ -7,7 +7,7 @@ import path from 'node:path'
 import { expect } from '@playwright/test'
 
 import type { components } from '../../src/generated/api.js'
-import { freePort, repoRoot, tail } from '../stack.js'
+import { apiBinary, freePort, repoRoot, tail } from '../stack.js'
 
 /**
  * The api in local mode, as the all-in-one app starts it (`src-tauri/src/local/env.rs`): loopback
@@ -21,6 +21,9 @@ import { freePort, repoRoot, tail } from '../stack.js'
  *
  * It gets none of the caller's `VT_*`, `LLAMA_*` or Hugging Face variables, runs from a folder
  * without a `.env`, and never touches the developer's keyring.
+ *
+ * It is `uv run python -m vt_api`, or the Rust api's binary at `VT_E2E_API_BIN` when it is set
+ * (`apiBinary` of `../stack.ts`), with the same environment, working folder and logs.
  */
 
 export type SetupState = components['schemas']['SetupState']
@@ -28,7 +31,7 @@ export type SystemReport = components['schemas']['SystemReport']
 export type LocalChatModels = components['schemas']['LocalChatModels']
 export type LlmSettings = components['schemas']['LlmSettingsView']
 
-/** `python -m vt_api` until `/healthz` answers: a loaded machine imports slowly. */
+/** The api's start until `/healthz` answers: `python -m vt_api` imports slowly on a loaded machine. */
 const API_START_TIMEOUT_MS = 120_000
 /** The app's grace after closing the api's stdin, before it kills the process tree. */
 const API_STOP_TIMEOUT_MS = 20_000
@@ -104,19 +107,25 @@ export async function startLocalApi(name: string, logDir: string): Promise<Local
     HF_HUB_DISABLE_IMPLICIT_TOKEN: '1',
     NO_PROXY: '127.0.0.1,localhost',
   }
+  const binary = apiBinary()
+  const [command, args]: [string, string[]] = binary
+    ? [binary, []]
+    : ['uv', ['run', '--project', repoRoot, 'python', '-m', 'vt_api']]
   const output = openSync(consoleLog, 'a')
   let api: ChildProcess
   try {
-    api = spawn('uv', ['run', '--project', repoRoot, 'python', '-m', 'vt_api'], {
+    api = spawn(command, args, {
       cwd: dataDir, // no `.env` here
       env,
       stdio: ['pipe', output, output],
-      // Its own process group: a teardown that has to kill it kills `uv` and the api together.
+      // Its own process group: a teardown that has to kill it kills the api and its `uv` together.
       detached: true,
     })
   } finally {
     closeSync(output)
   }
+  // Fails here when the api cannot be run at all, e.g. when `uv` is not on PATH or
+  // `VT_E2E_API_BIN` names no program.
   await new Promise((resolve, reject) => {
     api.once('spawn', resolve)
     api.once('error', reject)
