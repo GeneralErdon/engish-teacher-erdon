@@ -149,10 +149,12 @@ test-engines-rs: engines
 test-ollama:
     uv run pytest -m ollama
 
-# Playwright end-to-end tests: the built UI served by the real api, providers mocked in a
-# container (needs Docker). Installs Chromium for Playwright the first time.
+# Playwright end-to-end tests: the built UI served by the real api (this repository's debug
+# vt-api, built first), providers mocked in a container (needs Docker). Installs Chromium for
+# Playwright the first time.
 [group('quality')]
 e2e:
+    cargo build -p vt-api --locked
     pnpm --filter {{ desktop }} build
     pnpm --filter {{ desktop }} exec playwright install chromium
     pnpm --filter {{ desktop }} e2e

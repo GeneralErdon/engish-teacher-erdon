@@ -294,7 +294,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-node
-      - uses: $/.github/actions/setup-python
+      - uses: $/.github/actions/setup-just
+      # `just e2e` builds the debug vt-api the flows start.
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: e2e
+          workspaces: .
+          tauri-libraries: "false"
       - name: Chromium and the system libraries it needs
         run: pnpm --filter @voice-tutor/desktop exec playwright install --with-deps chromium
       - run: just e2e
