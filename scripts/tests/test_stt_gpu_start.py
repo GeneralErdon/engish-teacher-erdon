@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).parents[4] / "docker" / "stt-gpu" / "start.sh"
+SCRIPT = Path(__file__).resolve().parents[2] / "docker" / "stt-gpu" / "start.sh"
 MODEL = "ggerganov/whisper.cpp/ggml-base.en.bin"
 FILE = "ggml-base.en.bin"
 REPO = "models--ggerganov--whisper.cpp"
