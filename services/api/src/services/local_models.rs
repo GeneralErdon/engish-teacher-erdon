@@ -215,6 +215,14 @@ impl LocalModelsService {
         }
     }
 
+    /// The api dropped without its close: a running download is aborted at once, its partial
+    /// file kept.
+    pub fn abort(&self) {
+        if let Some(download) = &self.state().download {
+            download.task.abort();
+        }
+    }
+
     async fn fetch(&self, entry: &LocalChatEntry) {
         match self.files.download(entry.model_id).await {
             Ok(()) => self.serve_the_change().await,

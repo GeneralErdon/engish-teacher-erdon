@@ -149,12 +149,18 @@ impl Resources {
 }
 
 impl Drop for Resources {
-    /// Without [`Resources::close`] (the api dropped), a running download is aborted (its files'
-    /// drop guard removes what it wrote, but a resumable partial in local mode), and so are the
-    /// note-taker and its recovery; the engines are killed.
+    /// Without [`Resources::close`] (the api dropped), the running downloads are aborted (their
+    /// files' drop guard removes what they wrote, but a resumable partial in local mode), and so
+    /// are the note-taker and its recovery; the engines are killed.
     fn drop(&mut self) {
         self.running.take();
         self.speech.abort_download();
+        if let Some(setup) = &self.setup {
+            setup.abort();
+        }
+        if let Some(local_models) = &self.local_models {
+            local_models.abort();
+        }
         if let Some(engines) = &self.engines {
             engines.abort();
         }

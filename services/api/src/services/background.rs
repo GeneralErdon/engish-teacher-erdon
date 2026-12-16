@@ -31,8 +31,13 @@ impl Background {
         self.ended.clone().await;
     }
 
-    pub(crate) async fn stop(&self) {
+    /// Aborts it without waiting: it ends at its next await, or as the runtime drops it.
+    pub(crate) fn abort(&self) {
         self.abort.abort();
+    }
+
+    pub(crate) async fn stop(&self) {
+        self.abort();
         self.ended().await;
     }
 }

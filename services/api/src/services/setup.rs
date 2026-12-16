@@ -314,6 +314,19 @@ impl SetupService {
         self.restart_settled().await;
     }
 
+    /// The api dropped without its close: the queue is aborted at once, its partial file kept
+    /// for the next launch.
+    pub fn abort(&self) {
+        if let Some(task) = self
+            .lock()
+            .queue
+            .as_ref()
+            .and_then(|queue| queue.task.as_ref())
+        {
+            task.abort();
+        }
+    }
+
     // ------------------------------------------------------------------ the queue
 
     async fn download_all(&self) {
