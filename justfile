@@ -253,8 +253,9 @@ desktop-local: engines
 bundle:
     pnpm --filter {{ desktop }} tauri build
 
-# The all-in-one installers for this OS: the api with its own Python, and the pinned engines
-# (spec: "Build, CI and development"). Models are not inside: the app downloads them.
+# The all-in-one installers for this OS: the Rust api (vt-api, built in release with its
+# third-party notices; no Python) and the pinned engines (spec: "Build, CI and development").
+# Models are not inside: the app downloads them.
 [group('release')]
 bundle-local: engines
     @echo "Note: just engines lays out whisper.cpp's CPU build; only CI builds it with Vulkan (apps.yml)."

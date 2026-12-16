@@ -22,3 +22,4 @@ pedantic = { level = "warn", priority = -1 }
 [profile.release]
 codegen-units = 1
 lto = true
+strip = true
