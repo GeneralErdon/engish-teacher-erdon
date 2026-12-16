@@ -52,6 +52,8 @@ pub type ModelsChanged = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 /// What a voice preview says.
 pub const PREVIEW_TEXT: &str = "Hi! I'm your English tutor. Shall we practise together?";
 
+/// Who holds the models folder while a voice model downloads.
+const DOWNLOAD_OWNER: &str = "Settings → Voice";
 const NOT_SEEN_BY_SPEACHES: &str = "Downloaded, but Speaches does not see it: VT_SPEECH_MODELS_DIR \
                                     must be the folder Speaches reads (see docs/configuration.md)";
 const NOT_RUNNING_SPEACHES: &str = "Speaches is not running: start it with `just voice`.";
@@ -217,12 +219,17 @@ impl Running {
     }
 }
 
-/// Tells the waiters a download's task has ended, as it ends or is dropped.
-struct Ended(watch::Sender<bool>);
+/// Tells the waiters a download's task has ended, as it ends or is dropped, once it has let
+/// the models folder go.
+struct Ended {
+    signal: watch::Sender<bool>,
+    folder: Option<downloads::Held>,
+}
 
 impl Drop for Ended {
     fn drop(&mut self) {
-        self.0.send_replace(true);
+        drop(self.folder.take());
+        self.signal.send_replace(true);
     }
 }
 
@@ -493,8 +500,8 @@ impl SpeechService {
                     let Some(files) = files else {
                         return Err(track.unmanageable().into());
                     };
-                    if downloads::busy(&files) {
-                        // The first run or Local models, in the same folder.
+                    // The first run or Local models, in the same folder.
+                    let Some(folder) = downloads::take(&files, DOWNLOAD_OWNER) else {
                         return Err(SpeechSettingsError {
                             status: 409,
                             message: "Another model is downloading: wait for it, or cancel it \
@@ -502,8 +509,8 @@ impl SpeechService {
                                 .to_owned(),
                         }
                         .into());
-                    }
-                    *slot = Some(self.start(entry.clone(), activate, files));
+                    };
+                    *slot = Some(self.start(entry.clone(), activate, files, folder));
                     *locked(&self.last_error) = None;
                     false
                 }
@@ -1087,6 +1094,7 @@ impl SpeechService {
         entry: CatalogEntry,
         activate: bool,
         files: Arc<dyn ModelFiles>,
+        folder: downloads::Held,
     ) -> Arc<Running> {
         let (ended, waiting) = watch::channel(false);
         let running = Arc::new(Running {
@@ -1100,7 +1108,10 @@ impl SpeechService {
         let me = self.me.upgrade();
         let task = tokio::spawn({
             let running = Arc::clone(&running);
-            let ended = Ended(ended);
+            let ended = Ended {
+                signal: ended,
+                folder: Some(folder),
+            };
             async move {
                 let _ended = ended;
                 if let Some(me) = me {

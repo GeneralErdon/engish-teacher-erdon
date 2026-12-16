@@ -452,6 +452,16 @@ pub struct SpeechSettingsError {
     pub message: String,
 }
 
+impl SpeechSettingsError {
+    #[must_use]
+    pub fn new(status: u16, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+}
+
 /// A speech server failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpeechError {

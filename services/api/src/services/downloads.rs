@@ -34,6 +34,33 @@ pub fn release(files: &Arc<dyn ModelFiles>, owner: &str) {
     reserved().retain(|(held, holder)| !(same(held, files) && holder == owner));
 }
 
+/// The folder held for one owner until this is dropped.
+#[must_use = "the folder is let go when this is dropped"]
+pub struct Held {
+    files: Arc<dyn ModelFiles>,
+    owner: &'static str,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        release(&self.files, self.owner);
+    }
+}
+
+/// Takes the folder for `owner`, unless a download runs in it or someone holds it: one look
+/// and one hold, so two services that start at once never both download.
+pub fn take(files: &Arc<dyn ModelFiles>, owner: &'static str) -> Option<Held> {
+    let mut reserved = reserved();
+    if files.progress().is_some() || reserved.iter().any(|(held, _)| same(held, files)) {
+        return None;
+    }
+    reserved.push((Arc::downgrade(files), owner.to_owned()));
+    Some(Held {
+        files: Arc::clone(files),
+        owner,
+    })
+}
+
 /// A download runs, or a queue holds the folder between two of its downloads.
 #[must_use]
 pub fn busy(files: &Arc<dyn ModelFiles>) -> bool {
