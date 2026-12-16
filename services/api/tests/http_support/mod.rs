@@ -48,6 +48,7 @@ use vt_api::app::router;
 use vt_api::config::Settings;
 use vt_api::container::{Container, Resources, StartError, build_container};
 use vt_api::domain::llm::environment_config;
+use vt_api::domain::local_models::LOCAL_CHAT;
 use vt_api::domain::notebook::paths::RelPath;
 use vt_api::domain::speech::{DEFAULT_GPU_MODEL, single_file_repos, split_model_id};
 use vt_api::http::openapi::DOCUMENT;
@@ -1205,7 +1206,8 @@ const GGML_FILES: [&str; 6] = [
 
 /// The Hugging Face Hub (`HF_ENDPOINT`) on threads of its own, so a test process and its child
 /// can both reach it. Every repository is at [`HUB_REVISION`] with one file, `model.bin`
-/// (`ggerganov/whisper.cpp` has the GGML files), each of [`HUB_FILE_SIZE`] bytes, kept in git (an
+/// (`ggerganov/whisper.cpp` has the GGML files, a local chat tier's repository its GGUF file),
+/// each of [`HUB_FILE_SIZE`] bytes, kept in git (an
 /// `ETag`, no checksum). A `GET` of a file sends [`HUB_SENT`] bytes, then nothing until the
 /// client goes: a download runs until it is stopped.
 pub struct FakeHub {
@@ -1310,8 +1312,16 @@ fn answer_hub(
     range: Option<&str>,
 ) -> io::Result<()> {
     if let Some(repo_id) = path.strip_prefix("/api/models/") {
+        let chat_file = LOCAL_CHAT.iter().find_map(|entry| {
+            entry
+                .model_id
+                .strip_prefix(repo_id)
+                .and_then(|file| file.strip_prefix('/'))
+        });
         let names: Vec<&str> = if repo_id == "ggerganov/whisper.cpp" {
             GGML_FILES.to_vec()
+        } else if let Some(file) = chat_file {
+            vec![file]
         } else {
             vec!["model.bin"]
         };

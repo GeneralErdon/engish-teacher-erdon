@@ -26,20 +26,28 @@
 //! words, and engines that cannot start (`StartError::Engines`); then the audit's: a start that
 //! fails after the engines started, an api dropped without its shutdown (its engines killed, its
 //! spawner let go), the engines once the api is gone, the router's key in logs and messages, and
-//! the warm-up's warnings.
+//! the warm-up's warnings. Task 12's audit, through `Resources::close()` itself (the shutdown's
+//! step) over local mode's models folder fetching from a `FakeHub`: it stops the first run's
+//! queue and a local model's download, keeping their partials for the next launch to resume; the
+//! engines stop beside the downloads and outside their grace; and a dropped api stops its
+//! downloads too.
 
+mod http_support;
 mod support;
 mod wiring_support;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use futures::{FutureExt as _, StreamExt as _, future};
+use http_support::{FakeHub, HUB_SENT, partial_files};
 use serde_json::json;
 use tempfile::TempDir;
+use vt_api::adapters::model_files::HfModelFiles;
 use vt_api::adapters::provider_errors::from_status;
 use vt_api::config::Settings;
 use vt_api::container::{
@@ -52,15 +60,18 @@ use vt_api::domain::llm::{ChatMessage, ProviderError, Role};
 use vt_api::domain::speech::{
     DEFAULT_GPU_MODEL, KOKORO_ALIAS, LOCAL_VOICE, LOCAL_VOICE_SPEED_FACTOR,
 };
+use vt_api::ports::engines::{EngineProcess, LaunchError, ProcessLauncher};
 use vt_api::ports::llm::ChatModel;
 use vt_api::ports::notebook::SessionNotebook;
+use vt_api::ports::speech::ModelFiles;
 use vt_api::realtime::session::{Closed, ConversationSession, SendAudio, SendEvent, SessionDeps};
-use vt_api::services::engines::{EngineSupervisor, PRESET_FILE};
+use vt_api::services::engines::{EngineSupervisor, PRESET_FILE, STOP_GRACE_S};
+use vt_api::services::notebook_worker::WRITES_GRACE;
 use vt_contracts::llm::{
     ENVIRONMENT_PROVIDER_ID, LlmTask, ProviderCreate, ProviderKind, RegisteredProviderView,
     TaskInput, TaskView,
 };
-use vt_contracts::local::{EngineName, EngineState};
+use vt_contracts::local::{ChatChoice, EngineName, EngineState, SetupChoice};
 use vt_contracts::speech::{ModelState, SpeechKind, SpeechMode, SttEngine, VoicePreview};
 use vt_contracts::ws::{
     ClientEvent, ErrorCode, ErrorEvent, InputText, PROTOCOL_VERSION, ServerEvent, SessionEnd,
@@ -490,8 +501,17 @@ async fn a_too_big_model_shows_the_provider_error(load_refused: bool) {
         0,
         "local mode called Docker's servers"
     );
-    // The warm-up asked for the conversation's model.
-    assert_eq!(router.loads(), [medium().alias]);
+    // The warm-up asked for the conversation's model. (Its warnings say why when it did not: a
+    // router whose port was taken does not start.)
+    assert_eq!(
+        router.loads(),
+        [medium().alias],
+        "{:?}",
+        logs.warnings_from(LLM_LOGS)
+            .into_iter()
+            .map(|line| line.text)
+            .collect::<Vec<_>>()
+    );
     assert_eq!(
         router.chats().first().map(String::as_str),
         Some(medium().alias)
@@ -1069,7 +1089,7 @@ async fn a_dropped_api_kills_its_engines() {
     for engine in [EngineName::Router, EngineName::Recognition] {
         within("an engine's start", engines.ensure(engine))
             .await
-            .expect("the engine runs");
+            .unwrap_or_else(|error| panic!("the {engine} does not run: {}", error.message));
     }
     assert_eq!(launcher.alive(), 2);
     drop(container);
@@ -1326,4 +1346,371 @@ async fn the_warm_up_warns_why_the_router_cannot_start() {
         .collect();
     assert_eq!(warned, [expected]);
     assert!(!launcher.started().is_empty(), "the router was never tried");
+}
+
+// ---------------------------------------------------------------- Task 12's audit: the shutdown
+
+/// Local mode's models folder as the container builds it (`local_files_spec`), fetching from
+/// `hub`, whose downloads run until they are stopped.
+fn hub_files(settings: &Settings, hub: &FakeHub) -> Arc<HfModelFiles> {
+    let (folder, repos, resume) = local_files_spec(settings);
+    Arc::new(HfModelFiles::new(folder, repos, hub.hub(), resume))
+}
+
+/// What a download, one of each, starts from: Settings → Language model's (a local chat tier)
+/// or the first run's queue (the voice: recognition and Kokoro).
+#[derive(Clone, Copy, Debug)]
+enum Started {
+    LocalModel,
+    FirstRun,
+}
+
+impl Started {
+    /// Starts the download in `container`.
+    async fn start(self, container: &Container) {
+        match self {
+            Self::LocalModel => {
+                let local_models = container.local_models.as_ref().expect("local mode");
+                within("the download's start", local_models.download(medium().key))
+                    .await
+                    .expect("the download starts");
+            }
+            Self::FirstRun => {
+                let setup = container.setup.as_ref().expect("local mode");
+                let choice = SetupChoice {
+                    chat: ChatChoice::Api,
+                    tier: None,
+                };
+                let state = within("the queue's start", setup.start(choice))
+                    .await
+                    .expect("the queue starts");
+                assert!(state.running, "the queue does not run");
+            }
+        }
+    }
+
+    /// Whether its service still says it downloads.
+    async fn still_downloading(self, container: &Container) -> bool {
+        match self {
+            Self::LocalModel => {
+                let local_models = container.local_models.as_ref().expect("local mode");
+                let view = within("the local models", local_models.view())
+                    .await
+                    .expect("the local models");
+                view.models
+                    .iter()
+                    .any(|model| model.state == ModelState::Downloading)
+            }
+            Self::FirstRun => {
+                let setup = container.setup.as_ref().expect("local mode");
+                within("the first run's state", setup.state())
+                    .await
+                    .expect("the first run's state")
+                    .running
+            }
+        }
+    }
+}
+
+/// The partial file of the download in progress in `models_dir`, and its size, once it has one
+/// of at least `size` bytes: the medium tier's, Kokoro's or the recognition model's.
+async fn partial_of(models_dir: &Path, size: u64) -> (PathBuf, u64) {
+    let model_ids = [
+        medium().model_id,
+        LOCAL_VOICE.model_id.as_str(),
+        DEFAULT_GPU_MODEL,
+    ];
+    let mut found = None;
+    let seen = holds_within(REAL_TIMEOUT, || {
+        found = model_ids
+            .iter()
+            .flat_map(|model_id| partial_files(models_dir, model_id))
+            .find(|(_, written)| *written >= size);
+        found.is_some()
+    })
+    .await;
+    assert!(
+        seen,
+        "no partial file of {size} bytes in {}",
+        models_dir.display()
+    );
+    found.expect("a partial file")
+}
+
+/// `RunningApi::shutdown`'s `Resources::close()`, alone (not `wiring_support::close`, which also
+/// closes the setup and the local models itself), stops a download in progress, whichever
+/// service started it, before it returns: the folder's download has ended and the service no
+/// longer says it downloads. Its partial stays, and the next launch resumes it: the Hub is asked
+/// for the rest (a `Range`), so the partial grows on from where it was.
+async fn the_shutdown_stops_a_download_and_the_next_launch_resumes_it(started: Started) {
+    let tmp = temporary();
+    let settings = local_settings(tmp.path(), &nobody());
+    let models_dir = models_dir(tmp.path());
+    let hub = FakeHub::start();
+    let router = Arc::new(RouterState::default());
+    let launcher = Arc::new(FakeLauncher::default().with_router(&router));
+
+    let files = hub_files(&settings, &hub);
+    let wired = Overrides {
+        files: Some(Arc::clone(&files) as Arc<dyn ModelFiles>),
+        ..overrides(&launcher, &Arc::default())
+    };
+    let (container, resources) = start(&settings, wired).await;
+    started.start(&container).await;
+    let (partial, written) = partial_of(&models_dir, HUB_SENT as u64).await;
+    assert!(files.progress().is_some(), "nothing downloads");
+    within("the resources' close", resources.close()).await;
+
+    // Before anything is dropped.
+    assert!(
+        files.progress().is_none(),
+        "{started:?}: the download still runs after the shutdown's close"
+    );
+    assert!(
+        !started.still_downloading(&container).await,
+        "{started:?}: the service still downloads after the shutdown's close"
+    );
+    let kept = std::fs::metadata(&partial).map(|metadata| metadata.len());
+    assert_eq!(kept.ok(), Some(written), "{started:?}: the partial is gone");
+    drop(container);
+    drop(resources);
+
+    // The next launch.
+    let files = hub_files(&settings, &hub);
+    let wired = Overrides {
+        files: Some(Arc::clone(&files) as Arc<dyn ModelFiles>),
+        ..overrides(&launcher, &Arc::default())
+    };
+    let (container, resources) = start(&settings, wired).await;
+    started.start(&container).await;
+    let resumed = partial_of(&models_dir, written + HUB_SENT as u64).await;
+    close(&container, resources).await;
+
+    assert_eq!(
+        resumed.0, partial,
+        "{started:?}: the next launch did not continue the same partial"
+    );
+}
+
+#[tokio::test]
+async fn the_shutdown_stops_a_download_and_the_next_launch_resumes_it_a_local_model() {
+    the_shutdown_stops_a_download_and_the_next_launch_resumes_it(Started::LocalModel).await;
+}
+
+#[tokio::test]
+async fn the_shutdown_stops_a_download_and_the_next_launch_resumes_it_the_first_run() {
+    the_shutdown_stops_a_download_and_the_next_launch_resumes_it(Started::FirstRun).await;
+}
+
+/// An api dropped without its shutdown (a panic, its task aborted, the embedding app letting it
+/// go) stops a download in progress too, whichever service started it: nothing keeps writing
+/// the models folder for an api that is gone (a next api in the same process would resume the
+/// same partial file beside it). The partial stays, as local mode keeps it.
+async fn a_dropped_api_stops_its_download(started: Started) {
+    let tmp = temporary();
+    let settings = local_settings(tmp.path(), &nobody());
+    let models_dir = models_dir(tmp.path());
+    let hub = FakeHub::start();
+    let router = Arc::new(RouterState::default());
+    let launcher = Arc::new(FakeLauncher::default().with_router(&router));
+    let files = hub_files(&settings, &hub);
+    let wired = Overrides {
+        files: Some(Arc::clone(&files) as Arc<dyn ModelFiles>),
+        ..overrides(&launcher, &Arc::default())
+    };
+
+    let (container, resources) = start(&settings, wired).await;
+    started.start(&container).await;
+    let (partial, written) = partial_of(&models_dir, HUB_SENT as u64).await;
+    drop(container);
+    drop(resources);
+
+    assert!(
+        holds_within(Duration::from_secs(3), || files.progress().is_none()).await,
+        "{started:?}: the download still runs 3 s after the api was dropped"
+    );
+    let kept = std::fs::metadata(&partial).map(|metadata| metadata.len());
+    assert_eq!(kept.ok(), Some(written), "{started:?}: the partial is gone");
+    assert_eq!(launcher.alive(), 0, "an engine outlived the dropped api");
+}
+
+#[tokio::test]
+async fn a_dropped_api_stops_its_download_a_local_model() {
+    a_dropped_api_stops_its_download(Started::LocalModel).await;
+}
+
+#[tokio::test]
+async fn a_dropped_api_stops_its_download_the_first_run() {
+    a_dropped_api_stops_its_download(Started::FirstRun).await;
+}
+
+/// What the router deaf to terminate went through, and when.
+#[derive(Default)]
+struct DeafBook {
+    terminated: Vec<Instant>,
+    killed: Option<Instant>,
+    /// When its exit was first seen, after the kill.
+    reaped: Option<Instant>,
+}
+
+/// The router's process, deaf to terminate; once killed, its exit shows only after `reap` (a
+/// slow reap), so its stop takes longer than the downloads' grace.
+struct DeafProcess {
+    process: Arc<dyn EngineProcess>,
+    book: Arc<Mutex<DeafBook>>,
+    reap: Duration,
+}
+
+#[async_trait]
+impl EngineProcess for DeafProcess {
+    fn pid(&self) -> u32 {
+        self.process.pid()
+    }
+
+    async fn wait(&self) -> i64 {
+        let code = self.process.wait().await;
+        let killed = lock(&self.book).killed;
+        if let Some(killed) = killed {
+            tokio::time::sleep_until((killed + self.reap).into()).await;
+            lock(&self.book).reaped.get_or_insert_with(Instant::now);
+        }
+        code
+    }
+
+    fn terminate(&self) {
+        lock(&self.book).terminated.push(Instant::now());
+    }
+
+    fn kill(&self) {
+        lock(&self.book).killed.get_or_insert_with(Instant::now);
+        self.process.kill();
+    }
+}
+
+/// The fake launcher, its router deaf to terminate.
+struct DeafRouter {
+    launcher: Arc<FakeLauncher>,
+    book: Arc<Mutex<DeafBook>>,
+    reap: Duration,
+}
+
+#[async_trait]
+impl ProcessLauncher for DeafRouter {
+    async fn start(
+        &self,
+        argv: &[OsString],
+        log_file: &Path,
+        env: &[(String, String)],
+        cwd: Option<&Path>,
+    ) -> Result<Arc<dyn EngineProcess>, LaunchError> {
+        let process = self.launcher.start(argv, log_file, env, cwd).await?;
+        let router = Path::new(&argv[0])
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("llama-server"));
+        if !router {
+            return Ok(process);
+        }
+        Ok(Arc::new(DeafProcess {
+            process,
+            book: Arc::clone(&self.book),
+            reap: self.reap,
+        }))
+    }
+}
+
+/// The engines stop beside the downloads, outside their grace: with a download in progress and a
+/// router deaf to terminate whose kill takes a while to show, `Resources::close()` stops the
+/// download at once (not after the engines), then waits the router's whole stop (terminated,
+/// killed after `STOP_GRACE_S`, reaped) past `WRITES_GRACE`, and the router is killed and reaped
+/// by the close itself, before anything is dropped. No warning says the downloads overran.
+#[tokio::test]
+async fn the_engines_stop_beside_the_downloads_outside_their_grace() {
+    const REAP: Duration = Duration::from_millis(1500);
+    let grace = Duration::from_secs_f64(STOP_GRACE_S);
+    let tmp = temporary();
+    let settings = local_settings(tmp.path(), &nobody());
+    let models_dir = models_dir(tmp.path());
+    let hub = FakeHub::start();
+    let router = Arc::new(RouterState::default());
+    let launcher = Arc::new(FakeLauncher::default().with_router(&router));
+    let book = Arc::new(Mutex::new(DeafBook::default()));
+    let deaf = Arc::new(DeafRouter {
+        launcher: Arc::clone(&launcher),
+        book: Arc::clone(&book),
+        reap: REAP,
+    });
+    let files = hub_files(&settings, &hub);
+    let wired = Overrides {
+        launcher: Some(deaf as Arc<dyn ProcessLauncher>),
+        files: Some(Arc::clone(&files) as Arc<dyn ModelFiles>),
+        ..overrides(&launcher, &Arc::default())
+    };
+    assert!(grace + REAP > WRITES_GRACE + Duration::from_secs(1));
+
+    let (container, resources) = start(&settings, wired).await;
+    let engines = engines_of(&container);
+    within("the router's start", engines.ensure(EngineName::Router))
+        .await
+        .expect("the router runs");
+    Started::LocalModel.start(&container).await;
+    let (partial, written) = partial_of(&models_dir, HUB_SENT as u64).await;
+    let closing = Instant::now();
+    let download_ended = {
+        let files = Arc::clone(&files);
+        tokio::spawn(async move {
+            while files.progress().is_some() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Instant::now()
+        })
+    };
+    let ((), logs) = support::capture(within("the resources' close", resources.close())).await;
+    let closed = Instant::now();
+    let router_state = state_of(&engines, EngineName::Router);
+    let download_ended = within("the download's end", download_ended)
+        .await
+        .expect("the watch");
+    drop(engines);
+    drop(container);
+    drop(resources);
+
+    let book = lock(&book);
+    assert_eq!(
+        book.terminated.len(),
+        1,
+        "terminated {} times",
+        book.terminated.len()
+    );
+    let terminated = book.terminated[0];
+    let killed = book.killed.expect("the close never killed the deaf router");
+    let reaped = book.reaped.expect("the close never reaped the deaf router");
+    assert!(
+        killed.duration_since(terminated) >= grace.saturating_sub(Duration::from_millis(100)),
+        "killed {:?} after its terminate",
+        killed.duration_since(terminated)
+    );
+    assert!(
+        reaped <= closed,
+        "the router was reaped after the close returned"
+    );
+    assert!(
+        closed.duration_since(closing) >= (grace + REAP).saturating_sub(Duration::from_millis(300)),
+        "the close returned after {:?}, before the router's stop ended",
+        closed.duration_since(closing)
+    );
+    assert_eq!(router_state, EngineState::Stopped);
+    assert!(
+        download_ended.duration_since(closing) < Duration::from_secs(2),
+        "the download ended {:?} into the close: after the engines, not beside them",
+        download_ended.duration_since(closing)
+    );
+    let overran: Vec<String> = logs
+        .warnings_from("vt_api::container")
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    assert!(overran.is_empty(), "{overran:?}");
+    let kept = std::fs::metadata(&partial).map(|metadata| metadata.len());
+    assert_eq!(kept.ok(), Some(written), "the partial is gone");
 }

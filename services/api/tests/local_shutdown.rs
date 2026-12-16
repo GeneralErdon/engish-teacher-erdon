@@ -20,14 +20,19 @@
 //! 2. `engines.close()` terminates the engines and runs to its end: a router deaf to SIGTERM is
 //!    killed after `STOP_GRACE_S`, and `shutdown` waits for it
 //!    (`a_router_deaf_to_terminate_is_killed_after_its_grace`);
-//! 3. a `RunningApi` dropped without `shutdown` leaves no engine (`a_dropped_api_leaves_no_engine`).
+//! 3. a `RunningApi` dropped without `shutdown` leaves no engine (`a_dropped_api_leaves_no_engine`);
+//! 4. a local chat model's download running when stdin closes ends with the api, its partial kept,
+//!    and the next launch resumes it (`closing_stdin_mid_download_keeps_the_partial_for_the_next_launch`).
 //!
-//! What cannot show from outside, and is left to the audit of `server.rs`: that the window's
-//! closes run concurrently, and that no timeout wraps `engines.close()` (a 5 s timeout would cut
-//! it at the moment of its kill, and the resources' drop would kill the engine all the same).
+//! `local_wiring.rs` pins the rest through `Resources::close()` itself: it stops the first run's
+//! queue and a local model's download before it returns, the engines stopping beside them and
+//! outside their grace (a router whose stop outlasts `WRITES_GRACE` is still killed and reaped by
+//! the close), and what a dropped api leaves running.
 
+mod http_support;
 mod learning_support;
 mod process_support;
+mod support;
 mod ws_support;
 
 use std::collections::BTreeMap;
@@ -473,4 +478,82 @@ fn router_traffic_never_goes_through_a_proxy() {
     assert!(saw("POST /v1/audio/speech"), "no speech: {asked:?}");
     assert!(saw("POST /v1/chat/completions"), "no chat: {asked:?}");
     assert!(status.success(), "{status}:\n{}", api.report());
+}
+
+/// A local chat model's download (Settings → Language model) runs when the desktop app closes
+/// the api's stdin: the api still ends on its own, gracefully, without saying the downloads
+/// overran; the partial file stays; and the next launch, over the same folder, resumes it (the
+/// Hub is asked for the rest, so the same partial grows on).
+#[test]
+fn closing_stdin_mid_download_keeps_the_partial_for_the_next_launch() {
+    use vt_api::lifeline::FORCE_EXIT_AFTER;
+
+    let medium = local_chat_entry("chat-medium").expect("the medium tier");
+    let hub = http_support::FakeHub::start();
+    let folder = TempDir::new().expect("a temporary folder");
+    let mut setup = ApiSetup::new(folder.path(), true);
+    setup.set("HF_ENDPOINT", hub.url.clone());
+    let models = setup.models_dir();
+    let sent = http_support::HUB_SENT as u64;
+    let partial_of = |size: u64| {
+        let mut found = None;
+        process_support::wait_for(WAIT, || {
+            found = http_support::partial_files(&models, medium.model_id)
+                .into_iter()
+                .find(|(_, written)| *written >= size);
+            found.is_some()
+        });
+        found
+    };
+    let download = format!("/v1/llm/local-models/{}/download", medium.key);
+
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let started = send_json(api.address, "POST", &download, &json!({}));
+    assert!(started.status < 300, "{}\n{}", started.text(), api.report());
+    let Some((partial, written)) = partial_of(sent) else {
+        panic!("no partial file:\n{}", api.report());
+    };
+    api.close_stdin();
+    let status = api.wait_exit(FORCE_EXIT_AFTER);
+
+    let Some(status) = status else {
+        panic!("the api still runs {FORCE_EXIT_AFTER:?} after stdin closed");
+    };
+    assert!(status.success(), "{status}:\n{}", api.report());
+    let log = api.api_log();
+    assert!(
+        log.contains("Application shutdown complete."),
+        "{}",
+        api.report()
+    );
+    assert!(
+        !log.contains("did not stop in time"),
+        "the download overran its grace:\n{}",
+        api.report()
+    );
+    let kept = fs::metadata(&partial).map(|metadata| metadata.len());
+    assert_eq!(kept.ok(), Some(written), "the partial is gone");
+
+    // The next launch.
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let started = send_json(api.address, "POST", &download, &json!({}));
+    assert!(started.status < 300, "{}\n{}", started.text(), api.report());
+    let resumed = partial_of(written + sent);
+    api.close_stdin();
+    let status = api.wait_exit(FORCE_EXIT_AFTER);
+
+    let Some((resumed, _)) = resumed else {
+        panic!(
+            "the next launch did not resume the partial:\n{}",
+            api.report()
+        );
+    };
+    assert_eq!(resumed, partial, "not the same partial");
+    assert!(
+        status.is_some_and(|status| status.success()),
+        "{status:?}:\n{}",
+        api.report()
+    );
 }
