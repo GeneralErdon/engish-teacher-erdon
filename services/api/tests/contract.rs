@@ -2,28 +2,36 @@
 //! types come from) and what the app serves. It replaces `tests/unit/test_openapi.py`, which
 //! generated the document from `FastAPI`: the Rust api serves the committed file as it is.
 //!
-//! - The routes: every route listed in `vt_api::http::openapi::ROUTES` is documented and served;
-//!   every documented operation not listed is in `NOT_YET_PORTED` below, and is not served.
+//! - The routes: every route listed in `vt_api::http::openapi::ROUTES` is documented and served,
+//!   and so is every route of `LOCAL_ROUTES` with the local routes mounted (local mode), and only
+//!   then. Every documented operation is one of them: `NOT_YET_PORTED` below is empty.
 //! - The document served: the committed one, without the local-mode paths unless they are
 //!   mounted.
 //! - The answers: every JSON answer of every route, succeeding and failing, validates against the
 //!   schema the document gives for its path, method and status, and every documented answer is
 //!   reached (`support::contract_violations`; the other HTTP tests check theirs the same way). The
 //!   documented answers without a JSON body (a 204, the preview's WAV) are reached too, with the
-//!   documented content. The speech routes answer from `http_support::speech_app`: the real speech
-//!   service and adapters on fake servers. The document is `FastAPI`'s, which lists no
-//!   `HTTPException` answer: the speech service's refusals (404, 409, 502, and its 422
-//!   `{"detail": "<message>"}`) are not in it, and `speech_api` checks them as Python answered.
-//!   The notebook and library routes answer from the fake container's learning folder (the real
-//!   services on a temporary folder): their documented answers name their refusals. A learning
-//!   folder under a regular file gives the 422 of each route that writes; a `.tutor/state.json`
-//!   that is a folder the 422 of those that read it; a folder that cannot be read the tree's
-//!   (unix, not as root: elsewhere that answer is not reached).
+//!   documented content.
+//!   - The speech routes answer from `http_support::speech_app`: the real speech service and
+//!     adapters on fake servers. The document is `FastAPI`'s, which lists no `HTTPException`
+//!     answer: the speech service's refusals (404, 409, 502, and its 422 `{"detail":
+//!     "<message>"}`) are not in it, and `speech_api` checks them as Python answered.
+//!   - The local routes answer from `local_api_support::LocalWorld`: local mode's real services
+//!     over fakes of the models folder, the engines and the hardware. Their documented answers
+//!     name their refusals.
+//!   - The notebook and library routes answer from the fake container's learning folder (the real
+//!     services on a temporary folder): their documented answers name their refusals. A learning
+//!     folder under a regular file gives the 422 of each route that writes; a `.tutor/state.json`
+//!     that is a folder the 422 of those that read it; a folder that cannot be read the tree's
+//!     (unix, not as root: elsewhere that answer is not reached).
 //! - Request bodies: replayed from `tests/golden/http_app.json` (`bodies`), recorded from the
 //!   `FastAPI` app by `tests/golden/record_http_app.py`: broken JSON, an empty body, a body that is
 //!   JSON but not an object, the `Content-Type`s `FastAPI` reads as JSON and the ones it does not.
 
 mod http_support;
+mod local_api_support;
+mod local_services_support;
+mod speech_service_support;
 mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,40 +44,40 @@ use http_support::{
     FakeContainer, KOKORO, OPENAPI, Recorded, Reply, TestApp, contract_violations, fake_container,
     serve, spawn_app, spawn_app_with, speech_app, speech_defaults,
 };
+use local_api_support::LocalWorld;
+use local_services_support::chat;
 use serde_json::{Value, json};
 use vt_api::config::Settings;
 use vt_api::domain::llm::{ProviderError, ProviderErrorReason};
 use vt_api::domain::notebook::state::{FailedRequest, NotebookState, dump_state};
 use vt_api::http::body::PathLiteral;
-use vt_api::http::openapi::{DOCUMENT, LOCAL_PATHS, ROUTES, document};
+use vt_api::http::openapi::{DOCUMENT, LOCAL_PATHS, LOCAL_ROUTES, ROUTES, document};
 use vt_contracts::llm::LlmTask;
+use vt_contracts::local::LocalTier;
 use vt_contracts::notebook::NotebookSettings;
 
 const GOLDEN: &str = include_str!("golden/http_app.json");
 
 const KEY: &str = concat!("fake", "fake", "fake", "3456");
 
-/// Documented operations this build does not serve yet: local mode's; later milestones shrink it
-/// to nothing.
-const NOT_YET_PORTED: &[(&str, &str)] = &[
-    ("GET", "/v1/llm/local-models"),
-    ("DELETE", "/v1/llm/local-models/{key}"),
-    ("DELETE", "/v1/llm/local-models/{key}/download"),
-    ("POST", "/v1/llm/local-models/{key}/download"),
-    ("DELETE", "/v1/setup"),
-    ("GET", "/v1/setup"),
-    ("POST", "/v1/setup"),
-    ("GET", "/v1/system"),
-];
+/// Documented operations this build does not serve: none since milestone 4 ported local mode's.
+const NOT_YET_PORTED: &[(&str, &str)] = &[];
 
-/// Documented answers no request can bring about: `FastAPI` listed a 422 on every route, these
-/// have no body and their one parameter is any string. (The speech service's own 422 is
-/// `{"detail": "<message>"}`, which the documented schema, a list of issues, does not describe;
-/// no catalog key brings one about on these two routes.)
+/// Documented answers no request can bring about, and Python never gave:
+/// - `FastAPI` listed a 422 on every route; these have no body and their one parameter is any
+///   string. (The speech service's own 422 is `{"detail": "<message>"}`, which the documented
+///   schema, a list of issues, does not describe; no catalog key brings one about on these two
+///   routes.)
+/// - The 507 of a local chat model's download: `local.py` lists it, but the download runs in the
+///   background, so a disk that fills shows in `last_error`, never as the answer.
 const UNREACHABLE: &[(&str, &str, u16)] = &[
     ("GET", "/v1/llm/providers/{provider_id}/models", 422),
     ("DELETE", "/v1/speech/models/{key}", 422),
     ("DELETE", "/v1/speech/models/{key}/download", 422),
+    ("POST", "/v1/llm/local-models/{key}/download", 422),
+    ("DELETE", "/v1/llm/local-models/{key}/download", 422),
+    ("DELETE", "/v1/llm/local-models/{key}", 422),
+    ("POST", "/v1/llm/local-models/{key}/download", 507),
 ];
 
 const REJECTED_KEY: &str = "The provider rejected the API key (HTTP 401).";
@@ -136,12 +144,17 @@ fn the_document_is_json_for_this_version() {
     assert_eq!(document["info"]["version"], env!("CARGO_PKG_VERSION"));
 }
 
+/// Every route this build serves with the local routes mounted.
+fn all_routes() -> Vec<(&'static str, &'static str)> {
+    ROUTES.iter().chain(LOCAL_ROUTES).copied().collect()
+}
+
 #[test]
 fn every_route_served_is_documented() {
     let documented = documented_operations(&committed());
-    let routes = owned(ROUTES);
+    let routes = owned(&all_routes());
 
-    assert_eq!(routes.len(), ROUTES.len(), "a route listed twice");
+    assert_eq!(routes.len(), all_routes().len(), "a route listed twice");
     let undocumented: Vec<_> = routes.difference(&documented).collect();
     assert_eq!(undocumented, Vec::<&(String, String)>::new());
 }
@@ -150,17 +163,49 @@ fn every_route_served_is_documented() {
 fn not_yet_ported_routes_are_listed() {
     let documented = documented_operations(&committed());
 
-    let missing: BTreeSet<_> = documented.difference(&owned(ROUTES)).cloned().collect();
+    let missing: BTreeSet<_> = documented
+        .difference(&owned(&all_routes()))
+        .cloned()
+        .collect();
 
     assert_eq!(missing, owned(NOT_YET_PORTED));
 }
 
-#[tokio::test]
-async fn every_listed_route_is_served() {
-    let (app, _fake) = default_app();
+#[test]
+fn the_local_routes_are_the_operations_of_the_local_paths() {
+    // Each operation of a local path is a local route, in `local.py`'s order; no other route is
+    // on a local path.
+    let local_paths: BTreeSet<&str> = LOCAL_PATHS.into_iter().collect();
+    let documented: BTreeSet<(String, String)> = documented_operations(&committed())
+        .into_iter()
+        .filter(|(_, path)| local_paths.contains(path.as_str()))
+        .collect();
 
+    assert_eq!(owned(LOCAL_ROUTES), documented);
+    assert_eq!(
+        LOCAL_ROUTES,
+        [
+            ("GET", "/v1/system"),
+            ("GET", "/v1/setup"),
+            ("POST", "/v1/setup"),
+            ("DELETE", "/v1/setup"),
+            ("GET", "/v1/llm/local-models"),
+            ("POST", "/v1/llm/local-models/{key}/download"),
+            ("DELETE", "/v1/llm/local-models/{key}/download"),
+            ("DELETE", "/v1/llm/local-models/{key}"),
+        ]
+    );
+    let elsewhere: Vec<_> = ROUTES
+        .iter()
+        .filter(|(_, path)| local_paths.contains(path))
+        .collect();
+    assert_eq!(elsewhere, Vec::<&(&str, &str)>::new());
+}
+
+/// The routes of `routes` that `app` does not serve: a 404 `{"detail": "Not Found"}` or a 405.
+async fn unserved(app: &TestApp, routes: &[(&str, &str)]) -> Vec<String> {
     let mut unserved = Vec::new();
-    for (method, template) in ROUTES {
+    for (method, template) in routes {
         let body = (*method == "PUT" || *method == "POST").then(|| json!({}));
         // Unrecorded: the speech service refuses `some-model` with a 404 the document does not
         // describe (see the module's notes); the answers are checked below.
@@ -174,17 +219,31 @@ async fn every_listed_route_is_served() {
             unserved.push(format!("{method} {template}: {}", response.status));
         }
     }
-
-    assert_eq!(unserved, Vec::<String>::new());
+    unserved
 }
 
 #[tokio::test]
-async fn not_yet_ported_routes_are_not_served() {
+async fn every_listed_route_is_served() {
+    let (app, _fake) = default_app();
+
+    assert_eq!(unserved(&app, ROUTES).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn every_route_is_served_with_the_local_routes() {
+    let world = LocalWorld::new();
+    let app = world.spawn();
+
+    assert_eq!(unserved(&app, &all_routes()).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn local_and_not_yet_ported_routes_are_not_served_elsewhere() {
     let (app, _fake) = default_app();
 
     let mut served = Vec::new();
-    for (method, template) in NOT_YET_PORTED {
-        // Unrecorded: the document describes what these routes will answer, not this 404.
+    for (method, template) in NOT_YET_PORTED.iter().chain(LOCAL_ROUTES) {
+        // Unrecorded: the document describes what these routes answer, not this 404.
         let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a method");
         let request = app
             .client
@@ -444,6 +503,60 @@ async fn speech_answers(app: &TestApp) {
             "POST",
             "/v1/speech/models/whisper-tiny-en/download",
             Some(json!({})),
+            202,
+        ),
+    ];
+    run(app, &calls).await;
+}
+
+/// The local routes, succeeding and refusing: every answer the document gives them a JSON body
+/// for, but the unreachable ones. A download is left at the folder's gate until the app is
+/// dropped.
+async fn local_answers(app: &TestApp, world: &LocalWorld) {
+    let api = json!({"chat": "api"});
+    let calls: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        ("GET", "/v1/system", None, 200),
+        ("GET", "/v1/setup", None, 200),
+        ("GET", "/v1/llm/local-models", None, 200),
+        // The service's 422 (`ProblemDetail`), then the body's (`ValidationProblem`).
+        ("POST", "/v1/setup", Some(json!({"chat": "local"})), 422),
+        ("POST", "/v1/setup", Some(json!({"chat": "cloud"})), 422),
+        ("POST", "/v1/llm/local-models/chat-huge/download", None, 404),
+        (
+            "DELETE",
+            "/v1/llm/local-models/chat-huge/download",
+            None,
+            404,
+        ),
+        ("DELETE", "/v1/llm/local-models/chat-huge", None, 404),
+    ];
+    run(app, &calls).await;
+    world.probe.set_free_mb(400);
+    let medium = json!({"chat": "local", "tier": "medium"});
+    run(app, &[("POST", "/v1/setup", Some(medium), 507)]).await;
+    world.probe.set_free_mb(120_000);
+    // The conversation runs on the medium tier: in use.
+    world.files.add(&[chat(LocalTier::Medium).model_id]);
+    world.files.hold();
+    let calls: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        ("DELETE", "/v1/llm/local-models/chat-medium", None, 409),
+        ("POST", "/v1/setup", Some(api.clone()), 202),
+    ];
+    run(app, &calls).await;
+    world.files.at_gate().await;
+    let calls: Vec<(&str, &str, Option<Value>, u16)> = vec![
+        ("POST", "/v1/setup", Some(api), 409),
+        (
+            "POST",
+            "/v1/llm/local-models/chat-small/download",
+            None,
+            409,
+        ),
+        ("DELETE", "/v1/setup", None, 200),
+        (
+            "POST",
+            "/v1/llm/local-models/chat-large/download",
+            None,
             202,
         ),
     ];
@@ -922,11 +1035,11 @@ async fn run(app: &TestApp, calls: &[(&str, &str, Option<Value>, u16)]) {
     }
 }
 
-/// The documented answers of the routes served, `(method, path, status)` → the media types of
-/// the answer's body (none for a 204).
+/// The documented answers of the routes served, the local ones included, `(method, path,
+/// status)` → the media types of the answer's body (none for a 204).
 fn documented_answers() -> BTreeMap<(String, String, u16), BTreeSet<String>> {
-    ROUTES
-        .iter()
+    all_routes()
+        .into_iter()
         .flat_map(|(method, path)| {
             OPENAPI["paths"][path][method.to_lowercase()]["responses"]
                 .as_object()
@@ -938,10 +1051,7 @@ fn documented_answers() -> BTreeMap<(String, String, u16), BTreeSet<String>> {
                         .as_object()
                         .map(|content| content.keys().cloned().collect())
                         .unwrap_or_default();
-                    (
-                        ((*method).to_owned(), (*path).to_owned(), status),
-                        media_types,
-                    )
+                    ((method.to_owned(), path.to_owned(), status), media_types)
                 })
                 .collect::<Vec<_>>()
         })
@@ -952,17 +1062,21 @@ fn documented_answers() -> BTreeMap<(String, String, u16), BTreeSet<String>> {
 async fn responses_validate_against_their_schemas() {
     let (app, fake) = default_app();
     let speech = speech_app().await;
+    let world = LocalWorld::new();
+    let local = world.spawn();
 
     learner_and_providers(&app).await;
     provider_failures(&app, &fake).await;
     tasks_tests_and_removals(&app).await;
     speech_answers(&speech.app).await;
+    local_answers(&local, &world).await;
     let not_here = notebook_and_library(&app, &fake).await;
 
     let recorded: Vec<Recorded> = app
         .recorded()
         .into_iter()
         .chain(speech.app.recorded())
+        .chain(local.recorded())
         .collect();
     assert_eq!(contract_violations(&recorded), Vec::<String>::new());
     // Every documented answer of every route served was reached, and checked.
@@ -996,32 +1110,51 @@ async fn answers_without_a_json_body_are_as_documented() {
     // A 204 has no body; the preview is `audio/wav` (`FastAPI`'s `responses={200: {"content":
     // {"audio/wav": {}}}}`).
     let speech = speech_app().await;
+    let world = LocalWorld::new();
+    let local = world.spawn();
     let preview = json!({"model": KOKORO, "voice": "af_heart", "speed": 1.0});
-    let calls: Vec<(&str, &str, &str, Option<Value>)> = vec![
+    let calls: Vec<(&TestApp, &str, &str, &str, Option<Value>)> = vec![
         (
+            &speech.app,
             "DELETE",
             "/v1/speech/models/whisper-tiny-en/download",
             "/v1/speech/models/{key}/download",
             None,
         ),
         (
+            &speech.app,
             "DELETE",
             "/v1/speech/models/whisper-small-en",
             "/v1/speech/models/{key}",
             None,
         ),
         (
+            &speech.app,
             "POST",
             "/v1/speech/preview",
             "/v1/speech/preview",
             Some(preview),
         ),
+        (
+            &local,
+            "DELETE",
+            "/v1/llm/local-models/chat-small/download",
+            "/v1/llm/local-models/{key}/download",
+            None,
+        ),
+        (
+            &local,
+            "DELETE",
+            "/v1/llm/local-models/chat-small",
+            "/v1/llm/local-models/{key}",
+            None,
+        ),
     ];
 
     let mut reached = BTreeSet::new();
     let mut found = Vec::new();
-    for (method, path, template, body) in calls {
-        let reply = speech.app.request(method, path, body.as_ref()).await;
+    for (app, method, path, template, body) in calls {
+        let reply = app.request(method, path, body.as_ref()).await;
         let answer = (method.to_owned(), template.to_owned(), reply.status);
         let media_types = documented_answers().get(&answer).cloned();
         let documented = match media_types {

@@ -251,7 +251,7 @@ pub fn learning(
 }
 
 /// The container of `llm`, `learner`, `speech` and the learning folder: the one place a test
-/// builds one.
+/// builds one. Without local mode's services, as outside local mode.
 pub fn container(
     llm: Arc<LlmService>,
     learner: Arc<LearnerService>,
@@ -265,6 +265,10 @@ pub fn container(
         gate: Arc::clone(&learning.gate),
         notebook: Arc::clone(&learning.notebook),
         library: Arc::clone(&learning.library),
+        engines: None,
+        system: None,
+        setup: None,
+        local_models: None,
     }
 }
 

@@ -551,6 +551,212 @@ async fn any_host_is_answered_outside_local_mode() {
     assert_eq!(response.status, 200, "{}", response.text());
 }
 
+// The cases of `tests/unit/test_local_host.py` the golden's `trusted_hosts` does not replay: the
+// conversation's socket, CORS and the origin check kept, and every route, the UI and the document
+// refused before any service. Its middleware-order tests (`test_docker_mode_adds_no_middleware`,
+// `test_local_mode_checks_the_host_first`) read `app.user_middleware`; what they guarded is the
+// golden's preflight from another name (refused before CORS answers it) and
+// `any_host_is_answered_outside_local_mode`.
+
+/// Local mode's settings (`VT_LOCAL_ENGINES_DIR` set to `engines`): the Host check on.
+fn local_mode(engines: &Path) -> Settings {
+    let settings = Settings {
+        local_engines_dir: Some(engines.to_path_buf()),
+        ..Settings::defaults()
+    };
+    assert!(settings.local());
+    settings
+}
+
+/// The names local mode answers, whatever the port (`OWN_NAMES`).
+const OWN_NAMES: [&str; 5] = [
+    "127.0.0.1:1234",
+    "localhost:1234",
+    "127.0.0.1",
+    "localhost",
+    "LOCALHOST:1234", // names are not case-sensitive
+];
+
+/// The names local mode refuses (`OTHER_NAMES`): other names, loopback addresses the app never
+/// asks for (it always asks for 127.0.0.1), and malformed or empty ones.
+const OTHER_NAMES: [&str; 14] = [
+    "evil.example",
+    "evil.example:1234",
+    "localhost.evil.example:1234",
+    "127.0.0.1.nip.io:1234",
+    "192.168.1.10:1234",
+    "voice-tutor.lan",
+    "[::1]:1234",
+    "[::1]",
+    "127.0.0.2:1234",
+    "0.0.0.0:1234",
+    "localhost.:1234",
+    "",
+    "localhost:abc",
+    "127.0.0.1:1234:1234",
+];
+
+const INVALID_HOST: &str = "Invalid host header";
+
+/// `GET path` on `app` with `Host: host`.
+async fn get_as(app: &TestApp, host: &str, path: &str) -> Reply {
+    app.send(app.client.get(app.url(path)).header("host", host))
+        .await
+}
+
+/// The status a conversation's handshake on `app` is answered with, sent with `Host: host` and
+/// `headers`.
+async fn handshake_status(app: &TestApp, host: &str, headers: &[(&str, &str)]) -> u16 {
+    let request = ws_support::upgrade_request("/ws/session", host, headers);
+    let (_socket, head) = ws_support::RawSocket::exchange(app.address, &request).await;
+    head.status
+}
+
+#[tokio::test]
+async fn local_mode_answers_its_loopback_names_and_their_sockets() {
+    let engines = TempDir::new().expect("a temporary folder");
+    let app = spawn_app_with(
+        &local_mode(engines.path()),
+        fake_container().container,
+        Some(false),
+    );
+
+    for host in OWN_NAMES {
+        assert_eq!(get_as(&app, host, "/healthz").await.status, 200, "{host}");
+        // The conversation's socket too (no Origin: not a browser, as the origin check allows).
+        assert_eq!(handshake_status(&app, host, &[]).await, 101, "{host}");
+    }
+}
+
+#[tokio::test]
+async fn local_mode_refuses_other_hosts_and_their_sockets() {
+    let engines = TempDir::new().expect("a temporary folder");
+    let app = spawn_app_with(
+        &local_mode(engines.path()),
+        fake_container().container,
+        Some(false),
+    );
+
+    for host in OTHER_NAMES {
+        for path in ["/healthz", "/v1/llm/settings"] {
+            let reply = get_as(&app, host, path).await;
+
+            assert_eq!(
+                (reply.status, reply.text()),
+                (400, INVALID_HOST.to_owned()),
+                "{host:?} {path}"
+            );
+        }
+        // A rebound page's socket: its Origin matches its Host, so the origin check alone would
+        // let it in.
+        let origin = format!("http://{host}");
+        assert_eq!(
+            handshake_status(&app, host, &[("Origin", &origin)]).await,
+            400,
+            "{host:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn docker_mode_accepts_any_host_and_its_sockets() {
+    // A home server on the LAN is reached by any name.
+    let app = default_app();
+
+    for host in ["voice-tutor.lan", "192.168.1.10:8080", "localhost:8080"] {
+        assert_eq!(get_as(&app, host, "/healthz").await.status, 200, "{host}");
+        assert_eq!(handshake_status(&app, host, &[]).await, 101, "{host}");
+    }
+}
+
+#[tokio::test]
+async fn local_mode_keeps_cors_and_the_origin_check() {
+    // The Host check is added, not swapped in: CORS and the conversation's origin check stay.
+    let engines = TempDir::new().expect("a temporary folder");
+    let app = spawn_app_with(
+        &local_mode(engines.path()),
+        fake_container().container,
+        Some(false),
+    );
+    let own = "127.0.0.1:1234";
+    let from = |origin: &'static str| {
+        app.client
+            .get(app.url("/healthz"))
+            .header("host", own)
+            .header("origin", origin)
+    };
+
+    let desktop = app.send(from("tauri://localhost")).await;
+    let page = app.send(from("https://evil.example")).await;
+    let socket = handshake_status(&app, own, &[("Origin", "https://evil.example")]).await;
+
+    assert_eq!(
+        desktop.header("access-control-allow-origin").as_deref(),
+        Some("tauri://localhost")
+    );
+    assert_eq!(page.header("access-control-allow-origin"), None);
+    // The route refuses it before accepting: Starlette's test client saw a close with 1008,
+    // uvicorn answers the handshake with a 403 (`ws_api`'s golden `refused`). Not the Host
+    // check's 400.
+    assert_eq!(socket, 403);
+}
+
+#[tokio::test]
+async fn local_mode_refuses_other_hosts_everywhere() {
+    // Every route, the static UI and the document included; and a refused request reaches no
+    // service, so it changes nothing.
+    let folder = TempDir::new().expect("a temporary folder");
+    let ui = folder.path().join("ui");
+    fs::create_dir(&ui).expect("the UI's folder");
+    fs::write(ui.join("index.html"), "<h1>voice-tutor</h1>").expect("index.html");
+    let settings = Settings {
+        ui_dir: Some(ui),
+        ..local_mode(&folder.path().join("engines"))
+    };
+    let fake = fake_container();
+    let app = spawn_app_with(&settings, Arc::clone(&fake.container), Some(false));
+    let provider = json!({"name": "Cloud", "kind": "ollama_cloud",
+                          "base_url": "https://ollama.com", "api_key": KEY});
+    let learner = json!({"level": "C1", "explanations": "english"});
+    let calls: [(&str, &str, Option<&Value>); 7] = [
+        ("GET", "/", None), // the UI
+        ("GET", "/openapi.json", None),
+        ("GET", "/docs", None),
+        ("GET", "/nowhere", None),
+        ("POST", "/v1/llm/providers", Some(&provider)),
+        ("PUT", "/v1/learner", Some(&learner)),
+        ("DELETE", "/v1/llm/settings", None),
+    ];
+
+    for (method, path, body) in calls {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a method");
+        let mut request = app
+            .client
+            .request(method.clone(), app.url(path))
+            .header("host", "evil.example");
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let reply = app.send(request).await;
+
+        assert_eq!(
+            (reply.status, reply.text()),
+            (400, INVALID_HOST.to_owned()),
+            "{method} {path}"
+        );
+    }
+    assert_eq!(fake.llm_settings.saves(), 0);
+    assert_eq!(fake.learner_profile.saved(), None);
+
+    // The same requests with the api's own name do reach the UI and the services: the checks
+    // above observe something.
+    assert_eq!(app.get("/").await.text(), "<h1>voice-tutor</h1>");
+    assert_eq!(app.post("/v1/llm/providers", &provider).await.status, 200);
+    assert_eq!(app.put("/v1/learner", &learner).await.status, 200);
+    assert_eq!(fake.llm_settings.saves(), 1);
+    assert!(fake.learner_profile.saved().is_some());
+}
+
 // ---------------------------------------------------------------- the unexpected
 
 #[tokio::test]
