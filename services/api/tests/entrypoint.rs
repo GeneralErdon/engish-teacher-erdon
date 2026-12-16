@@ -21,9 +21,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use process_support::fake_engine::Engine;
 use process_support::{
-    APP_EXIT, ApiSetup, FakeProvider, Reply, SHUTTING_DOWN, finished, get, read_reply, request,
-    send_json, settings_in, wait_for, wal_of,
+    APP_EXIT, ApiSetup, FakeProvider, Reply, SHUTTING_DOWN, STARTUP, finished, get, read_reply,
+    request, send_json, settings_in, wait_for, wal_of,
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -225,6 +226,36 @@ fn main_fails_before_serving_on_a_bad_setting() {
     assert!(!setup.database().exists());
     assert!(!setup.key_file().exists());
     assert!(!setup.log_dir.exists());
+}
+
+#[test]
+fn local_mode_without_a_models_folder_refuses_to_start() {
+    // `container.py`'s `_local`: local mode keeps its models, its `run/` and its logs in the
+    // app's data folder, `VT_SPEECH_MODELS_DIR`'s parent. Without it the api does not start,
+    // and says why; it opens nothing first.
+    let folder = TempDir::new().expect("a temporary folder");
+    let mut setup = ApiSetup::new(folder.path(), true);
+    setup.unset("VT_SPEECH_MODELS_DIR");
+    let mut api = setup.spawn(Stdio::piped()); // the app holds the lifeline meanwhile
+
+    let status = api.exits_within(STARTUP);
+
+    let errors = api.stderr();
+    assert_eq!(status.code(), Some(1), "{status}:\n{}", api.report());
+    assert!(
+        errors.contains(
+            "Local mode (VT_LOCAL_ENGINES_DIR) needs VT_SPEECH_MODELS_DIR, the app's models folder."
+        ),
+        "{}",
+        api.report()
+    );
+    assert!(!errors.contains("panicked"), "{errors}");
+    assert!(!setup.database().exists(), "the database was opened");
+    assert!(!setup.key_file().exists(), "the key file was written");
+    assert!(
+        setup.engines().pids(Engine::Router).is_empty(),
+        "an engine was started"
+    );
 }
 
 #[test]

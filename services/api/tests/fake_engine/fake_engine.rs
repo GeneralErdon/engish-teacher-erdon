@@ -4,6 +4,11 @@
 //!
 //! Its arguments are the engine's, so what it does is chosen another way:
 //!
+//! - **Named `llama-server` or `whisper-server` and started as the api starts an engine** (with
+//!   `--port`, without `--list-devices`), **with `VT_FAKE_ENGINE=router` or an `engine.json`
+//!   beside it:** the engine itself, serving the routes and the key check of the pinned b12556
+//!   with axum (an api in a test's own process cannot be given a variable: the file stands in
+//!   for it). See [`serve_engine`].
 //! - **Named `llama-server`** (a link to this binary under that name): the hardware probe's
 //!   fake. See [`llama_server`].
 //! - **Else by `VT_FAKE_ENGINE`:**
@@ -78,6 +83,12 @@ fn main() {
     let mut arguments = std::env::args_os();
     let program = arguments.next().map(PathBuf::from);
     let arguments: Vec<OsString> = arguments.collect();
+    let mode = std::env::var(MODE).unwrap_or_else(|_| "sleep".to_owned());
+    if let Some(program) = &program
+        && let Some(engine) = serves_as(program, &mode, &arguments)
+    {
+        serve_engine(program, engine, &arguments);
+    }
     if let Some(program) = &program
         && program
             .file_stem()
@@ -85,7 +96,6 @@ fn main() {
     {
         llama_server(program, &arguments);
     }
-    let mode = std::env::var(MODE).unwrap_or_else(|_| "sleep".to_owned());
     match mode.as_str() {
         "sleep" => std::thread::sleep(SLEEP),
         "env" => println!("{}", json!(environment())),
@@ -389,4 +399,376 @@ fn llama_server(program: &Path, arguments: &[OsString]) -> ! {
     }
     let code = config["exit_code"].as_i64().unwrap_or(0);
     exit(i32::try_from(code).unwrap_or(1));
+}
+
+// ---------------------------------------------------------------- the engines, serving
+
+/// The file beside a serving engine that configures it, and turns serving on for an api that
+/// runs in a test's own process (whose environment a test cannot change).
+const ENGINE_CONFIG: &str = "engine.json";
+/// In the corrections task's system prompt, never in the reply's.
+const CORRECTION_MARKER: &str = "corrections as JSON";
+/// The voices the router's Kokoro has (b12556's `/props`), English or not.
+const VOICES: [&str; 4] = ["af_heart", "bm_george", "jf_alpha", "zf_xiaobei"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Engine {
+    /// `llama-server` in router mode.
+    Router,
+    /// `whisper-server`.
+    Recognition,
+}
+
+/// The engine this program serves as, if it does: named as one, started as the api starts it,
+/// and asked to by `VT_FAKE_ENGINE=router` or an `engine.json` beside it.
+fn serves_as(program: &Path, mode: &str, arguments: &[OsString]) -> Option<Engine> {
+    let engine = match program.file_stem()?.to_str()? {
+        "llama-server" => Engine::Router,
+        "whisper-server" => Engine::Recognition,
+        _ => return None,
+    };
+    let started = arguments.iter().any(|argument| argument == "--port")
+        && !arguments
+            .iter()
+            .any(|argument| argument == "--list-devices");
+    let here = program.parent().unwrap_or(Path::new("."));
+    (started && (mode == "router" || here.join(ENGINE_CONFIG).exists())).then_some(engine)
+}
+
+/// What a serving engine knows.
+struct Served {
+    engine: Engine,
+    /// The program's folder: what it records goes there.
+    here: PathBuf,
+    /// `engine.json`, or `{}`.
+    config: Value,
+    /// The router's `LLAMA_API_KEY`: every route but `/health` asks for it. Empty: none asked.
+    key: String,
+}
+
+impl Served {
+    fn authorized(&self, headers: &http::HeaderMap) -> bool {
+        self.key.is_empty()
+            || headers
+                .get(http::header::AUTHORIZATION)
+                .is_some_and(|sent| sent.as_bytes() == format!("Bearer {}", self.key).as_bytes())
+    }
+
+    /// One line of `requests.jsonl`: the route, whether it had the key, the model asked for, and
+    /// whether it asked for corrections.
+    fn record(&self, route: &str, authorized: bool, body: &[u8]) {
+        let model = serde_json::from_slice::<Value>(body)
+            .ok()
+            .and_then(|body| body.get("model").cloned())
+            .unwrap_or(Value::Null);
+        let line = json!({
+            "route": route,
+            "authorized": authorized,
+            "model": model,
+            "corrections": contains(body, CORRECTION_MARKER.as_bytes()),
+        });
+        append_line(&self.here.join("requests.jsonl"), &line.to_string());
+    }
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+/// Appends `line` and a newline in one write: a reader never sees half of it.
+fn append_line(path: &Path, line: &str) {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("a file to append to");
+    file.write_all(format!("{line}\n").as_bytes())
+        .expect("a line appended");
+}
+
+/// The engine, until it is terminated (or killed). Beside itself it records:
+/// - `pids.txt`: its pid, one line per start, once it listens;
+/// - `requests.jsonl`: each request but the health checks ([`Served::record`]);
+/// - `key.json` (the router): the length and a fingerprint of its key, never the key itself, so
+///   that a test can look for it in what something else received ([`fingerprint`]);
+/// - `terminated.jsonl`: one line per SIGTERM, `{"notes": [...], "at_ms": ...}`, the notes being
+///   the `.md` files in `engine.json`'s `notes` folder at that moment.
+///
+/// `engine.json` (all optional): `notes`; `deaf` (true: a SIGTERM is recorded, and the engine
+/// runs on until it is killed); `hold_corrections_s` (a chat that asks for corrections is
+/// answered that much later) and `correction` (its answer, else `Hello!`, every chat's).
+fn serve_engine(program: &Path, engine: Engine, arguments: &[OsString]) -> ! {
+    let here = program.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let config = std::fs::read(here.join(ENGINE_CONFIG))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or_else(|| json!({}));
+    let port: u16 = arguments
+        .iter()
+        .position(|argument| argument == "--port")
+        .and_then(|at| arguments.get(at + 1))
+        .and_then(|port| port.to_str()?.parse().ok())
+        .unwrap_or_else(|| {
+            eprintln!("vt-fake-engine: no port in {:?}", texts(arguments));
+            exit(2);
+        });
+    let key = match engine {
+        Engine::Router => std::env::var("LLAMA_API_KEY").unwrap_or_default(),
+        Engine::Recognition => String::new(),
+    };
+    runtime().block_on(async move {
+        // Before anything shows it runs: a SIGTERM is never the default's death.
+        let terminate = Terminate::new();
+        let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(listener) => listener,
+            Err(error) => {
+                eprintln!("vt-fake-engine: cannot listen on {port}: {error}");
+                exit(1);
+            }
+        };
+        if !key.is_empty() {
+            write_whole(
+                &here.join("key.json"),
+                fingerprint(&key).to_string().as_bytes(),
+            );
+        }
+        append_line(&here.join("pids.txt"), &std::process::id().to_string());
+        println!("vt-fake-engine: {engine:?} listening on 127.0.0.1:{port}");
+        let deaf = config["deaf"].as_bool() == Some(true);
+        let notes = config["notes"].as_str().map(PathBuf::from);
+        let served = Arc::new(Served {
+            engine,
+            here: here.clone(),
+            config,
+            key,
+        });
+        let app = axum::Router::new().fallback(answer).with_state(served);
+        tokio::select! {
+            served = axum::serve(listener, app).into_future() => {
+                eprintln!("vt-fake-engine: serving stopped: {served:?}");
+                exit(1);
+            }
+            () = terminate.until_obeyed(&here, notes.as_deref(), deaf) => {}
+        }
+        println!("vt-fake-engine: terminated");
+        exit(0);
+    })
+}
+
+/// The length of `key` and `SipHash`'s fingerprint of it (`DefaultHasher::new`, the same in every
+/// program this build made).
+fn fingerprint(key: &str) -> Value {
+    use std::hash::Hasher as _;
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write(key.as_bytes());
+    json!({"len": key.len(), "hash": hasher.finish()})
+}
+
+/// SIGTERM, where there is one.
+struct Terminate {
+    #[cfg(unix)]
+    signal: Option<tokio::signal::unix::Signal>,
+}
+
+impl Terminate {
+    fn new() -> Self {
+        Self {
+            #[cfg(unix)]
+            signal: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok(),
+        }
+    }
+
+    /// Records each SIGTERM; returns at the first, unless `deaf`. Never, without SIGTERM.
+    #[cfg(unix)]
+    async fn until_obeyed(mut self, here: &Path, notes: Option<&Path>, deaf: bool) {
+        let Some(signal) = self.signal.as_mut() else {
+            return std::future::pending().await;
+        };
+        while signal.recv().await.is_some() {
+            let notes: Vec<String> = notes.map(session_notes).unwrap_or_default();
+            let at_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| {
+                    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+                });
+            append_line(
+                &here.join("terminated.jsonl"),
+                &json!({"notes": notes, "at_ms": at_ms}).to_string(),
+            );
+            if !deaf {
+                return;
+            }
+        }
+        std::future::pending::<()>().await;
+    }
+
+    #[cfg(not(unix))]
+    async fn until_obeyed(self, _here: &Path, _notes: Option<&Path>, _deaf: bool) {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// The `.md` files in `folder`, sorted: the session notes written so far.
+#[cfg(unix)]
+fn session_notes(folder: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut notes: Vec<String> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    notes.sort();
+    notes
+}
+
+fn respond(status: http::StatusCode, body: &Value) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    (status, axum::Json(body.clone())).into_response()
+}
+
+fn llama_error(status: http::StatusCode, message: &str, kind: &str) -> axum::response::Response {
+    respond(
+        status,
+        &json!({"error": {"code": status.as_u16(), "message": message, "type": kind}}),
+    )
+}
+
+/// One streamed chunk with `text`, then `[DONE]`.
+fn sse_reply(text: &str) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let chunk = json!({
+        "id": "c1",
+        "object": "chat.completion.chunk",
+        "created": 0,
+        "model": "m",
+        "choices": [
+            {"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": null}
+        ],
+    });
+    (
+        [(http::header::CONTENT_TYPE, "text/event-stream")],
+        format!("data: {chunk}\n\ndata: [DONE]\n\n"),
+    )
+        .into_response()
+}
+
+async fn answer(
+    axum::extract::State(served): axum::extract::State<Arc<Served>>,
+    request: axum::extract::Request,
+) -> axum::response::Response {
+    let (parts, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, usize::MAX)
+        .await
+        .unwrap_or_default();
+    let route = format!("{} {}", parts.method, parts.uri.path());
+    match served.engine {
+        Engine::Router => router(&served, &parts, &route, &body).await,
+        Engine::Recognition => whisper(&served, &route, &body),
+    }
+}
+
+/// `llama-server` in router mode, as far as the api uses it (b12556).
+async fn router(
+    served: &Served,
+    parts: &http::request::Parts,
+    route: &str,
+    body: &[u8],
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    if route == "GET /health" {
+        return respond(http::StatusCode::OK, &json!({"status": "ok"}));
+    }
+    let authorized = served.authorized(&parts.headers);
+    served.record(route, authorized, body);
+    if !authorized {
+        return llama_error(
+            http::StatusCode::UNAUTHORIZED,
+            "Invalid API Key",
+            "authentication_error",
+        );
+    }
+    let medium = vt_api::domain::local_models::local_chat_entry("chat-medium")
+        .map_or("chat-medium", |entry| entry.alias);
+    let models = [vt_api::domain::speech::KOKORO_ALIAS, medium];
+    match route {
+        "GET /props" => {
+            let model = url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes())
+                .find(|(name, _)| name == "model")
+                .map(|(_, value)| value.into_owned())
+                .unwrap_or_default();
+            if !models.contains(&model.as_str()) {
+                return llama_error(
+                    http::StatusCode::BAD_REQUEST,
+                    &format!("model '{model}' not found"),
+                    "invalid_request_error",
+                );
+            }
+            let voices: &[&str] = if model == vt_api::domain::speech::KOKORO_ALIAS {
+                &VOICES
+            } else {
+                &[]
+            };
+            respond(
+                http::StatusCode::OK,
+                &json!({"model_alias": model, "voices": voices}),
+            )
+        }
+        "GET /v1/models" => {
+            let listed: Vec<Value> = models
+                .iter()
+                .map(|model| json!({"id": model, "object": "model", "created": 0, "owned_by": "llamacpp"}))
+                .collect();
+            respond(
+                http::StatusCode::OK,
+                &json!({"object": "list", "data": listed}),
+            )
+        }
+        // b12556 says success at once, and loads in the background.
+        "POST /models/load" => respond(http::StatusCode::OK, &json!({"success": true})),
+        "POST /v1/chat/completions" => {
+            if contains(body, CORRECTION_MARKER.as_bytes()) {
+                if let Some(seconds) = served.config["hold_corrections_s"].as_f64() {
+                    tokio::time::sleep(Duration::from_secs_f64(seconds)).await;
+                }
+                sse_reply(served.config["correction"].as_str().unwrap_or("Hello!"))
+            } else {
+                sse_reply("Hello!")
+            }
+        }
+        "POST /v1/audio/speech" => (
+            [(http::header::CONTENT_TYPE, "audio/pcm")],
+            [1_u8, 0].repeat(240),
+        )
+            .into_response(),
+        _ => llama_error(
+            http::StatusCode::NOT_FOUND,
+            "File Not Found",
+            "not_found_error",
+        ),
+    }
+}
+
+/// `whisper-server --request-path /v1 --inference-path /audio/transcriptions`, as far as the
+/// recognition adapter uses it (no key: whisper-server has none).
+fn whisper(served: &Served, route: &str, body: &[u8]) -> axum::response::Response {
+    match route {
+        "GET /v1/health" => respond(http::StatusCode::OK, &json!({"status": "ok"})),
+        "POST /v1/load" => {
+            served.record(route, true, body);
+            respond(http::StatusCode::OK, &json!({"status": "ok"}))
+        }
+        "POST /v1/audio/transcriptions" => {
+            served.record(route, true, body);
+            respond(http::StatusCode::OK, &json!({"text": " Hello there."}))
+        }
+        _ => respond(
+            http::StatusCode::NOT_FOUND,
+            &json!({"error": "File Not Found"}),
+        ),
+    }
 }

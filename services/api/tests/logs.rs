@@ -767,6 +767,17 @@ fn no_api_key_ever_reaches_the_logs() {
             assert!(lines.is_empty(), "{name} shows a key: {lines:#?}");
         }
     }
+    // Local mode: the environment's provider is the router, whose key (new for each start, used
+    // by the environment's test above) never shows either. Compared through its fingerprint:
+    // nothing here holds or prints it.
+    let engines = setup.engines();
+    assert!(engines.router_key_known(), "the router never ran");
+    for (name, text) in [("the console", &console), ("api.log", &written)] {
+        assert!(
+            !engines.holds_the_router_key(text.as_bytes()),
+            "{name} shows the router's key"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- more of the console and the file

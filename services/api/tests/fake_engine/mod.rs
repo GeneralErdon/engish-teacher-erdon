@@ -1,6 +1,7 @@
 //! The tests' side of `vt-fake-engine` (`fake_engine.rs`, beside this file): where it is, how to
-//! start it in a mode, how to place it as `llama-server`, the stand-in api as a child process,
-//! and whether a process still runs (`/proc` on Linux, sysinfo on Windows).
+//! start it in a mode, how to place it as `llama-server`, local mode's engines folder with the
+//! fake serving as both engines ([`FakeEngines`]), the stand-in api as a child process, and
+//! whether a process still runs (`/proc` on Linux, sysinfo on Windows).
 
 #![allow(dead_code, reason = "each test target uses part of the helpers")]
 
@@ -88,6 +89,152 @@ pub fn llama_server_argv(folder: &Path) -> Vec<String> {
 pub fn llama_server_environment(folder: &Path) -> serde_json::Map<String, Value> {
     let text = fs::read_to_string(folder.join("env.json")).expect("env.json: llama-server ran");
     serde_json::from_str(&text).expect("env.json is an object")
+}
+
+// ---------------------------------------------------------------- the engines, serving
+
+/// The variable, and its value, that make the fake serve as the engine the api starts it as
+/// (`fake_engine.rs`'s `serve_engine`). An api in the test's own process cannot be given it: an
+/// `engine.json` beside the fake does the same.
+pub const SERVING: (&str, &str) = (MODE, "router");
+
+/// Local mode's engines folder (`VT_LOCAL_ENGINES_DIR`), the fake standing in for both engines
+/// where the api looks for them: `llama/llama-server` and `whisper/whisper-server`. Each records
+/// beside itself what `fake_engine.rs`'s `serve_engine` says; this reads it back. Removed when
+/// dropped.
+pub struct FakeEngines {
+    folder: TempDir,
+}
+
+impl FakeEngines {
+    /// Both engines placed; with a `config`, each gets it as its `engine.json` (which also turns
+    /// serving on), else they serve only under [`SERVING`].
+    pub fn new(config: Option<&Value>) -> Self {
+        let engines = Self { folder: folder() };
+        for engine in [Engine::Router, Engine::Recognition] {
+            place(&engines.here(engine), engine.program());
+            if let Some(config) = config {
+                engines.configure(engine, config);
+            }
+        }
+        engines
+    }
+
+    /// `VT_LOCAL_ENGINES_DIR`.
+    pub fn path(&self) -> &Path {
+        self.folder.path()
+    }
+
+    /// The folder `engine`'s program is in, where it records what it does.
+    pub fn here(&self, engine: Engine) -> PathBuf {
+        self.path().join(engine.folder())
+    }
+
+    /// Writes `engine`'s `engine.json`: read at its next start.
+    pub fn configure(&self, engine: Engine, config: &Value) {
+        fs::write(self.here(engine).join("engine.json"), config.to_string()).expect("engine.json");
+    }
+
+    /// The pid of each start of `engine`, once it listened, in order.
+    pub fn pids(&self, engine: Engine) -> Vec<u32> {
+        complete_lines(&self.here(engine).join("pids.txt"))
+            .iter()
+            .filter_map(|line| line.trim().parse().ok())
+            .collect()
+    }
+
+    /// The last start's pid, once `engine` listens (within [`WAIT`]).
+    pub fn running_pid(&self, engine: Engine) -> Option<u32> {
+        let mut pid = None;
+        eventually(WAIT, || {
+            pid = self
+                .pids(engine)
+                .last()
+                .copied()
+                .filter(|pid| running(*pid));
+            pid.is_some()
+        });
+        pid
+    }
+
+    /// Each request `engine` got (its health checks aside): `route`, `authorized`, `model`,
+    /// `corrections`.
+    pub fn requests(&self, engine: Engine) -> Vec<Value> {
+        json_lines(&self.here(engine).join("requests.jsonl"))
+    }
+
+    /// One entry per SIGTERM `engine` got: `notes` (the notes there were then) and `at_ms`.
+    pub fn terminations(&self, engine: Engine) -> Vec<Value> {
+        json_lines(&self.here(engine).join("terminated.jsonl"))
+    }
+
+    /// Whether `bytes` hold the router's key, compared through its fingerprint: the key itself is
+    /// never written, read or shown. `false` when the router has not started.
+    pub fn holds_the_router_key(&self, bytes: &[u8]) -> bool {
+        use std::hash::Hasher as _;
+        let Ok(text) = fs::read_to_string(self.here(Engine::Router).join("key.json")) else {
+            return false;
+        };
+        let Ok(fingerprint) = serde_json::from_str::<Value>(&text) else {
+            return false;
+        };
+        let (Some(len), Some(hash)) = (fingerprint["len"].as_u64(), fingerprint["hash"].as_u64())
+        else {
+            return false;
+        };
+        let Ok(len) = usize::try_from(len) else {
+            return false;
+        };
+        len > 0
+            && bytes.windows(len).any(|window| {
+                let mut hasher = std::hash::DefaultHasher::new();
+                hasher.write(window);
+                hasher.finish() == hash
+            })
+    }
+
+    /// Whether the router has started once, and so written its key's fingerprint.
+    pub fn router_key_known(&self) -> bool {
+        self.here(Engine::Router).join("key.json").exists()
+    }
+}
+
+/// An engine of [`FakeEngines`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    Router,
+    Recognition,
+}
+
+impl Engine {
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Router => "llama",
+            Self::Recognition => "whisper",
+        }
+    }
+
+    fn program(self) -> &'static str {
+        match self {
+            Self::Router => "llama-server",
+            Self::Recognition => "whisper-server",
+        }
+    }
+}
+
+/// The lines of `path` that a newline ended: a line still being written is left out.
+fn complete_lines(path: &Path) -> Vec<String> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    lines.pop(); // after the last newline: empty, or a line still being written
+    lines
+}
+
+fn json_lines(path: &Path) -> Vec<Value> {
+    complete_lines(path)
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
 }
 
 // ---------------------------------------------------------------- processes

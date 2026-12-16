@@ -6,6 +6,10 @@
 
 #![allow(dead_code, reason = "each test target uses part of the helpers")]
 
+/// `vt-fake-engine`'s side, for local mode's engines ([`ApiSetup::engines`]).
+#[path = "../fake_engine/mod.rs"]
+pub mod fake_engine;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
@@ -113,10 +117,15 @@ pub struct ApiSetup {
     pub port: u16,
     pub log_dir: PathBuf,
     env: BTreeMap<String, String>,
+    /// Local mode: the engines folder, the fake serving as both engines.
+    engines: Option<fake_engine::FakeEngines>,
 }
 
 impl ApiSetup {
-    /// Local mode (`VT_LOCAL_ENGINES_DIR`, an empty folder) or not; `VT_LOG_DIR` is `dir/logs`.
+    /// Local mode or not; `VT_LOG_DIR` is `dir/logs`. Local mode is as the desktop app starts it:
+    /// - `VT_SPEECH_MODELS_DIR` is `dir/data/models` (empty), so `run/` is `dir/data/run`;
+    /// - `VT_LOCAL_ENGINES_DIR` holds `vt-fake-engine` as both engines, serving
+    ///   ([`fake_engine::SERVING`]): the api starts the router at once, and stops it at its end.
     pub fn new(dir: &Path, local: bool) -> Self {
         let cwd = dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the api's working folder");
@@ -128,6 +137,7 @@ impl ApiSetup {
             port,
             log_dir: log_dir.clone(),
             env: BTreeMap::new(),
+            engines: None,
         };
         let database_url = format!("sqlite:///{}", setup.database().display());
         let key_file = setup.key_file().display().to_string();
@@ -140,11 +150,32 @@ impl ApiSetup {
             .set("VT_KEYRING", "false")
             .set("VT_LOG_DIR", log_dir.display().to_string());
         if local {
-            let engines = dir.join("engines");
-            fs::create_dir_all(&engines).expect("the engines folder");
-            setup.set("VT_LOCAL_ENGINES_DIR", engines.display().to_string());
+            let models = setup.models_dir();
+            fs::create_dir_all(&models).expect("the models folder");
+            let engines = fake_engine::FakeEngines::new(None);
+            let (mode, serving) = fake_engine::SERVING;
+            setup
+                .set("VT_LOCAL_ENGINES_DIR", engines.path().display().to_string())
+                .set("VT_SPEECH_MODELS_DIR", models.display().to_string())
+                .set(mode, serving);
+            setup.engines = Some(engines);
         }
         setup
+    }
+
+    /// Local mode's models folder, `dir/data/models`.
+    pub fn models_dir(&self) -> PathBuf {
+        self.dir.join("data").join("models")
+    }
+
+    /// Local mode's engines, and what they recorded.
+    ///
+    /// # Panics
+    /// Not in local mode.
+    pub fn engines(&self) -> &fake_engine::FakeEngines {
+        self.engines
+            .as_ref()
+            .expect("local mode's engines: ApiSetup::new(_, true)")
     }
 
     pub fn set(&mut self, name: &str, value: impl Into<String>) -> &mut Self {
@@ -761,6 +792,24 @@ pub const TEST_ENVIRONMENT: &[u8] = br#"{"provider_id": "environment", "model": 
 pub fn test_the_provider_in_the_background(
     address: SocketAddr,
 ) -> mpsc::Receiver<(io::Result<Reply>, Instant)> {
+    test_in_the_background(address, TEST_ENVIRONMENT.to_vec())
+}
+
+/// `POST /v1/llm/test` for the saved provider `id`, model `m`, on a thread; the channel gets its
+/// answer (or error) and when. In local mode the environment's provider is the router: a fake
+/// provider is reached as a saved one ([`save_provider`]).
+pub fn test_a_provider_in_the_background(
+    address: SocketAddr,
+    id: &str,
+) -> mpsc::Receiver<(io::Result<Reply>, Instant)> {
+    let body = serde_json::json!({"provider_id": id, "model": "m"});
+    test_in_the_background(address, body.to_string().into_bytes())
+}
+
+fn test_in_the_background(
+    address: SocketAddr,
+    body: Vec<u8>,
+) -> mpsc::Receiver<(io::Result<Reply>, Instant)> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let answer = request(
@@ -768,13 +817,55 @@ pub fn test_the_provider_in_the_background(
             "POST",
             "/v1/llm/test",
             &[("Content-Type", "application/json")],
-            Some(TEST_ENVIRONMENT),
+            Some(&body),
             Duration::from_secs(90),
         );
         let _ = sender.send((answer, Instant::now()));
     });
     receiver
 }
+
+/// Saves an OpenAI-compatible provider named `name` at `base_url`, with no key
+/// (`POST /v1/llm/providers`): its id.
+///
+/// # Panics
+/// It is not saved.
+pub fn save_provider(address: SocketAddr, name: &str, base_url: &str) -> String {
+    let saved = send_json(
+        address,
+        "POST",
+        "/v1/llm/providers",
+        &serde_json::json!({"name": name, "kind": "openai_compatible", "base_url": base_url}),
+    );
+    assert_eq!(saved.status, 200, "{}", saved.text());
+    let view = saved.json();
+    view["providers"]
+        .as_array()
+        .and_then(|providers| providers.iter().find(|provider| provider["name"] == name))
+        .and_then(|provider| provider["id"].as_str())
+        .unwrap_or_else(|| panic!("no provider {name:?} in {view}"))
+        .to_owned()
+}
+
+/// Gives each of `tasks` (`conversation`, `corrections`, `notes`, `material`) to the saved
+/// provider `id`, model `m` (`PUT /v1/llm/tasks/{task}`).
+///
+/// # Panics
+/// One is refused.
+pub fn assign_tasks(address: SocketAddr, id: &str, tasks: &[&str]) {
+    for task in tasks {
+        let assigned = send_json(
+            address,
+            "PUT",
+            &format!("/v1/llm/tasks/{task}"),
+            &serde_json::json!({"provider_id": id, "model": "m"}),
+        );
+        assert_eq!(assigned.status, 200, "{task}: {}", assigned.text());
+    }
+}
+
+/// Every chat task of a conversation: the reply, its corrections and the Notes pass after it.
+pub const CONVERSATION_TASKS: [&str; 3] = ["conversation", "corrections", "notes"];
 
 /// Sends `bytes` as they are on a connection of its own and reads until the server closes it:
 /// the client's address and everything that came back.

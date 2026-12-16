@@ -2072,8 +2072,13 @@ async fn the_access_lines_are_uvicorns() {
     let folder = TempDir::new().expect("a temporary folder");
     let engines = folder.path().join("engines");
     std::fs::create_dir_all(&engines).expect("the engines folder");
+    // Local mode needs its models folder (Task 11). The engines folder is empty: the router's
+    // start fails and is retried in the background, which no line asserted here is about.
+    let models = folder.path().join("data").join("models");
+    std::fs::create_dir_all(&models).expect("the models folder");
     let settings = Settings {
         local_engines_dir: Some(engines),
+        speech_models_dir: Some(models),
         ..served_settings(&folder)
     };
     let local = ServedApi::start(settings, folder).await;

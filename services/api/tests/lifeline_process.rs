@@ -37,6 +37,18 @@
 //!   left, so that requests hang past the deadline, the conversation's close is aborted while its
 //!   note's save waits, and that save hangs on: every grace the shutdown gives is spent, and
 //!   their sum must still end before the forced exit.
+//!
+//! Milestone 4 (Task 12) runs local mode as the desktop app does: a models folder
+//! (`VT_SPEECH_MODELS_DIR`, without which local mode refuses to start) and engines, the router
+//! running as `vt-fake-engine` serving in its place (`ApiSetup::new(_, true)`). The environment's
+//! provider is then "This computer", the router: a fake provider of these tests is saved as a
+//! provider of the learner's (`save_provider`), and a conversation's tasks are given to it
+//! (`assign_tasks`). It adds:
+//! - `closing_stdin_with_an_engine_running_stops_it`: the router is asked to stop (SIGTERM), is
+//!   gone, and the api exits 0 within the forced exit's 20 s;
+//! - `a_deaf_router_and_a_conversation_held_still_end_before_the_forced_exit`: a conversation
+//!   that spends its whole close grace, then a router that ignores SIGTERM and is killed after
+//!   `STOP_GRACE_S`: the api still ends by itself, gracefully, before the forced exit.
 
 mod http_support;
 mod learning_support;
@@ -53,13 +65,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use learning_support::FakeLlm;
+use process_support::fake_engine::{DIE_WITHIN, Engine, gone_within};
 use process_support::{
-    APP_EXIT, ApiSetup, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop, SHUTTING_DOWN, STARTUP,
-    child_role, finished, free_port, record, request, rerun, steps,
-    test_the_provider_in_the_background, wait_for, wal_of,
+    APP_EXIT, ApiSetup, CONVERSATION_TASKS, FakeProvider, GRACEFUL_TIMEOUT, KillOnDrop,
+    SHUTTING_DOWN, STARTUP, assign_tasks, child_role, finished, free_port, record, request, rerun,
+    save_provider, steps, test_a_provider_in_the_background, wait_for, wal_of,
 };
 use tempfile::TempDir;
-use vt_api::lifeline::watch_stdin;
+use vt_api::lifeline::{FORCE_EXIT_AFTER, watch_stdin};
 use vt_api::realtime::session::CLOSE_GRACE;
 use vt_api::server::GRACEFUL_SHUTDOWN;
 use ws_support::Frame;
@@ -68,11 +81,11 @@ use ws_support::Frame;
 fn closing_stdin_shuts_the_api_down_gracefully() {
     let folder = TempDir::new().expect("a temporary folder");
     let provider = FakeProvider::start();
-    let mut setup = ApiSetup::new(folder.path(), true);
-    setup.set("VT_LLM_BASE_URL", provider.base_url.clone());
+    let setup = ApiSetup::new(folder.path(), true);
     let mut api = setup.spawn(Stdio::piped());
     api.wait_until_up();
-    let open = test_the_provider_in_the_background(api.address);
+    let saved = save_provider(api.address, "Elsewhere", &provider.base_url);
+    let open = test_a_provider_in_the_background(api.address, &saved);
     assert!(
         provider.wait_for_requests(1, Duration::from_secs(10)),
         "{}",
@@ -249,11 +262,11 @@ fn a_shutdown_that_hangs_is_forced_out() {
     // up on it, closes the container and exits, within the app's 15 s.
     let folder = TempDir::new().expect("a temporary folder");
     let provider = FakeProvider::start(); // never released
-    let mut setup = ApiSetup::new(folder.path(), true);
-    setup.set("VT_LLM_BASE_URL", provider.base_url.clone());
+    let setup = ApiSetup::new(folder.path(), true);
     let mut api = setup.spawn(Stdio::piped());
     api.wait_until_up();
-    let open = test_the_provider_in_the_background(api.address);
+    let saved = save_provider(api.address, "Elsewhere", &provider.base_url);
+    let open = test_a_provider_in_the_background(api.address, &saved);
     assert!(
         provider.wait_for_requests(1, Duration::from_secs(10)),
         "{}",
@@ -465,16 +478,12 @@ fn closing_stdin_with_a_conversation_open_closes_it_with_1012_and_saves_it() {
     // closes; and the process exits 0 within the graceful shutdown's 12 s.
     let folder = TempDir::new().expect("a temporary folder");
     let provider = CorrectionsHeld::start();
-    let refused = format!("http://127.0.0.1:{}/v1", free_port());
     let mut setup = ApiSetup::new(folder.path(), true);
-    setup
-        .set("VT_LLM_BASE_URL", provider.base_url.clone())
-        .set("VT_LOG_LEVEL", "DEBUG")
-        .set("VT_STT_BASE_URL", refused.clone())
-        .set("VT_TTS_BASE_URL", refused.clone())
-        .set("VT_STT_GPU_BASE_URL", refused);
+    setup.set("VT_LOG_LEVEL", "DEBUG");
     let mut api = setup.spawn(Stdio::piped());
     api.wait_until_up();
+    let saved = save_provider(api.address, "Elsewhere", &provider.base_url);
+    assign_tasks(api.address, &saved, &CONVERSATION_TASKS);
     let client = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -576,6 +585,137 @@ fn local_mode_refuses_other_hosts_over_the_network() {
     api.close_stdin();
     let status = api.exits_within(APP_EXIT);
     assert!(status.success(), "{status}:\n{}", api.report());
+}
+
+// ---------------------------------------------------------------- the engines at shutdown
+
+#[test]
+fn closing_stdin_with_an_engine_running_stops_it() {
+    // Anti-goal "A process outlives the app": the desktop app closes while the router runs. The
+    // api asks it to stop (SIGTERM, where there is one), and does not merely leave it to the
+    // kill its own end brings; the router is gone, and the api exits 0 within the forced exit's
+    // 20 s.
+    let folder = TempDir::new().expect("a temporary folder");
+    let setup = ApiSetup::new(folder.path(), true);
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let Some(router) = setup.engines().running_pid(Engine::Router) else {
+        panic!("the router never ran:\n{}", api.report());
+    };
+
+    api.close_stdin(); // the desktop app is closing
+    let closed = Instant::now();
+    let status = api.wait_exit(FORCE_EXIT_AFTER);
+    let took = closed.elapsed();
+
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {FORCE_EXIT_AFTER:?} after its stdin closed:\n{}",
+            api.report()
+        );
+    };
+    assert!(
+        status.success(),
+        "{status} after {took:?}:\n{}",
+        api.report()
+    );
+    assert!(
+        gone_within(router, DIE_WITHIN),
+        "the router outlived the api"
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        setup.engines().terminations(Engine::Router).len(),
+        1,
+        "the router was never asked to stop (no SIGTERM): it was only killed\n{}",
+        api.report()
+    );
+    assert!(
+        api.api_log().contains("Application shutdown complete."),
+        "{}",
+        api.report()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_deaf_router_and_a_conversation_held_still_end_before_the_forced_exit() {
+    // The worst the engines add to a shutdown (Task 12: 12 + 1 + 5 s plus the reap, under the
+    // lifeline's 20 s): a conversation whose correction is held for its whole close grace, then
+    // a router that ignores SIGTERM. The engines run while the conversation closes; then the
+    // router is terminated, and killed after `STOP_GRACE_S`, and reaped. The api still ends by
+    // itself, gracefully, before the forced exit.
+    use vt_api::services::engines::STOP_GRACE_S;
+
+    let folder = TempDir::new().expect("a temporary folder");
+    let provider = CorrectionsHeld::start();
+    let setup = ApiSetup::new(folder.path(), true);
+    setup
+        .engines()
+        .configure(Engine::Router, &serde_json::json!({"deaf": true}));
+    let mut api = setup.spawn(Stdio::piped());
+    api.wait_until_up();
+    let Some(router) = setup.engines().running_pid(Engine::Router) else {
+        panic!("the router never ran:\n{}", api.report());
+    };
+    let saved = save_provider(api.address, "Elsewhere", &provider.base_url);
+    assign_tasks(api.address, &saved, &CONVERSATION_TASKS);
+    let (client, mut socket) = open_conversation(api.address);
+    assert!(
+        provider.holds(1, Duration::from_secs(10)),
+        "the correction never reached the provider:\n{}",
+        api.report()
+    );
+
+    api.close_stdin(); // the desktop app is closing
+    let closed = Instant::now();
+    let close = client.block_on(socket.closing());
+    let _ = client.block_on(socket.try_next(Duration::from_millis(200)));
+    let status = api.wait_exit(FORCE_EXIT_AFTER.saturating_sub(closed.elapsed()));
+    let took = closed.elapsed();
+
+    assert_eq!(
+        close.close_code(),
+        Some(1012),
+        "{close:?}\n{}",
+        api.report()
+    );
+    let Some(status) = status else {
+        panic!(
+            "the api still runs {FORCE_EXIT_AFTER:?} after its stdin closed:\n{}",
+            api.report()
+        );
+    };
+    assert!(
+        status.success(),
+        "{status} after {took:?}:\n{}",
+        api.report()
+    );
+    assert!(
+        api.api_log().contains("Application shutdown complete."),
+        "{}",
+        api.report()
+    );
+    assert!(
+        gone_within(router, DIE_WITHIN),
+        "the router outlived the api"
+    );
+    let terminations = setup.engines().terminations(Engine::Router);
+    assert_eq!(
+        terminations.len(),
+        1,
+        "the router was never asked to stop (no SIGTERM): it was only killed\n{}",
+        api.report()
+    );
+    // Not vacuous: the conversation spent its grace, and the router its own.
+    let grace = Duration::from_secs_f64(STOP_GRACE_S);
+    let least = (CLOSE_GRACE + grace).saturating_sub(Duration::from_millis(500));
+    assert!(
+        took >= least,
+        "the api exited after {took:?}: the conversation's grace and the router's ({grace:?}) were not both given"
+    );
+    let notes = learning_support::notes(&folder.path().join("notes"));
+    assert_eq!(notes.len(), 1, "the conversation's note:\n{}", api.report());
 }
 
 // ---------------------------------------------------------------- an exit with stdin still open
@@ -681,7 +821,8 @@ fn learning_provider(notes: learning_support::Reply, hold_corrections: bool) -> 
 }
 
 /// The api's setup with `provider` for every chat task and the speech servers where nothing
-/// listens.
+/// listens. In local mode both are the engines': there `provider` is saved and given the tasks
+/// once the api runs (`save_provider`, `assign_tasks`).
 fn learning_setup(dir: &std::path::Path, local: bool, provider: &FakeLlm) -> ApiSetup {
     let refused = format!("http://127.0.0.1:{}/v1", free_port());
     let mut setup = ApiSetup::new(dir, local);
@@ -724,6 +865,9 @@ fn conversation_in_a_saved_folder(
     let saved_folder = dir.join("learning");
     let mut api = setup.spawn(Stdio::piped());
     api.wait_until_up();
+    // Local mode: the provider is the learner's (kept for the restart, in the database).
+    let provider_id = save_provider(api.address, "Elsewhere", &provider.url);
+    assign_tasks(api.address, &provider_id, &CONVERSATION_TASKS);
     let saved = process_support::send_json(
         api.address,
         "PUT",
