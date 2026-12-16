@@ -50,8 +50,6 @@ tracing-subscriber = { version = "=0.3.23", default-features = false, features =
 unicase = "=2.10.0"
 url = "=2.5.9"
 uuid = { version = "=1.29.3", features = ["v4"] }
-webpki-roots = "=1.0.12"
-
 # The OS keyring: the Secret Service over D-Bus (pure Rust) on Linux, the Credential Manager on
 # Windows. Elsewhere (Android included) there is none.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -62,6 +60,21 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["crypto-ru
 keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
 windows = { version = "=0.62.2", features = ["Win32_System_Threading"] }
+# The registry's proxy (Internet Settings), read as urllib's getproxies_registry read it.
+windows-registry = "=0.6.1"
+
+# What TLS trusts: the platform's verifier over the OS store on Windows (and macOS); on Linux its
+# own store loader, rustls-native-certs (`SSL_CERT_FILE`, `SSL_CERT_DIR`, else the system bundle),
+# read once so that each error in it is told. Android keeps the Mozilla roots until project 2
+# initialises the verifier through JNI.
+[target.'cfg(any(windows, target_vendor = "apple"))'.dependencies]
+rustls-platform-verifier = "=0.7.1"
+
+[target.'cfg(all(unix, not(target_os = "android"), not(target_vendor = "apple")))'.dependencies]
+rustls-native-certs = "=0.8.5"
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = "=1.0.12"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "=0.31.4", features = ["process", "signal", "feature"] }
@@ -79,6 +92,7 @@ jsonschema = { version = "=0.63.2", default-features = false }
 tempfile = "=3.27.0"
 testcontainers = "=0.28.0"
 tokio = { version = "=1.54.1", features = ["macros", "net", "rt", "rt-multi-thread", "test-util"] }
+# The private CA's TLS server (tests/http_trust.rs), with ring: the default features pull aws-lc.
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = "=0.29.0"
 wiremock = "=0.6.5"

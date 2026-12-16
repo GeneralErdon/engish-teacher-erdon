@@ -1,8 +1,10 @@
-//! The HTTP client the api calls providers with: rustls with ring and the Mozilla roots (no C
-//! but ring's, no OS certificate store), `voice-tutor/<version>` as its user agent. And the one
-//! retry the SDKs made before the first byte of an answer.
+//! The HTTP client the api calls providers with: rustls with ring, trusting what the computer
+//! trusts (the platform's verifier: `SSL_CERT_FILE`, `SSL_CERT_DIR` or the system bundle on Linux,
+//! the OS store on Windows, where antivirus and corporate roots go), as Python's httpx2 did; the
+//! system's proxy, as urllib's `getproxies` found it; `voice-tutor/<version>` as its user agent.
+//! And the one retry the SDKs made before the first byte of an answer.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use rand::RngExt;
@@ -79,29 +81,180 @@ pub fn without_redirects(use_proxy: bool, timeout: Duration) -> reqwest::Client 
         .expect("a client from a valid TLS configuration")
 }
 
-/// rustls with ring and the Mozilla roots, `voice-tutor/<version>` as the user agent, no
-/// `Referer`, and the proxy variables only with `use_proxy`.
+/// What every client trusts, made once: the store is read (and an error in it told) once per
+/// process.
+static TLS: LazyLock<rustls::ClientConfig> = LazyLock::new(tls_config);
+
+/// rustls with ring and the platform's verifier, `voice-tutor/<version>` as the user agent, no
+/// `Referer`, and the system's proxy only with `use_proxy`: the proxy variables, or on Windows
+/// when none is set the registry's Internet Settings, as httpx2 took urllib's `getproxies`.
+/// Without it, none: the local engines are never reached through a proxy.
 fn builder(use_proxy: bool) -> reqwest::ClientBuilder {
-    let roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("ring supports the default TLS versions")
-    .with_root_certificates(roots)
-    .with_no_client_auth();
     let builder = reqwest::Client::builder()
-        .tls_backend_preconfigured(tls)
+        .tls_backend_preconfigured(TLS.clone())
         .user_agent(concat!("voice-tutor/", env!("CARGO_PKG_VERSION")))
         // httpx sent no `Referer` when it followed a redirect.
         .referer(false);
-    if use_proxy {
-        builder
-    } else {
-        builder.no_proxy()
+    if !use_proxy {
+        return builder.no_proxy();
     }
+    // reqwest reads the variables by itself, after the proxies given here.
+    #[cfg(windows)]
+    let builder = registry::proxies()
+        .into_iter()
+        .fold(builder, reqwest::ClientBuilder::proxy);
+    builder
+}
+
+/// The registry's proxy, read as urllib's `getproxies_registry` read it, and only when no
+/// `*_proxy` variable is set (its `getproxies`: the variables, else the registry).
+#[cfg(windows)]
+mod registry {
+    const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+
+    /// The proxies for http and https URLs, none when a proxy variable is set, the proxy is off
+    /// or the registry cannot be read. `ProxyOverride` is not read: urllib's `getproxies` did
+    /// not, so httpx2 never bypassed a host for it.
+    pub(super) fn proxies() -> Vec<reqwest::Proxy> {
+        let variable = std::env::vars_os().any(|(name, value)| {
+            !value.is_empty()
+                && name
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .ends_with("_proxy")
+        });
+        if variable {
+            return Vec::new();
+        }
+        let Ok(settings) = windows_registry::CURRENT_USER.open(SETTINGS) else {
+            return Vec::new();
+        };
+        if settings.get_u32("ProxyEnable").unwrap_or(0) == 0 {
+            return Vec::new();
+        }
+        let Ok(server) = settings.get_string("ProxyServer") else {
+            return Vec::new();
+        };
+        let (http, https) = addresses(&server);
+        let made = [
+            http.map(|address| (reqwest::Proxy::http(&address), address)),
+            https.map(|address| (reqwest::Proxy::https(&address), address)),
+        ];
+        made.into_iter()
+            .flatten()
+            .filter_map(|(proxy, address)| {
+                proxy
+                    .inspect_err(|error| {
+                        tracing::warn!("The system's proxy {address} is not usable: {error}");
+                    })
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// `ProxyServer`'s addresses for http and https: one `host:port` for every protocol, or
+    /// `http=…;https=…;ftp=…`; an address without a scheme is an HTTP proxy, Windows' default.
+    /// A `socks=` entry serves either when it has none (as SOCKS4, which this client cannot
+    /// speak: it is left out).
+    fn addresses(server: &str) -> (Option<String>, Option<String>) {
+        let mut http = None;
+        let mut https = None;
+        if !server.contains('=') && !server.contains(';') {
+            let address = with_scheme(server.trim());
+            return (Some(address.clone()), Some(address));
+        }
+        for entry in server.split(';') {
+            let Some((protocol, address)) = entry.split_once('=') else {
+                continue;
+            };
+            match protocol.trim() {
+                "http" => http = Some(with_scheme(address.trim())),
+                "https" => https = Some(with_scheme(address.trim())),
+                _ => {}
+            }
+        }
+        (http, https)
+    }
+
+    fn with_scheme(address: &str) -> String {
+        if address.contains("://") {
+            address.to_owned()
+        } else {
+            format!("http://{address}")
+        }
+    }
+}
+
+fn ring() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+fn versions() -> rustls::ConfigBuilder<rustls::ClientConfig, rustls::WantsVerifier> {
+    rustls::ClientConfig::builder_with_provider(ring())
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+}
+
+/// Linux: the store the platform's verifier would read (rustls-native-certs: `SSL_CERT_FILE`,
+/// `SSL_CERT_DIR`, else the system bundle), read once here so that every file or folder that
+/// cannot be read is told, once, at WARN, with its reason; then rustls' webpki verifier over it,
+/// which is what the platform's verifier is on Linux. A store that holds nothing trusts nothing:
+/// every provider then fails to connect, as no client build ever panics.
+#[cfg(all(unix, not(target_os = "android"), not(target_vendor = "apple")))]
+fn tls_config() -> rustls::ClientConfig {
+    let loaded = rustls_native_certs::load_native_certs();
+    let mut roots = rustls::RootCertStore::empty();
+    let (_, ignored) = roots.add_parsable_certificates(loaded.certs);
+    let mut problems: Vec<String> = loaded.errors.iter().map(ToString::to_string).collect();
+    if ignored > 0 {
+        problems.push(format!("{ignored} certificate(s) could not be parsed"));
+    }
+    if !problems.is_empty() {
+        let consequence = if roots.is_empty() {
+            "; no provider can be reached over HTTPS"
+        } else {
+            ""
+        };
+        tracing::warn!(
+            "The system's certificates could not all be loaded ({}){consequence}.",
+            problems.join("; ")
+        );
+    } else if roots.is_empty() {
+        tracing::warn!("The system holds no certificates; no provider can be reached over HTTPS.");
+    }
+    versions()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+/// Windows and macOS: the platform's verifier, over the OS store (where antivirus and corporate
+/// roots are installed). One that cannot be made is told once, at WARN, and trusts nothing.
+#[cfg(any(windows, target_vendor = "apple"))]
+fn tls_config() -> rustls::ClientConfig {
+    match rustls_platform_verifier::Verifier::new(ring()) {
+        Ok(verifier) => versions()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(verifier)),
+        Err(error) => {
+            tracing::warn!(
+                "The system's certificates could not be loaded ({error}); no provider can be \
+                 reached over HTTPS."
+            );
+            versions().with_root_certificates(rustls::RootCertStore::empty())
+        }
+    }
+    .with_no_client_auth()
+}
+
+/// Android: the Mozilla roots, until project 2 initialises the platform's verifier through JNI.
+#[cfg(target_os = "android")]
+fn tls_config() -> rustls::ClientConfig {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    versions()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
 }
 
 /// The base URL as messages and paths use it: without its final slashes.
