@@ -202,9 +202,14 @@ pub async fn start(settings: Settings) -> Result<RunningApi, StartError> {
         listener,
         _closed: closed,
     }
-    // Leaves each connection as it is: the connection info is the remote address, as for a
-    // bare `TcpListener`.
-    .tap_io(|_| {});
+    // Each connection without Nagle's delay, as asyncio's for uvicorn: a conversation's small
+    // frames go out at once. The connection info is the remote address, as for a bare
+    // `TcpListener`.
+    .tap_io(|tcp| {
+        if let Err(error) = tcp.set_nodelay(true) {
+            tracing::debug!("TCP_NODELAY not set: {error}");
+        }
+    });
     let app = app::router_with(&settings, container, None, Arc::clone(&conversations)).layer(
         axum::middleware::from_fn_with_state(Arc::clone(&requests), access),
     );

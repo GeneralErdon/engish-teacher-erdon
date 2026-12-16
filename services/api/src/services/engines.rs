@@ -125,8 +125,8 @@ const fn slot(engine: EngineName) -> usize {
 
 const ENGINES: [EngineName; 2] = [EngineName::Router, EngineName::Recognition];
 
-/// What an engine runs.
-#[derive(Debug, PartialEq, Eq)]
+/// What an engine runs. Its environment holds the router's key: never `Debug`.
+#[derive(PartialEq, Eq)]
 struct Launch {
     binary: PathBuf,
     argv: Vec<OsString>,
@@ -280,10 +280,22 @@ impl EngineSupervisor {
                 lock: Arc::default(),
             })
         };
-        let engines = [
-            engine(EngineName::Router)?,
-            engine(EngineName::Recognition)?,
-        ];
+        let router = engine(EngineName::Router)?;
+        let mut recognition = engine(EngineName::Recognition)?;
+        // Each port is free when it is chosen, not held: the second one can be the first again.
+        for _ in 0..PORT_PICKS {
+            if recognition.port != router.port {
+                break;
+            }
+            recognition.port = (deps.port)()?;
+        }
+        if recognition.port == router.port {
+            return Err(io::Error::other(format!(
+                "no second free port for the engines (port {} again)",
+                router.port
+            )));
+        }
+        let engines = [router, recognition];
         let key = (deps.new_key)();
         let SupervisorDeps {
             engines_dir,
@@ -611,11 +623,13 @@ impl EngineSupervisor {
             shared.preset_text.as_deref() != Some(text.as_str())
                 || shared.engines[slot(EngineName::Router)].blocked.is_some()
         };
-        if changed {
-            // A few lines: written in place, as Python did.
-            std::fs::create_dir_all(&self.run_dir)
-                .and_then(|()| std::fs::write(&preset, &text))
-                .map_err(|error| format!("{} could not be written ({error})", preset.display()))?;
+        if changed && let Err(error) = write_whole(&self.run_dir, &preset, &text) {
+            // Whatever the file holds now, the next change writes it again.
+            self.lock().preset_text = None;
+            return Err(format!(
+                "{} could not be written ({error})",
+                preset.display()
+            ));
         }
         let binary = executable(&self.engines_dir, EngineBinary::Llama, self.windows);
         let launch = Launch {
@@ -1074,6 +1088,21 @@ fn why(life: &Life, engine: EngineName) -> String {
         EngineName::Router => "The tutor's voice",
     };
     format!("{name} is {} on this computer.", life.state)
+}
+
+/// How many times recognition's port is chosen again while it is the router's.
+const PORT_PICKS: usize = 8;
+
+/// Writes `text` to `path` whole or not at all: beside it first, then renamed over it, so a
+/// failed write (a full disk) leaves the file as it was.
+fn write_whole(dir: &Path, path: &Path, text: &str) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let written = path.with_extension("ini.tmp");
+    let result = std::fs::write(&written, text).and_then(|()| std::fs::rename(&written, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&written);
+    }
+    result
 }
 
 /// The process has exited: the engine no longer holds it.
