@@ -127,6 +127,15 @@ test-containers:
 # (`--api "NAME=COMMAND"` adds another api, `--baseline FILE.json` an earlier run; on AC power,
 # with nothing else running). Not part of `just test`.
 [group('quality')]
+[positional-arguments]
+[unix]
+measure *args:
+    cargo build --release -p vt-api --locked
+    uv run scripts/measure_api.py --api "rust={target}/release/vt-api" "$@"
+
+# PowerShell takes no positional arguments: on Windows an `--api` command cannot hold a space
+[group('quality')]
+[windows]
 measure *args:
     cargo build --release -p vt-api --locked
     uv run scripts/measure_api.py --api "rust={target}/release/vt-api" {{ args }}
