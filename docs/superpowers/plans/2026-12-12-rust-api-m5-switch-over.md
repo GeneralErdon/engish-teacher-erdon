@@ -1033,6 +1033,7 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 11: complete (commits afcf370..HEAD, tests: uv run pytest scripts/tests/test_docs.py → 59 passed; pre-commit on the docs passes)
 - Task 8: complete except the AC measurement run (commits e6b68e0..afcf370, tests: test_measure_api 11 passed; -m measure 1 passed)
 - Task 12: complete (commits 6f457fd..992b2e6, tests: the gates above → all pass)
+- Task 13: complete (no commit: the files are git-ignored; checks: checklist 441/441, lengths ≤ 65,536, gitleaks clean)
 
 ### Audits
 
@@ -1050,6 +1051,7 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 12: audit: nothing blocking; ci.yml's double blank lines, .gitignore's .hypothesis/ and setup-python's description tidied (the auditor's "services/api/Dockerfile pins uv" was wrong: only pron's does). Test-file comments naming deleted Python paths go to the testing agent (6f457fd form).
 - Task 12: audit follow-up: test comments name the deleted Python files at 6f457fd (d8be103).
 - Task 8: Note: both apis' note-takers recovered the previous conversations' pending notes at each start and got 404 from the fakes (no stub for the note prompt) during the idle window, alike for both; outside the turn windows. It also shows Rust takes notes after a conversation (the audit's open question).
+- Task 13: Step 4 audit: 439/441 matched (two halves of split M2 rulings), 15 section-5 lines reworded, 38 repeated cost labels stripped, goal 1's command and the .deb row corrected (0.2's 185 MiB was with its earlier 355 MiB backend; roadmap too) — all applied; 441/441 now; wc -m: description 12,521, comment 65,256, comment-2 16,057 (all ≤ 65,536); gitleaks (repo config) on the folder: no leaks after removing the review diff, which held a copy of the TLS test key.
 
 ### Notes and findings
 
@@ -1081,6 +1083,9 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 13: the measurement run found `just measure` splitting a quoted --api at its spaces (just joins {{ args }}) — test_just_measure_passes_each_api_as_one_argument RED→GREEN (12/12); the recipe is [unix] [positional-arguments] with "$@".
 - Task 8: measurement run (2026-12-17, on AC, performance governor, commit 68bf7af, clean tree; Python from the worktree at 6f457fd): start 11.1 vs 1203.2 ms; idle RSS 13.9 vs 182.0 MiB; conversation peak 15.1 vs 184.5 MiB; input.text→chat 0.6 (0.4–0.8) vs 2.3 (2.2–3.0) ms, n=57; first sentence→first audio 0.6 (0.5–0.8) vs 1.7 (1.4–2.2) ms, n=57; harness floor 0.003 ms. Stop rule not met (Rust faster on both per-turn measures). Results in measurements/{rust,python}.json; python.json is the baseline.
 - Task 11: the roadmap's measurement rows and ADR 17's figures filled from the run.
+- Task 13: Step 1 (testing agent): pr-checklist.md, 441 items (279 rulings, 34 quirks, 43 Python bugs incl. 11 "(no crash)", 36 deferred minors, 21 notes, 14 goals, 14 maintainer items).
+- Task 13: description written: pr-description.md 12,403 chars (sections 1–4, 9, 10); sections 5–8 were 79.5k, so split: pr-comment.md (section 5, 63,360) and pr-comment-2.md (sections 6–8, 16,057).
+- Milestone end: verify.sh dc534fc m5-end full (clean worktree): 3047 passed, 0 failed, 64 ignored; clippy Linux and Windows clean; deny bans ok; Android lib builds.
 
 ### Final review (before Task 12) and fix pass
 
@@ -1134,6 +1139,8 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 12: Ruling: the "no reference left" grep excludes scripts/tests/test_docs.py, whose banned-word list must name the words — cost if wrong: none.
 - Task 12: Ruling: stale comments that name deleted Python files but trip no gate are reworded where they are implementation (desktop audio.rs, stt-gpu start.sh); test files' comments go to the testing agent — cost if wrong: a stale path in a comment.
 - Task 13: Ruling: on Windows `just measure` keeps {{ args }} (PowerShell -Command takes no positional arguments), so an --api command there cannot hold a space — the measurements run on the maintainer's Linux laptop — cost if wrong: a Windows measurement runs the script directly.
+- Task 13: Ruling: sections 5–8 go into two first comments, not one, because together they pass 65,536 characters — the brief's split extended by one comment — cost if wrong: one more comment for the user to post.
+- Task 13: Ruling: section 5's lines are generated from the records as "<what> — cost if wrong: <cost>", the decision cut at 320 characters, the why left to the linked Execution record — cost if wrong: a shortened line reads less precisely than its record.
 
 ### Deferred minors
 
