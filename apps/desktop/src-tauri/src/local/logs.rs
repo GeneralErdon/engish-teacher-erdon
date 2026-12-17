@@ -48,12 +48,18 @@ pub fn after_last_marker(text: &str) -> &str {
 }
 
 /// Why the api could not start. A missing program, or on Windows one the system refused as
-/// infected (`ERROR_VIRUS_INFECTED`, `ERROR_VIRUS_DELETED`), is most often an antivirus that
-/// quarantined the unsigned `vt-api`: the message says what to do.
+/// infected (`ERROR_VIRUS_INFECTED`, `ERROR_VIRUS_DELETED`), denied (`ERROR_ACCESS_DENIED`),
+/// swapped for something that is not a program (`ERROR_BAD_EXE_FORMAT`) or blocked by a policy
+/// (`ERROR_ACCESS_DISABLED_BY_POLICY`, an application control block), is most often an
+/// antivirus that quarantined or blocked the unsigned `vt-api`: the message says what to do.
 #[must_use]
 pub fn spawn_failure(program: &Path, error: &io::Error) -> String {
     let program = program.display();
-    let blocked = cfg!(windows) && matches!(error.raw_os_error(), Some(225 | 226));
+    let blocked = cfg!(windows)
+        && matches!(
+            error.raw_os_error(),
+            Some(5 | 193 | 225 | 226 | 1260 | 4551)
+        );
     if error.kind() == io::ErrorKind::NotFound || blocked {
         format!(
             "The api is missing or was blocked ({program}). An antivirus may have quarantined \
