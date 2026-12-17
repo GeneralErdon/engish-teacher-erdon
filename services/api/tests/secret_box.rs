@@ -4,17 +4,14 @@
 //! The first tests translate `tests/unit/test_secret_box.py` and keep its names. The rest compare
 //! with `tests/golden/sealed.json`, recorded from the Python api by
 //! `tests/golden/record_sealed.py`: the keys `derive_key` gives, values Python sealed (Rust must
-//! open them), and values Python refuses to open, with the error it raises.
+//! open them), and values Python refuses to open, with the error it raises. Those Python files
+//! are in git history now: `tests/golden/README.md` says where.
 //!
-//! The values Rust seals open in Rust with the keys Python derived, and keep the layout; the
-//! ignored `rust_sealed_values_open_in_python` hands them to Python as well.
+//! The values Rust seals open in Rust with the keys Python derived, and keep the layout.
 
 use std::collections::BTreeSet;
-use std::io::Write;
-use std::path::Path;
-use std::process::{Command, Stdio};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use vt_api::adapters::secret_box::{SecretBox, SecretBoxError, derive_key};
 
 const GOLDEN: &str = include_str!("golden/sealed.json");
@@ -470,59 +467,4 @@ fn a_box_is_shared_between_threads() {
         let opened = secrets.open(value, "row 1").expect("opens");
         assert!(opened.starts_with("sk-"), "{opened}");
     }
-}
-
-/// The Python interpreter of the repository's virtual environment.
-fn python() -> std::path::PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if cfg!(windows) {
-        root.join(".venv/Scripts/python.exe")
-    } else {
-        root.join(".venv/bin/python")
-    }
-}
-
-/// Values sealed here open in the Python api: `record_sealed.py --open` checks each one.
-#[test]
-#[ignore = "runs the Python api from the repository's .venv"]
-fn rust_sealed_values_open_in_python() {
-    let golden = golden();
-    let values: Vec<Value> = cases(&golden, "sealed")
-        .iter()
-        .map(|case| {
-            let master = key_of(case, "master_hex");
-            let (plaintext, context) = (string(case, "plaintext"), string(case, "context"));
-            json!({
-                "master_hex": hex(&master),
-                "plaintext": plaintext,
-                "context": context,
-                "sealed_hex": hex(&columns_box(&master).seal(plaintext, context)),
-            })
-        })
-        .collect();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/record_sealed.py");
-
-    let mut child = Command::new(python())
-        .arg("-I")
-        .arg(&script)
-        .arg("--open")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|error| panic!("{}: {error}", python().display()));
-    child
-        .stdin
-        .take()
-        .expect("a piped stdin")
-        .write_all(Value::from(values).to_string().as_bytes())
-        .expect("writing to Python");
-    let output = child.wait_with_output().expect("Python ran");
-
-    assert!(
-        output.status.success(),
-        "Python refused a value sealed in Rust:\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
 }

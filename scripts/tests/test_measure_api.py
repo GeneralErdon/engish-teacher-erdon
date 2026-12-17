@@ -557,16 +557,16 @@ def test_an_unexpected_request_is_a_404_reported(
 
 def test_a_relative_program_keeps_its_venv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # `.venv/bin/python` is a link to the base interpreter: Python finds its venv (`pyvenv.cfg`)
-    # from the path it is started by, so the link resolved is a Python without `vt_api`.
+    # from the path it is started by, so the link resolved is a Python without `vt_pron`.
     venv_python = tmp_path / ".venv" / "bin" / "python"
     venv_python.parent.mkdir(parents=True)
     venv_python.symlink_to(sys.executable)
     monkeypatch.chdir(tmp_path)
 
-    name, command = measure_api._api("python=.venv/bin/python -m vt_api")
+    name, command = measure_api._api("python=.venv/bin/python -m vt_pron")
 
     # From the api's own folder, the same program: the caller's path made absolute, link kept.
-    assert (name, command) == ("python", [str(venv_python), "-m", "vt_api"])
+    assert (name, command) == ("python", [str(venv_python), "-m", "vt_pron"])
 
 
 def test_the_target_directory_may_hold_a_space(monkeypatch: pytest.MonkeyPatch) -> None:

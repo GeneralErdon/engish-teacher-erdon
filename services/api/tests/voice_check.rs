@@ -1,6 +1,6 @@
 //! The listening check for the pinned llama.cpp build: Kokoro says the tutor's eight test
-//! sentences. A port of `scripts/voice_check.py`; `just voice-check [reference]` runs it, after
-//! `just engines`.
+//! sentences. A port of the Python script `scripts/voice_check`, which git history keeps at
+//! commit 6f457fd; `just voice-check [reference]` runs it, after `just engines`.
 //!
 //! 1. The pinned `llama-server` (`engines_support`'s: `VT_TEST_ENGINES_DIR`, default `.engines`)
 //!    starts as the app starts it: through the api's own launcher (none of the caller's
