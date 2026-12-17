@@ -112,9 +112,14 @@ fn builder(use_proxy: bool) -> reqwest::ClientBuilder {
 mod registry {
     const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
+    /// This machine, never reached through the system's proxy: a provider on `localhost`
+    /// (LM Studio, Ollama) must answer, whatever the proxy is.
+    const LOOPBACK: &str = "localhost, 127.0.0.0/8, ::1";
+
     /// The proxies for http and https URLs, none when a proxy variable is set, the proxy is off
-    /// or the registry cannot be read. `ProxyOverride` is not read: urllib's `getproxies` did
-    /// not, so httpx2 never bypassed a host for it.
+    /// or the registry cannot be read; this machine is always reached directly. The rest of
+    /// `ProxyOverride` is not read: urllib's `getproxies` did not, so httpx2 never bypassed a
+    /// host for it.
     pub(super) fn proxies() -> Vec<reqwest::Proxy> {
         let variable = std::env::vars_os().any(|(name, value)| {
             !value.is_empty()
@@ -149,6 +154,7 @@ mod registry {
                     })
                     .ok()
             })
+            .map(|proxy| proxy.no_proxy(reqwest::NoProxy::from_string(LOOPBACK)))
             .collect()
     }
 

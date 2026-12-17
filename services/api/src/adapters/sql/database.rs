@@ -360,13 +360,16 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Moves the file (and its `-wal` and `-shm`, which hold its latest commits) to the first free
-/// name of `<file>.sqlcipher-v0.2`, `.1`, `.2`…, through `rename`. A rename refused because
-/// another program holds the file is tried again every 250 ms for up to 5 s, sleeping with
-/// `sleep`, with one WARN on the first refusal.
+/// Moves the file and its `-wal` (which holds its latest commits) to the first free name of
+/// `<file>.sqlcipher-v0.2`, `.1`, `.2`…, through `rename`, then its `-shm` when it can (an index
+/// SQLite rebuilds: a refusal is only told). A rename refused because another program holds the
+/// file is tried again every 250 ms for up to 5 s, sleeping with `sleep`, with one WARN on the
+/// first refusal. Both data files move or neither does: a `-wal` that cannot follow brings the
+/// file back, so the next start finds v0.2's files as they were and moves them again.
 ///
 /// # Errors
-/// The file cannot be moved: the last refusal once 5 s have gone, or any other error at once.
+/// The file or its `-wal` cannot be moved: the last refusal once 5 s have gone, or any other
+/// error at once.
 pub fn move_aside_with(
     path: &Path,
     rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
@@ -388,12 +391,28 @@ fn move_aside_held<S: FnMut(Duration)>(
         aside = with_suffix(path, &format!("{LEGACY_SUFFIX}.{attempt}"));
     }
     held.retried(|| rename(path, &aside))?;
-    for companion in ["-wal", "-shm"] {
-        let from = with_suffix(path, companion);
-        if fs::symlink_metadata(&from).is_ok() {
-            let to = with_suffix(&aside, companion);
-            held.retried(|| rename(&from, &to))?;
+    let wal = with_suffix(path, "-wal");
+    if fs::symlink_metadata(&wal).is_ok()
+        && let Err(error) = held.retried(|| rename(&wal, &with_suffix(&aside, "-wal")))
+    {
+        if let Err(back) = rename(&aside, path) {
+            tracing::warn!(
+                "{} could not be moved back to {} ({back}): restore it by hand before starting \
+                 voice-tutor 0.2 again.",
+                aside.display(),
+                path.display()
+            );
         }
+        return Err(error);
+    }
+    let shm = with_suffix(path, "-shm");
+    if fs::symlink_metadata(&shm).is_ok()
+        && let Err(error) = held.retried(|| rename(&shm, &with_suffix(&aside, "-shm")))
+    {
+        tracing::warn!(
+            "{} was left in place ({error}): SQLite rebuilds it, nothing of the settings is in it.",
+            shm.display()
+        );
     }
     Ok(aside)
 }
