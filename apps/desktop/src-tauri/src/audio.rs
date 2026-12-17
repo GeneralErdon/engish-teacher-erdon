@@ -6,7 +6,7 @@
 //! `AudioSource` interface as browser capture (`src/lib/audio/nativeSource.ts`), so the rest of
 //! the app does not care where the audio came from.
 //!
-//! The constants mirror `vt_contracts.audio` (the Python source of truth).
+//! The constants mirror the api's `vt_contracts::audio` (packages/contracts/src/audio.rs).
 
 /// Client to server sample rate: PCM16 little-endian, mono.
 pub const SAMPLE_RATE_HZ: usize = 16_000;

@@ -1,28 +1,22 @@
-# uv workspace root (virtual: it is not a package itself).
-# Members: shared contracts + the two Python services. One lockfile (uv.lock) for all of them.
-# Listed by name: `packages/` also holds Rust crates, which have no pyproject.toml.
+# uv workspace root (virtual: it is not a package itself). The one Python service, the
+# pronunciation scorer, is its member; the scripts and their tests use the dev group. The api is
+# Rust (Cargo.toml).
 
 [tool.uv]
 required-version = ">=0.13"
 
 [tool.uv.workspace]
-members = ["packages/contracts", "services/api", "services/pron"]
+members = ["services/pron"]
 
 # PEP 735 dependency groups. `uv sync` installs the `dev` group by default.
 [dependency-groups]
 dev = [
-    "hypothesis>=6.170.5",
     "httpx2>=2.15.1",  # Starlette TestClient / ASGI client (pydantic fork of httpx)
-    "import-linter>=2.15",
     "mypy>=2.4.0",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.1",
-    "testcontainers>=4.15.0",
-    "types-pyyaml>=6.0.12.20261122",
-    "websockets>=17.3",
 ]
 
 # ---------------------------------------------------------------- ruff
@@ -31,7 +25,7 @@ line-length = 100
 target-version = "py314"
 # The api image's build stage runs it with Debian trixie's python3 (3.13).
 per-file-target-version = { "scripts/bundle_backend.py" = "py313" }
-src = ["packages/*/src", "services/*/src"]
+src = ["services/pron/src"]
 extend-exclude = ["apps/"]
 
 [tool.ruff.lint]
@@ -62,11 +56,11 @@ select = [
 ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
-known-first-party = ["vt_contracts", "vt_api", "vt_pron"]
+known-first-party = ["vt_pron"]
 
 # ---------------------------------------------------------------- mypy
-# `just check` runs mypy once per workspace member (src + tests), so test modules
-# with the same name in different services never collide.
+# `just check` runs mypy on pron (src + tests) and on the scripts, apart, so test modules with
+# the same name never collide.
 [tool.mypy]
 python_version = "3.14"
 strict = true
@@ -82,27 +76,19 @@ warn_required_dynamic_aliases = true
 # ---------------------------------------------------------------- pytest
 [tool.pytest]
 minversion = "9.0"
-testpaths = [
-    "packages/contracts/tests", "services/api/tests", "services/pron/tests", "scripts/tests",
-]
-# Tests that need Docker or the real engines run only on request: `just test-containers`,
-# `just test-ollama` and `just test-engines`.
-addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama and not engines and not image and not measure"]
+testpaths = ["services/pron/tests", "scripts/tests"]
+# Tests that need Docker or a release build run only on request: `just test-image`, `just measure`.
+addopts = ["-ra", "--import-mode=importlib", "-m", "not image and not measure"]
 markers = [
-    "containers: needs Docker; starts containers with testcontainers (`just test-containers`)",
-    "ollama: needs Docker and downloads a small Ollama model (`just test-ollama`)",
-    "engines: runs the pinned llama-server and whisper-server from .engines (`just test-engines`)",
     "image: builds (or takes VT_TEST_IMAGE) and runs the api's Docker image (`just test-image`)",
     "measure: runs scripts/measure_api.py on the release build of vt-api (build it first)",
 ]
 filterwarnings = ["error"]
 strict = true
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 branch = true
-source = ["vt_contracts", "vt_api", "vt_pron"]
+source = ["vt_pron"]
 
 [tool.coverage.report]
 # A floor, not a target: never lower it to make a build pass (docs/development.md#testing).
@@ -121,49 +107,3 @@ exclude_also = [
 
 [tool.coverage.xml]
 output = "coverage.xml"
-
-# ---------------------------------------------------------------- import-linter
-# Layering rules from docs/development.md. Run with `uv run lint-imports` (part of `just check`).
-[tool.importlinter]
-root_packages = ["vt_contracts", "vt_api", "vt_pron"]
-include_external_packages = true
-
-[[tool.importlinter.contracts]]
-name = "Domain is pure: no adapters, transport, wiring or web frameworks"
-type = "forbidden"
-source_modules = ["vt_api.domain"]
-forbidden_modules = [
-    "vt_api.adapters",
-    "vt_api.http",
-    "vt_api.realtime",
-    "vt_api.container",
-    "vt_api.main",
-    "fastapi",
-    "starlette",
-    "httpx",
-    "httpx2",
-]
-
-[[tool.importlinter.contracts]]
-name = "Adapters are wired only in container.py"
-type = "forbidden"
-source_modules = [
-    "vt_api.domain",
-    "vt_api.ports",
-    "vt_api.services",
-    "vt_api.teacher",
-    "vt_api.realtime",
-    "vt_api.http",
-]
-forbidden_modules = ["vt_api.adapters"]
-
-[[tool.importlinter.contracts]]
-name = "Shared contracts depend on no service"
-type = "forbidden"
-source_modules = ["vt_contracts"]
-forbidden_modules = ["vt_api", "vt_pron"]
-
-[[tool.importlinter.contracts]]
-name = "Services are independent (they talk over HTTP, not imports)"
-type = "independence"
-modules = ["vt_api", "vt_pron"]

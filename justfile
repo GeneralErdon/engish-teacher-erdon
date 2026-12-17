@@ -59,16 +59,13 @@ fmt:
 [group('quality')]
 check: check-py check-ui check-rust check-api-rs
 
-# ruff, mypy --strict (per workspace member), import-linter layering contracts
+# ruff, mypy --strict (pron, then the scripts)
 [group('quality')]
 check-py:
     uv run ruff check .
     uv run ruff format --check .
-    uv run mypy packages/contracts/src packages/contracts/tests
-    uv run mypy services/api/src services/api/tests
     uv run mypy services/pron/src services/pron/tests
     uv run mypy scripts
-    uv run lint-imports
 
 # ESLint (type-aware), tsc --noEmit, Prettier
 [group('quality')]
@@ -88,7 +85,7 @@ check-rust:
 [group('quality')]
 test: test-py test-ui test-rust test-api-rs
 
-# pytest (unit + integration); fails under 97% coverage. Writes coverage.xml
+# pytest (pron and the scripts); fails under 97% coverage of pron. Writes coverage.xml
 [group('quality')]
 test-py:
     uv run pytest --cov --cov-report=term-missing:skip-covered --cov-report=xml
@@ -124,7 +121,6 @@ test-api-rs:
 # for the chat providers. Not part of `just test`.
 [group('quality')]
 test-containers:
-    uv run pytest -m "containers and not ollama"
     cargo test -p vt-api --locked --test containers_task_routing --test containers_notebook_flow --test containers_library_check -- --ignored
 
 # The api's start time, memory and turn latencies against fake model servers, on the release build
@@ -145,17 +141,12 @@ test-image:
 # test models the first time). Not part of `just test`.
 [group('quality')]
 test-engines: engines
-    uv run pytest -m engines services/api/tests/engines
-
-# The Rust api against the same pinned engines and test models (fetched first); not in `just test`
-[group('quality')]
-test-engines-rs: engines
     cargo test -p vt-api --locked --test engines_contract --test engines_lifetime --test engines_probe --test engines_local_api -- --ignored
 
 # The real Ollama round trip (needs Docker; downloads the smallest chat model the first time)
 [group('quality')]
 test-ollama:
-    uv run pytest -m ollama
+    cargo test -p vt-api --locked --test containers_ollama -- --ignored
 
 # Playwright end-to-end tests: the built UI served by the real api (this repository's debug
 # vt-api, built first), providers mocked in a container (needs Docker). Installs Chromium for

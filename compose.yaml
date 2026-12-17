@@ -80,7 +80,7 @@ services:
     develop:
       watch:
         - { action: rebuild, path: services/pron/src }
-        - { action: rebuild, path: packages/contracts/src }
+        - { action: rebuild, path: services/pron/pyproject.toml }
         - { action: rebuild, path: uv.lock }
 
   # ------------------------------------------------------------------ speech (Speaches)
