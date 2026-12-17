@@ -1338,6 +1338,89 @@ fn an_shm_that_cannot_be_moved_does_not_stop_the_move() {
     }
 }
 
+/// The file just moved aside is often held for a moment (an antivirus scans a file it sees
+/// renamed): when its WAL cannot follow, bringing it back is tried again while it is held, as
+/// every other rename of the move is. Left aside, the next start would make a fresh database
+/// beside v0.2's WAL.
+#[test]
+fn a_moved_file_held_when_brought_back_is_tried_again() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let path = folder.path().join(DATABASE_FILE);
+    let aside = with_suffix(&path, LEGACY_SUFFIX);
+    v02_files(&path, 40);
+    let mut before = files_under(folder.path());
+    before.sort();
+    let wal = with_suffix(&path, "-wal");
+    let mut held_once = true;
+
+    let (moved, steps, logs) = move_aside_recorded(&path, |from, to| {
+        if from == wal {
+            return Err(io::Error::from_raw_os_error(112));
+        }
+        if from == aside && std::mem::take(&mut held_once) {
+            return Err(io::Error::from_raw_os_error(SHARING_VIOLATION));
+        }
+        fs::rename(from, to)
+    });
+
+    assert_eq!(
+        moved.as_ref().map_err(io::Error::raw_os_error).err(),
+        Some(Some(112)),
+        "not the WAL's refusal: {moved:?}"
+    );
+    let mut after = files_under(folder.path());
+    after.sort();
+    assert!(
+        after == before,
+        "the file was not brought back once let go: before {:?}, after {:?}; steps {steps:?}\n{}",
+        names_in_sorted(&before),
+        names_in_sorted(&after),
+        logs.text()
+    );
+}
+
+/// When the file cannot be brought back at all, the error is still the WAL's (the reason the
+/// move failed), and a WARN says where the v0.2 file is now and where it belongs.
+#[test]
+fn a_moved_file_that_cannot_be_brought_back_is_told() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let path = folder.path().join(DATABASE_FILE);
+    let aside = with_suffix(&path, LEGACY_SUFFIX);
+    let [old, old_wal, _] = v02_files(&path, 50);
+    let wal = with_suffix(&path, "-wal");
+
+    let (moved, steps, logs) = move_aside_recorded(&path, |from, to| {
+        if from == wal {
+            return Err(io::Error::from_raw_os_error(112));
+        }
+        if from == aside {
+            return Err(io::Error::other("refused"));
+        }
+        fs::rename(from, to)
+    });
+
+    assert_eq!(
+        moved.as_ref().map_err(io::Error::raw_os_error).err(),
+        Some(Some(112)),
+        "not the WAL's refusal: {moved:?}; steps {steps:?}"
+    );
+    assert_eq!(
+        fs::read(&aside).ok(),
+        Some(old),
+        "the v0.2 file is not aside"
+    );
+    assert_eq!(fs::read(&wal).ok(), Some(old_wal), "the v0.2 WAL moved");
+    let warnings = logs.at("WARN");
+    assert!(
+        warnings.iter().any(|warning| {
+            warning.contains(&aside.display().to_string())
+                && warning.contains(&path.display().to_string())
+        }),
+        "no warning names where the v0.2 file is and where it belongs:\n{}",
+        logs.text()
+    );
+}
+
 /// A real hold on Windows: the file opened by another handle without `FILE_SHARE_DELETE`, let go
 /// after 1 s. The start waits for it, says why once, then moves it aside intact and makes a fresh
 /// database. Two holds: SQLite's own (read and write shared, as the v0.2 api held it), and none
