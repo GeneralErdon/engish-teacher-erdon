@@ -1049,6 +1049,7 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 11: audit: one FastAPI label (README's diagram; test_no_doc_labels_the_api_fastapi RED→GREEN), ADR 17 claiming results before the run (reworded to the measured stop rule), five facts fixed (config: VT_* only through Settings; certificates logged at start; proxy variables upper or lower case; the way back to 0.2 with the -wal/-shm files; direct dependencies pinned exactly — serde's `"1"` pinned to =1.0.228, as the lock holds it).
 - Task 12: audit: nothing blocking; ci.yml's double blank lines, .gitignore's .hypothesis/ and setup-python's description tidied (the auditor's "services/api/Dockerfile pins uv" was wrong: only pron's does). Test-file comments naming deleted Python paths go to the testing agent (6f457fd form).
 - Task 12: audit follow-up: test comments name the deleted Python files at 6f457fd (d8be103).
+- Task 8: Note: both apis' note-takers recovered the previous conversations' pending notes at each start and got 404 from the fakes (no stub for the note prompt) during the idle window, alike for both; outside the turn windows. It also shows Rust takes notes after a conversation (the audit's open question).
 
 ### Notes and findings
 
@@ -1077,6 +1078,9 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 12: RED (testing agent): test_app.py → no module vt_pron.health; test_workspace.py → members ['packages/contracts','services/api','services/pron']. 127 Python test files deleted, secret_box.rs's rust_sealed_values_open_in_python removed, golden READMEs written (recorders at 6f457fd).
 - Task 12: GREEN so far: pron+workspace 6 passed; just check-py ok; just test-py 216 passed, pron 100 %; uv lock --check ok; compose config ok; api.d.ts identical to develop.
 - Task 12: gates (all on this laptop, .superpowers/.../t12/summary.txt): just check 0; just test 0 (api 96.49 % lines ≥95, desktop 97.49 %, pron 100 %, UI ≥97); deny bans 0; c_dependencies 0; Android lib 0; Windows clippy 0; test-containers 15 passed; test-engines 27 passed; e2e 23 passed; e2e-local 6 passed; test-image 12 passed; release build + e2e on it 23 passed; pre-commit all-files 0; pre-push 0; test_docs 59 passed; compose config 0; api.d.ts identical to develop; no-reference grep empty.
+- Task 13: the measurement run found `just measure` splitting a quoted --api at its spaces (just joins {{ args }}) — test_just_measure_passes_each_api_as_one_argument RED→GREEN (12/12); the recipe is [unix] [positional-arguments] with "$@".
+- Task 8: measurement run (2026-12-17, on AC, performance governor, commit 68bf7af, clean tree; Python from the worktree at 6f457fd): start 11.1 vs 1203.2 ms; idle RSS 13.9 vs 182.0 MiB; conversation peak 15.1 vs 184.5 MiB; input.text→chat 0.6 (0.4–0.8) vs 2.3 (2.2–3.0) ms, n=57; first sentence→first audio 0.6 (0.5–0.8) vs 1.7 (1.4–2.2) ms, n=57; harness floor 0.003 ms. Stop rule not met (Rust faster on both per-turn measures). Results in measurements/{rust,python}.json; python.json is the baseline.
+- Task 11: the roadmap's measurement rows and ADR 17's figures filled from the run.
 
 ### Final review (before Task 12) and fix pass
 
@@ -1129,6 +1133,7 @@ Executed inline (superpowers:executing-plans) on `feat/rust-api`, with testing a
 - Task 12: Ruling: websockets leaves the dev group with the others — nothing in pron or the scripts imports it (measure_api.py has its own client) — cost if wrong: a script needing it adds it back.
 - Task 12: Ruling: the "no reference left" grep excludes scripts/tests/test_docs.py, whose banned-word list must name the words — cost if wrong: none.
 - Task 12: Ruling: stale comments that name deleted Python files but trip no gate are reworded where they are implementation (desktop audio.rs, stt-gpu start.sh); test files' comments go to the testing agent — cost if wrong: a stale path in a comment.
+- Task 13: Ruling: on Windows `just measure` keeps {{ args }} (PowerShell -Command takes no positional arguments), so an --api command there cannot hold a space — the measurements run on the maintainer's Linux laptop — cost if wrong: a Windows measurement runs the script directly.
 
 ### Deferred minors
 

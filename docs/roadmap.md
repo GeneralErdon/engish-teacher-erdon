@@ -84,9 +84,13 @@ The api, rewritten in Rust with the same behaviour wherever the app can see it (
 | The all-in-one app's backend (bundled) | 276 MiB | 15.5 MiB | `just bundle-local`'s `backend/` on Linux |
 | All-in-one `.deb` (local build, CPU whisper.cpp) | 185 MiB | 72.2 MiB | `just bundle-local` on Fedora |
 | The api's Docker image | 459 MB | 182 MB | `docker image ls` after `just test-image` |
-| Start, idle memory, conversation memory, turn latencies | pending | pending | `just measure` on the maintainer's laptop, on AC power |
+| Start (to `/healthz`) | 1203 ms | 11.1 ms | `just measure`: 10 starts each, medians |
+| Idle memory (RSS, 10 s after start) | 182.0 MiB | 13.9 MiB | the same run |
+| Memory during a conversation (peak RSS) | 184.5 MiB | 15.1 MiB | the same run, 3 conversations of 20 turns |
+| The learner's message to the chat request | 2.3 ms | 0.6 ms | the same run, 57 turns each, medians |
+| The reply's first sentence to its first audio frame | 1.7 ms | 0.6 ms | the same run |
 
-The measured turn latencies are the api's own share of a turn, against fake model servers: from the learner's message to the chat request, and from the reply's first sentence to its first audio frame.
+The measured turn latencies are the api's own share of a turn, against fake model servers: from the learner's message to the chat request, and from the reply's first sentence to its first audio frame. Measured on 2026-12-17 on the maintainer's laptop (Intel Core Ultra 7 258V, Fedora, kernel 7.3, on AC power, performance governor), the release build against the last Python api (commit `6f457fd`), alternating in three rounds; the harness's own floor was 0.003 ms.
 
 ## Android app with the backend inside (project 2)
 The reason for the Rust api: the Android app runs the same api in-process, so a phone works with no computer.
