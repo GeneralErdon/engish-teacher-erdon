@@ -82,7 +82,7 @@ The api, rewritten in Rust with the same behaviour wherever the app can see it (
 | Measure | Python 0.2 | Rust | Where it comes from |
 |---|---|---|---|
 | The all-in-one app's backend (bundled) | 276 MiB | 15.5 MiB | `just bundle-local`'s `backend/` on Linux |
-| All-in-one `.deb` (local build, CPU whisper.cpp) | 185 MiB | 72.2 MiB | `just bundle-local` on Fedora |
+| All-in-one `.deb` (local build, CPU whisper.cpp) | 185 MiB (with 0.2's earlier 355 MiB backend; not measured again) | 72.2 MiB | `just bundle-local` on Fedora |
 | The api's Docker image | 459 MB | 182 MB | `docker image ls` after `just test-image` |
 | Start (to `/healthz`) | 1203 ms | 11.1 ms | `just measure`: 10 starts each, medians |
 | Idle memory (RSS, 10 s after start) | 182.0 MiB | 13.9 MiB | the same run |
