@@ -395,10 +395,10 @@ fn move_aside_held<S: FnMut(Duration)>(
     if fs::symlink_metadata(&wal).is_ok()
         && let Err(error) = held.retried(|| rename(&wal, &with_suffix(&aside, "-wal")))
     {
-        if let Err(back) = rename(&aside, path) {
+        if let Err(back) = held.retried(|| rename(&aside, path)) {
             tracing::warn!(
                 "{} could not be moved back to {} ({back}): restore it by hand before starting \
-                 voice-tutor 0.2 again.",
+                 voice-tutor again.",
                 aside.display(),
                 path.display()
             );
