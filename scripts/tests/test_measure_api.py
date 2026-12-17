@@ -40,8 +40,10 @@ Plan: milestone 5, Task 8 ("The measurements, Python against Rust").
 import http.client
 import itertools
 import json
+import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -567,6 +569,45 @@ def test_a_relative_program_keeps_its_venv(tmp_path: Path, monkeypatch: pytest.M
 
     # From the api's own folder, the same program: the caller's path made absolute, link kept.
     assert (name, command) == ("python", [str(venv_python), "-m", "vt_pron"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stubs are shell scripts")
+def test_just_measure_passes_each_api_as_one_argument(tmp_path: Path) -> None:
+    # `just measure --api "NAME=COMMAND"`: the command holds spaces, and reaches the script whole.
+    # Stub `cargo` and `uv`, first on PATH, write the arguments they get one per line.
+    just = shutil.which("just")
+    assert just is not None, "just is not installed"
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name in ("cargo", "uv"):
+        stub = stubs / name
+        stub.write_text(
+            f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "$ARGV_DIR/{name}"\n', encoding="utf-8"
+        )
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+        "ARGV_DIR": str(tmp_path),
+    }
+
+    subprocess.run(  # noqa: S603 (the repository's own recipe, with fixed arguments)
+        [just, "--justfile", str(REPO / "justfile"), "measure", "--api", "python=a b -m c"],
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    uv = (tmp_path / "uv").read_text(encoding="utf-8").splitlines()
+    assert uv == [
+        "run",
+        SCRIPT,
+        "--api",
+        "rust={target}/release/vt-api",
+        "--api",
+        "python=a b -m c",
+    ]
 
 
 def test_the_target_directory_may_hold_a_space(monkeypatch: pytest.MonkeyPatch) -> None:
