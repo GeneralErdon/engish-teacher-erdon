@@ -677,24 +677,30 @@ const VARIABLE_MODEL: &str = "variable-proxy-model";
 #[cfg(windows)]
 const REGISTRY_HTTPS_MODEL: &str = "registry-https-proxy-model";
 
-/// The model list's request as a proxy reads it: in absolute form, for `server`.
+/// A provider that is not on this machine. Its name is never looked up: a client sends its
+/// requests to the proxy, in absolute form, and the proxy answers them itself. The registry's
+/// proxy is not taken for a provider on the loopback
+/// ([`a_loopback_provider_bypasses_the_registry_proxy`]).
 #[cfg(windows)]
-fn proxied_model_list(server: &ModelList) -> String {
-    format!("GET {}/models HTTP/1.1", server.base_url())
+const REMOTE_BASE: &str = "http://provider.example/v1";
+
+/// The model list's request as a proxy reads it: in absolute form, for the provider at `base`.
+#[cfg(windows)]
+fn proxied_model_list(base: &str) -> String {
+    format!("GET {base}/models HTTP/1.1")
 }
 
 #[cfg(windows)]
 #[test]
 #[ignore = "changes the user's proxy settings"]
 fn the_registry_proxy_is_used_when_no_variable_is_set() {
-    let direct = ModelList::plain(DIRECT_MODEL);
     let proxy = ModelList::plain(REGISTRY_MODEL);
     let _settings = registry::RegistryProxy::set(proxy.address);
 
     in_child(
         "child_lists_the_models",
         &[
-            (BASE, OsStr::new(&direct.base_url())),
+            (BASE, OsStr::new(REMOTE_BASE)),
             (EXPECTED, OsStr::new(REGISTRY_MODEL)),
             (USE_PROXY, OsStr::new("true")),
         ],
@@ -702,9 +708,8 @@ fn the_registry_proxy_is_used_when_no_variable_is_set() {
 
     assert_eq!(
         proxy.requests(),
-        vec![proxied_model_list(&direct); BUILDERS]
+        vec![proxied_model_list(REMOTE_BASE); BUILDERS]
     );
-    assert_eq!(direct.requests(), Vec::<String>::new());
 }
 
 #[cfg(windows)]
@@ -729,7 +734,7 @@ fn a_proxy_variable_wins_over_the_registry() {
 
     assert_eq!(
         variable_proxy.requests(),
-        vec![proxied_model_list(&direct); BUILDERS]
+        vec![proxied_model_list(&direct.base_url()); BUILDERS]
     );
     assert_eq!(registry_proxy.requests(), Vec::<String>::new());
     assert_eq!(direct.requests(), Vec::<String>::new());
@@ -759,7 +764,7 @@ fn all_proxy_wins_over_the_registry() {
 
     assert_eq!(
         variable_proxy.requests(),
-        vec![proxied_model_list(&direct); BUILDERS]
+        vec![proxied_model_list(&direct.base_url()); BUILDERS]
     );
     assert_eq!(registry_proxy.requests(), Vec::<String>::new());
     assert_eq!(direct.requests(), Vec::<String>::new());
@@ -771,7 +776,6 @@ fn all_proxy_wins_over_the_registry() {
 #[test]
 #[ignore = "changes the user's proxy settings"]
 fn the_registry_proxy_per_protocol_is_used() {
-    let direct = ModelList::plain(DIRECT_MODEL);
     let for_http = ModelList::plain(REGISTRY_MODEL);
     let for_https = ModelList::plain(REGISTRY_HTTPS_MODEL);
     let _settings = registry::RegistryProxy::set_server(&format!(
@@ -782,7 +786,7 @@ fn the_registry_proxy_per_protocol_is_used() {
     in_child(
         "child_lists_the_models",
         &[
-            (BASE, OsStr::new(&direct.base_url())),
+            (BASE, OsStr::new(REMOTE_BASE)),
             (EXPECTED, OsStr::new(REGISTRY_MODEL)),
             (USE_PROXY, OsStr::new("true")),
         ],
@@ -790,10 +794,9 @@ fn the_registry_proxy_per_protocol_is_used() {
 
     assert_eq!(
         for_http.requests(),
-        vec![proxied_model_list(&direct); BUILDERS]
+        vec![proxied_model_list(REMOTE_BASE); BUILDERS]
     );
     assert_eq!(for_https.requests(), Vec::<String>::new());
-    assert_eq!(direct.requests(), Vec::<String>::new());
 }
 
 #[cfg(windows)]
@@ -815,4 +818,32 @@ fn a_client_without_proxy_ignores_the_registry() {
 
     assert_eq!(direct.requests(), vec![MODEL_LIST; BUILDERS]);
     assert_eq!(proxy.requests(), Vec::<String>::new());
+}
+
+/// A provider on this machine (LM Studio at `http://localhost:1234/v1`, Ollama) is reached
+/// directly, never through the registry's proxy, which cannot reach this machine's loopback: by
+/// `127.0.0.1` and by `localhost`. Windows' own clients do the same (`WinINet` never sends the
+/// loopback through the proxy), whatever `ProxyOverride` holds; it is emptied here.
+#[cfg(windows)]
+#[test]
+#[ignore = "changes the user's proxy settings"]
+fn a_loopback_provider_bypasses_the_registry_proxy() {
+    let direct = ModelList::plain(DIRECT_MODEL);
+    let proxy = ModelList::plain(REGISTRY_MODEL);
+    let _settings = registry::RegistryProxy::set(proxy.address);
+    let by_name = format!("http://localhost:{}/v1", direct.address.port());
+
+    for base in [direct.base_url(), by_name] {
+        in_child(
+            "child_lists_the_models",
+            &[
+                (BASE, OsStr::new(&base)),
+                (EXPECTED, OsStr::new(DIRECT_MODEL)),
+                (USE_PROXY, OsStr::new("true")),
+            ],
+        );
+    }
+
+    assert_eq!(proxy.requests(), Vec::<String>::new());
+    assert_eq!(direct.requests(), vec![MODEL_LIST; 2 * BUILDERS]);
 }

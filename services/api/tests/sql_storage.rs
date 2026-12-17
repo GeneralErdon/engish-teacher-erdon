@@ -1186,6 +1186,158 @@ fn other_errors_are_not_retried() {
     }
 }
 
+/// The v0.2 file and its companions, as suffixes of its name.
+const V02_FILES: [&str; 3] = ["", "-wal", "-shm"];
+
+/// The v0.2 file, its WAL and its shared memory, written at `path`, with what each holds, in the
+/// order of [`V02_FILES`].
+fn v02_files(path: &Path, seed: u64) -> [Vec<u8>; 3] {
+    let files = [
+        noise(16 * 1024, seed),
+        noise(4096 + 32, seed + 1),
+        noise(32 * 1024, seed + 2),
+    ];
+    for (suffix, bytes) in V02_FILES.iter().zip(&files) {
+        fs::write(with_suffix(path, suffix), bytes).expect("a v0.2 file");
+    }
+    files
+}
+
+/// A v0.2 WAL that cannot be moved (an error other than "held", or held past 5 s) fails the move,
+/// and leaves the v0.2 files as they were: the file at its name, beside its WAL and shared
+/// memory, nothing half-moved. A move that left the file moved aside and its WAL behind would
+/// let the next start make a fresh database beside that WAL, which SQLite then deletes (the v0.2
+/// commits in it lost). Left in place, the next start redoes the whole move.
+#[test]
+fn a_wal_that_cannot_be_moved_leaves_the_v02_files_in_place() {
+    type Refusal = fn() -> io::Error;
+    let cases: [(&str, Refusal); 2] = [
+        ("the disk is full (112)", || {
+            io::Error::from_raw_os_error(112)
+        }),
+        ("held past 5 s", || {
+            io::Error::from_raw_os_error(SHARING_VIOLATION)
+        }),
+    ];
+    for (name, refusal) in cases {
+        let folder = TempDir::new().expect("a temporary folder");
+        let path = folder.path().join(DATABASE_FILE);
+        let aside = with_suffix(&path, LEGACY_SUFFIX);
+        let olds = v02_files(&path, 20);
+        let mut before = files_under(folder.path());
+        before.sort();
+        let wal = with_suffix(&path, "-wal");
+
+        let (moved, steps, logs) = move_aside_recorded(&path, |from, to| {
+            if from == wal {
+                return Err(refusal());
+            }
+            fs::rename(from, to)
+        });
+
+        let Err(error) = moved else {
+            panic!("{name}: moved although the WAL could not be: {moved:?}; steps {steps:?}");
+        };
+        assert_eq!(
+            error.raw_os_error(),
+            refusal().raw_os_error(),
+            "{name}: not the WAL's refusal: {error}"
+        );
+        let mut after = files_under(folder.path());
+        after.sort();
+        assert!(
+            after == before,
+            "{name}: the v0.2 files are not as they were (moved aside or half-moved): before \
+             {:?}, after {:?}; steps {steps:?}\n{}",
+            names_in_sorted(&before),
+            names_in_sorted(&after),
+            logs.text()
+        );
+
+        // The next start, the WAL let go: the whole move is done.
+        let moved = move_aside_with(&path, |from, to| fs::rename(from, to), |_| {});
+        assert_eq!(
+            moved.as_ref().ok(),
+            Some(&aside),
+            "{name}: the next start did not move it: {moved:?}"
+        );
+        for (suffix, old) in V02_FILES.iter().zip(&olds) {
+            assert_eq!(
+                fs::read(with_suffix(&aside, suffix)).ok().as_ref(),
+                Some(old),
+                "{name}: the v0.2 file{suffix} did not move aside on the next start"
+            );
+            assert!(
+                !with_suffix(&path, suffix).exists(),
+                "{name}: the v0.2 file{suffix} stayed"
+            );
+        }
+    }
+}
+
+/// The names of `files`, as [`names_in`] gives a folder's.
+fn names_in_sorted(files: &[(PathBuf, Vec<u8>)]) -> Vec<String> {
+    let mut names: Vec<String> = files
+        .iter()
+        .map(|(file, _)| {
+            file.file_name()
+                .expect("a file name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// The shared memory holds no data (SQLite rebuilds it from the WAL): one that cannot be moved
+/// (an error other than "held", or held past 5 s) does not stop the move. The file and its WAL
+/// are moved aside whole and the move succeeds.
+#[test]
+fn an_shm_that_cannot_be_moved_does_not_stop_the_move() {
+    type Refusal = fn() -> io::Error;
+    let cases: [(&str, Refusal); 2] = [
+        ("the disk is full (112)", || {
+            io::Error::from_raw_os_error(112)
+        }),
+        ("held past 5 s", || {
+            io::Error::from_raw_os_error(SHARING_VIOLATION)
+        }),
+    ];
+    for (name, refusal) in cases {
+        let folder = TempDir::new().expect("a temporary folder");
+        let path = folder.path().join(DATABASE_FILE);
+        let aside = with_suffix(&path, LEGACY_SUFFIX);
+        let [old, old_wal, _] = v02_files(&path, 30);
+        let shm = with_suffix(&path, "-shm");
+
+        let (moved, steps, logs) = move_aside_recorded(&path, |from, to| {
+            if from == shm {
+                return Err(refusal());
+            }
+            fs::rename(from, to)
+        });
+
+        assert_eq!(
+            moved.as_ref().ok(),
+            Some(&aside),
+            "{name}: the shared memory stopped the move: {moved:?}; steps {steps:?}\n{}",
+            logs.text()
+        );
+        assert_eq!(fs::read(&aside).ok(), Some(old), "{name}: the v0.2 file");
+        assert_eq!(
+            fs::read(with_suffix(&aside, "-wal")).ok(),
+            Some(old_wal),
+            "{name}: the v0.2 WAL did not move aside with its database"
+        );
+        assert!(!path.exists(), "{name}: the v0.2 file is still in place");
+        assert!(
+            !with_suffix(&path, "-wal").exists(),
+            "{name}: the v0.2 WAL is still in place"
+        );
+    }
+}
+
 /// A real hold on Windows: the file opened by another handle without `FILE_SHARE_DELETE`, let go
 /// after 1 s. The start waits for it, says why once, then moves it aside intact and makes a fresh
 /// database. Two holds: SQLite's own (read and write shared, as the v0.2 api held it), and none
