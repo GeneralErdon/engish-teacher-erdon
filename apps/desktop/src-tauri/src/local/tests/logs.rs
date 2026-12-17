@@ -261,6 +261,43 @@ fn a_blocked_api_on_windows_names_the_antivirus() {
     }
 }
 
+/// Antivirus and application-control products other than Defender block the start with other
+/// codes: `ERROR_ACCESS_DENIED` (5), `ERROR_BAD_EXE_FORMAT` (193, a file emptied or replaced in
+/// quarantine), `ERROR_ACCESS_DISABLED_BY_POLICY` (1260) and 4551 (an application control policy
+/// blocked the file). Each names the antivirus too.
+#[cfg(windows)]
+#[test]
+fn an_api_blocked_by_other_antivirus_codes_on_windows_names_the_antivirus() {
+    let program = installed_api();
+
+    for code in [5, 193, 1260, 4551] {
+        let error = io::Error::from_raw_os_error(code);
+
+        assert_eq!(
+            spawn_failure(&program, &error),
+            names_the_antivirus(&program),
+            "{code}: {error:?}"
+        );
+    }
+}
+
+/// Off Windows, those raw codes are other errors (5 is Linux's `EIO`) and keep their own text.
+#[cfg(not(windows))]
+#[test]
+fn raw_errors_5_193_1260_and_4551_name_no_antivirus_off_windows() {
+    let program = installed_api();
+
+    for code in [5, 193, 1260, 4551] {
+        let error = io::Error::from_raw_os_error(code);
+
+        assert_eq!(
+            spawn_failure(&program, &error),
+            format!("The api could not start ({}): {error}.", program.display()),
+            "{code}"
+        );
+    }
+}
+
 /// 225 and 226 name the antivirus only where they mean it: elsewhere they are no error the
 /// system knows, and keep their own text.
 #[cfg(not(windows))]
