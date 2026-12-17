@@ -87,12 +87,13 @@ testpaths = [
 ]
 # Tests that need Docker or the real engines run only on request: `just test-containers`,
 # `just test-ollama` and `just test-engines`.
-addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama and not engines and not image"]
+addopts = ["-ra", "--import-mode=importlib", "-m", "not containers and not ollama and not engines and not image and not measure"]
 markers = [
     "containers: needs Docker; starts containers with testcontainers (`just test-containers`)",
     "ollama: needs Docker and downloads a small Ollama model (`just test-ollama`)",
     "engines: runs the pinned llama-server and whisper-server from .engines (`just test-engines`)",
     "image: builds (or takes VT_TEST_IMAGE) and runs the api's Docker image (`just test-image`)",
+    "measure: runs scripts/measure_api.py on the release build of vt-api (build it first)",
 ]
 filterwarnings = ["error"]
 strict = true
