@@ -183,13 +183,13 @@ security:
     pnpm audit --audit-level high
     trivy fs --config trivy.yaml .
 
-# Regenerate the UI's API types: api OpenAPI schema -> apps/desktop/src/generated/api.d.ts
+# The committed OpenAPI document is the api's contract (`vt-api openapi` prints it byte for byte).
+# Regenerate the UI's API types from it: apps/desktop/openapi.json -> src/generated/api.d.ts
 [group('quality')]
 types:
-    uv run vt-api-openapi apps/desktop/openapi.json
     pnpm --filter {{ desktop }} types
 
-# Model services in Docker; api (auto-reload) and UI (Vite) locally, in the browser
+# Model services in Docker; the api and the UI (Vite) locally, in the browser
 [group('dev')]
 dev: models _serve
 
@@ -202,7 +202,7 @@ _serve: dev-api dev-ui
 models:
     docker compose --profile {{ PROFILE }} up -d --build --wait --scale api=0
 
-# api on :8080 with auto-reload, using the model services published on localhost. `just dev-api 0.0.0.0` also listens on your network, for the installed app on a phone (no login: trusted networks only)
+# api on :8080 (the debug vt-api; no auto-reload: restart it after a change), using the model services published on localhost. `just dev-api 0.0.0.0` also listens on your network, for the installed app on a phone (no login: trusted networks only)
 [env("VT_DATABASE_URL", "sqlite:///data/voice-tutor.db")]
 [env("VT_LLM_BASE_URL", LLM_DEV_URL)]
 [env("VT_NOTES_DIR", "data/notes")]
@@ -212,9 +212,10 @@ models:
 [env("VT_STT_BASE_URL", "http://localhost:8000/v1")]
 [env("VT_STT_GPU_BASE_URL", "http://localhost:8002/v1")]
 [env("VT_TTS_BASE_URL", "http://localhost:8000/v1")]
+[env("VT_PORT", "8080")]
 [group('dev')]
-dev-api host="127.0.0.1":
-    uv run uvicorn --factory vt_api.main:create_app --reload --reload-dir services/api/src --reload-dir packages/contracts/src --host {{ host }} --port 8080
+dev-api $VT_HOST="127.0.0.1":
+    cargo run -p vt-api --bin vt-api --locked
 
 # Speech on this machine: Speaches on :8000, waits until its models are downloaded (~700 MB the first time). `just voice gpu` also starts whisper.cpp on the GPU (:8002), Linux only, for AMD or Intel GPUs
 [group('dev')]
@@ -284,6 +285,7 @@ bundle-client:
 bump version:
     uv run --no-project scripts/version.py bump {{ version }}
     uv lock
+    cargo update --workspace --offline
     cargo update --workspace --offline --manifest-path {{ tauri_manifest }}
 
 # Full stack in Docker: `just up` or `just up amd`
