@@ -1,5 +1,5 @@
 name: Set up Python
-description: uv (same version as the Dockerfiles), Python from .python-version, the locked workspace and just.
+description: uv (same version as pron's Dockerfile), Python from .python-version, the locked workspace (pron and the scripts' tools) and just.
 runs:
   using: composite
   steps:

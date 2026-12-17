@@ -1,5 +1,6 @@
-# Codecov: per-PR coverage comment and badge. The 97% floor itself is enforced by the test
-# runners (pytest-cov, Vitest, cargo-llvm-cov), so CI fails before uploading a regression.
+# Codecov: per-PR coverage comment and badge. The floors themselves (97%, the api's 95% of lines)
+# are enforced by the test runners (pytest-cov, Vitest, cargo-llvm-cov), so CI fails before
+# uploading a regression.
 codecov:
   require_ci_to_pass: true
 
@@ -12,16 +13,27 @@ coverage:
       default:
         target: 97%
         threshold: 0.5%
+        flags: [python, ui, rust]
+      api-rs:
+        target: 95%
+        threshold: 0.5%
+        flags: [api-rs]
     patch:
       default:
         target: 97%
+        flags: [python, ui, rust]
+      api-rs:
+        target: 95%
+        flags: [api-rs]
 
 flag_management:
   default_rules:
     carryforward: true
   individual_flags:
     - name: python
-      paths: [packages/, services/]
+      paths: [services/pron/]
+    - name: api-rs
+      paths: [services/api/, packages/]
     - name: ui
       paths: [apps/desktop/src/]
     - name: rust

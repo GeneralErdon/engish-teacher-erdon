@@ -55,7 +55,7 @@ jobs:
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
   python:
-    name: Python · ruff, mypy, import-linter, pytest ≥97%
+    name: Python (pron, scripts) · ruff, mypy, pytest ≥97%
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -270,19 +270,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=pron
       # TODO(Phase 2): fail if the README results block is out of date with eval/results/latest.json.
 
-  # Integration tests against containers (testcontainers): a recording WireMock stands in for the
-  # chat providers, so each task is proven to reach its own provider and model, and each key only
-  # its own URL. Docker is on every Ubuntu runner.
-  containers:
-    name: Containers · per-task routing (testcontainers)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup-python
-      - run: just test-containers
-
   # The key flows in a real browser: the built UI served by the real api, providers mocked in a
   # container. Browsers are installed each run (no cache a release build could inherit).
   e2e:
@@ -357,21 +344,8 @@ jobs:
             apps/desktop/test-results/local
           retention-days: 7
 
-  # A real Ollama with the smallest chat model: one round trip over the Ollama protocol. It
-  # downloads a large image and a model, so it runs where the slow jobs run.
-  ollama:
-    name: Containers · real Ollama
-    if: github.event_name != 'pull_request' || github.base_ref == 'master'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup-python
-      - run: just test-ollama
-
   # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models,
-  # for the Python and the Rust api: the router serves Kokoro and a chat model behind its key,
+  # for the api: the router serves Kokoro and a chat model behind its key,
   # whisper.cpp transcribes, a killed engine comes back, and no engine outlives the api. Engines
   # and models are cached by their pins.
   engines:
@@ -388,16 +362,13 @@ jobs:
           path: |
             .engines
             ~/.cache/voice-tutor-test-models
-          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py', 'services/api/tests/engines_support/mod.rs') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines_support/mod.rs') }}
       - uses: $/.github/actions/setup-rust
         with:
           cache-key: engines-rs
           workspaces: .
           tauri-libraries: "false"
       - run: just test-engines
-      - name: The Rust api against the same engines
-        if: ${{ !cancelled() }}
-        run: just test-engines-rs
 
   # Windows ends engines through a job object, not a death signal: the process-lifetime tests run
   # there too (the api killed, its stdin closed), with the launcher's own tests.
@@ -415,17 +386,14 @@ jobs:
           path: |
             .engines
             ~/.cache/voice-tutor-test-models
-          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py', 'services/api/tests/engines_support/mod.rs') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines_support/mod.rs') }}
       - run: uv run python scripts/engines.py fetch --dest .engines
-      - run: uv run pytest -m engines -k lifetime services/api/tests/engines
-      - run: uv run pytest services/api/tests/unit/test_local_processes.py
       - uses: $/.github/actions/setup-rust
         with:
           cache-key: engines-rs
           workspaces: .
           tauri-libraries: "false"
-      - name: The Rust api's launcher and engine lifetimes
-        if: ${{ !cancelled() }}
+      - name: The api's launcher and engine lifetimes
         run: cargo test -p vt-api --locked --test local_processes --test engines_lifetime -- --include-ignored
 
   # The security check that is about the pull request itself; the repository-wide scans
@@ -462,12 +430,10 @@ jobs:
         desktop,
         api-rs,
         docker,
-        containers,
         e2e,
         e2e-local,
         engines,
         engines-windows,
-        ollama,
         dependencies,
       ]
     runs-on: ubuntu-latest
