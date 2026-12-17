@@ -3,13 +3,13 @@
 //! under `state.json`'s lock), deletions to `.trash/` and "Check answers", with `stamp_of` and
 //! `check_new_name`.
 //!
-//! The tests translate these sections of `services/api/tests/unit/test_library_service.py` and
-//! keep their names (without `test_`): "writing", "folders", "renaming", "deleting", "checking
+//! The tests translate these sections of `6f457fd:services/api/tests/unit/test_library_service.py`
+//! and keep their names (without `test_`): "writing", "folders", "renaming", "deleting", "checking
 //! answers", "audit: versions", "audit: new names", "audit: renaming", and the check cases of
 //! "audit: a broken state.json". Parametrized tests become loops. The folder is real (the local
 //! folder in a temporary directory); the notebook service is the real one with its worker faked
-//! (`FakeNoteTaker`), and the library's worker is `FakeLibraryWorker`, which records the Notes
-//! jobs and checks it is handed.
+//! (`FakeNoteTaker`), and the library's worker is `FakeLibraryWorker`, which records the Notes jobs
+//! and checks it is handed.
 //!
 //! The plan's Step 1 adds `a_version_truncated_to_two_seconds_still_conflicts_on_a_new_size`,
 //! `a_case_only_rename_is_409_on_windows` (`#[cfg(windows)]`) and

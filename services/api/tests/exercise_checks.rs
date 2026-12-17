@@ -8,7 +8,7 @@
 //!   reports what it actually wrote;
 //! - `with_verdicts` records those in `state.json`, never over a verdict already there.
 //!
-//! The first tests translate `services/api/tests/unit/test_exercise_checks.py` and keep its
+//! The first tests translate `6f457fd:services/api/tests/unit/test_exercise_checks.py` and keep its
 //! names (without `test_`); its parametrized test becomes one test per case. They work on a real
 //! folder in a temporary directory. Python's `CountingReads` and `SavedBeforeWrites` are
 //! `notebook_support::RecordingStore`, the second with a hook that saves the file in place right

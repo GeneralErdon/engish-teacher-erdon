@@ -7,11 +7,11 @@
 //! the Settings status or the library has just read is not read again, and the worker's own reads
 //! warm the cache for them.
 //!
-//! The tests translate `services/api/tests/unit/test_notebook_worker_cache.py` and keep its
-//! names (without `test_`). The worker runs over a real folder in a temporary directory, through
-//! a store that records its reads (`notebook_support::RecordingStore`, Python's
-//! `CountingStore`); its model is down, so a Notes pass gets as far as reading the notes, then
-//! stops. Two differences, both rulings:
+//! The tests translate `6f457fd:services/api/tests/unit/test_notebook_worker_cache.py` and keep its
+//! names (without `test_`). The worker runs over a real folder in a temporary directory, through a
+//! store that records its reads (`notebook_support::RecordingStore`, Python's `CountingStore`); its
+//! model is down, so a Notes pass gets as far as reading the notes, then stops. Two differences,
+//! both rulings:
 //! - Python's `SpyCache` recorded the folder of every `session_metas` asked of it. The Rust
 //!   `FolderCache` is a concrete type with no seam, so what the spy showed is read off the
 //!   store's reads instead: a note read once in all is a note read through the one cache.

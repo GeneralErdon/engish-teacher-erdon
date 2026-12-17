@@ -4,13 +4,13 @@
 //! `parse_note` (Python's `_parse`), `properties_json` (`_json`) and
 //! `pydatetime::from_timestamp_utc` (`_when`).
 //!
-//! The tests translate these sections of `services/api/tests/unit/test_library_service.py` and
-//! keep their names (without `test_`): "the tree", "a file", "search", "the panel", "the default
-//! clock", "audit: odd front matter", the file-view and dashboard cases of "audit: a broken
+//! The tests translate these sections of `6f457fd:services/api/tests/unit/test_library_service.py`
+//! and keep their names (without `test_`): "the tree", "a file", "search", "the panel", "the
+//! default clock", "audit: odd front matter", the file-view and dashboard cases of "audit: a broken
 //! state.json", and "audit: odd timestamps". Parametrized tests become loops. The folder is real
-//! (the local folder in a temporary directory); the notebook service is the real one (Task 13)
-//! with its worker faked (`FakeNoteTaker`), and the library's worker is `FakeLibraryWorker`.
-//! Session notes are read in a local zone at UTC-3, as Python's tests set `TZ=ART3`.
+//! (the local folder in a temporary directory); the notebook service is the real one (Task 13) with
+//! its worker faked (`FakeNoteTaker`), and the library's worker is `FakeLibraryWorker`. Session
+//! notes are read in a local zone at UTC-3, as Python's tests set `TZ=ART3`.
 //!
 //! Left out here, for Task 18: the `check` part of `test_the_library_works_on_the_folder_in_use`
 //! and of `test_a_state_json_that_does_not_fit_its_schema_is_broken_too`.

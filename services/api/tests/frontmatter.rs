@@ -3,8 +3,8 @@
 //! (`vt_api::domain::notebook::frontmatter`). It also checks `vt_api::pystr::splitlines`, through
 //! which the fences and `set_keys`'s cuts are found.
 //!
-//! The first tests translate `services/api/tests/unit/test_notebook_frontmatter.py`'s examples.
-//! The rest compare with `tests/golden/frontmatter.json`, recorded by
+//! The first tests translate `6f457fd:services/api/tests/unit/test_notebook_frontmatter.py`'s
+//! examples. The rest compare with `tests/golden/frontmatter.json`, recorded by
 //! `tests/golden/record_frontmatter.py`:
 //! - `examples`: the Python tests' inputs and more by hand, through `split_front_matter`,
 //!   `join_front_matter` and `set_keys`, compared byte for byte;

@@ -27,8 +27,9 @@ export const WELCOME = 'Welcome to voice-tutor'
 export const OFFLINE = 'voice-tutor needs the internet once, to download the models.'
 
 /**
- * The api's own messages (`services/api/src/vt_api`), as a failed item or a refused start
- * carries them.
+ * The api's own messages (`services/api/src`), as a failed item or a refused start carries
+ * them. The Python names in the notes below, such as `HfModelFiles._size`, are the Python api's
+ * at commit 6f457fd.
  */
 export const MESSAGES = {
   /** `HfModelFiles._size`: Hugging Face could not be reached before any byte came. */

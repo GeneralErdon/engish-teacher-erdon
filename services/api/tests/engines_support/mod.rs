@@ -2,8 +2,8 @@
 //! the Python suite's `engines/conftest.py`, for `engines_contract`, `engines_lifetime`,
 //! `engines_probe` and `engines_local_api`.
 //!
-//! Every test that uses them is `#[ignore = "needs the pinned engines"]`: `just test-engines-rs`
-//! runs them, after `just engines`.
+//! Every test that uses them is `#[ignore = "needs the pinned engines"]`: `just test-engines` runs
+//! them, after `just engines`.
 //!
 //! - **The binaries** come from `VT_TEST_ENGINES_DIR` (default `<repo>/.engines`, which
 //!   `just engines` fills; a relative value is read against the repository):

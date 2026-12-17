@@ -4,13 +4,13 @@
 //! target, then a replace); a write guarded by a stamp (modification time and size) never
 //! overwrites what the learner changed meanwhile, nor brings back a file the learner deleted.
 //!
-//! The tests translate `services/api/tests/unit/test_local_folder.py` on real folders in a
+//! The tests translate `6f457fd:services/api/tests/unit/test_local_folder.py` on real folders in a
 //! temporary directory, with real links, and keep its names. The seven Python tests that
-//! monkeypatched `os.replace`, `Path.resolve`, `Path.open` or `anyio.to_thread.run_sync` go
-//! through the store's `FileOps` seam (`Spy`), which records the calls and can fail or delay
-//! them. They also hold the tests that the plan's Review Focus 1, 2 and 4 name: coarse
-//! modification times, linked and unreadable folders, and Windows' file semantics
-//! (`#[cfg(windows)]`, run in CI's Windows leg).
+//! monkeypatched `os.replace`, `Path.resolve`, `Path.open` or `anyio.to_thread.run_sync` go through
+//! the store's `FileOps` seam (`Spy`), which records the calls and can fail or delay them. They
+//! also hold the tests that the plan's Review Focus 1, 2 and 4 name: coarse modification times,
+//! linked and unreadable folders, and Windows' file semantics (`#[cfg(windows)]`, run in CI's
+//! Windows leg).
 //!
 //! Errors compare as `FolderError`'s variant and `Display`, which is Python's `str(error)`:
 //! - `Outside`: "{path} is not inside the learning folder." (the text alone refuses it) or "{path}

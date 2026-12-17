@@ -7,11 +7,11 @@
 //! - the cached stamp is the one of the bytes read, never the scan's;
 //! - switching folders never shows the old folder's text, even at the same paths and stamps.
 //!
-//! The first tests translate `services/api/tests/unit/test_folder_cache.py` and keep its names
-//! (without `test_`); its parametrized test becomes one test per case. Python's `CountingStore`
-//! is `notebook_support::RecordingStore` over the real local folder on a temporary directory,
-//! its `before_read` the store's hook, and `asyncio.gather` tasks spawned on a multi-threaded
-//! runtime. A `CachedText` is compared as `(path, text, stamp)`.
+//! The first tests translate `6f457fd:services/api/tests/unit/test_folder_cache.py` and keep its
+//! names (without `test_`); its parametrized test becomes one test per case. Python's
+//! `CountingStore` is `notebook_support::RecordingStore` over the real local folder on a temporary
+//! directory, its `before_read` the store's hook, and `asyncio.gather` tasks spawned on a
+//! multi-threaded runtime. A `CachedText` is compared as `(path, text, stamp)`.
 //!
 //! Then the plan's Review Focus 2 test, `a_warm_scan_of_5000_notes_reads_no_file`.
 //!

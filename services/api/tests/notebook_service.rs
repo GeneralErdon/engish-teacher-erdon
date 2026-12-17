@@ -4,15 +4,15 @@
 //! material requests, the status Settings shows, the worker's start and stop, and Settings'
 //! folder browser.
 //!
-//! The tests translate `services/api/tests/unit/test_notebook_service.py` and keep its names
-//! (without `test_`); a parametrized test becomes a loop, or one test per case. Python's
+//! The tests translate `6f457fd:services/api/tests/unit/test_notebook_service.py` and keep its
+//! names (without `test_`); a parametrized test becomes a loop, or one test per case. Python's
 //! in-memory `MemoryFolder` is the real local folder in a temporary directory, through
-//! `notebook_support::folders::Folders`: one recorded store per root, failing as `MemoryFolder`
-//! did when its folder is made unwritable or unreadable. `AppearingFolder` and `CrowdedFolder`
-//! are hooks on those stores (another app writing a file right after the listing, or under each
-//! name right before it is written). `DEFAULT` (`VT_NOTES_DIR`) and `SAVED` are folders in the
-//! temporary directory; `~` is a fake home there (`FakeHomes`), and the api's working folder a
-//! folder there too (`NotebookDeps::cwd`). The worker is `FakeNoteTaker`.
+//! `notebook_support::folders::Folders`: one recorded store per root, failing as `MemoryFolder` did
+//! when its folder is made unwritable or unreadable. `AppearingFolder` and `CrowdedFolder` are
+//! hooks on those stores (another app writing a file right after the listing, or under each name
+//! right before it is written). `DEFAULT` (`VT_NOTES_DIR`) and `SAVED` are folders in the temporary
+//! directory; `~` is a fake home there (`FakeHomes`), and the api's working folder a folder there
+//! too (`NotebookDeps::cwd`). The worker is `FakeNoteTaker`.
 //!
 //! Not translated: `test_a_job_that_cannot_be_queued_never_raises_and_keeps_the_note` (ruling:
 //! enqueuing cannot fail), and `test_the_default_clock_and_ids` (the service is always handed

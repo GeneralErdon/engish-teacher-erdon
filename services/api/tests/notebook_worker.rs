@@ -9,14 +9,14 @@
 //! kept changing, or its front matter or prompt could not be written) counts an attempt, at most
 //! `RUN_ATTEMPTS` per folder, note, provider and model in one run, and queues nothing else.
 //!
-//! The tests translate the Notes-pass tests of `services/api/tests/unit/test_notebook_worker.py`
-//! that the plan gives Task 15, and the five Notes-pass tests of `test_notebook_check_job.py`,
-//! keeping their names (without `test_`); a parametrized test becomes one test per case. They
-//! drive the worker with `notebook_support/worker.rs`: a real folder in a temporary directory,
-//! the real `LlmService` over models scripted per kind of prompt, the real gate behind
-//! `ProviderWait`, a fixed clock and fixed ids; Python's `PassThrough` wrappers are store doubles
-//! over the local folder (`always_saving`, `edit_on_first_write`, `gone_on_first_read`,
-//! `HoldsAfter`, `unreadable_folders_named`).
+//! The tests translate the Notes-pass tests of
+//! `6f457fd:services/api/tests/unit/test_notebook_worker.py` that the plan gives Task 15, and the
+//! five Notes-pass tests of `test_notebook_check_job.py`, keeping their names (without `test_`); a
+//! parametrized test becomes one test per case. They drive the worker with
+//! `notebook_support/worker.rs`: a real folder in a temporary directory, the real `LlmService` over
+//! models scripted per kind of prompt, the real gate behind `ProviderWait`, a fixed clock and fixed
+//! ids; Python's `PassThrough` wrappers are store doubles over the local folder (`always_saving`,
+//! `edit_on_first_write`, `gone_on_first_read`, `HoldsAfter`, `unreadable_folders_named`).
 //!
 //! Material requests are made in Task 16 (`make_requested` stays `unimplemented!()` until then),
 //! so no test here lets the requests job make one:

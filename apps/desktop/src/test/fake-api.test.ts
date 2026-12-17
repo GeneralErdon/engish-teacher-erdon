@@ -277,8 +277,8 @@ describe('fakeApi: language model routes', () => {
 })
 
 /**
- * The api's own words, letter for letter: `services/api/tests/integration/test_llm_api.py` pins
- * the same answers from the real routes (`test_the_ui_fake_imitates_*`). The UI shows these
+ * The api's own words, letter for letter: `services/api/tests/llm_api.rs` pins the same answers
+ * from the real routes (`the_ui_fake_imitates_*`). The UI shows these
  * messages, so a UI test only proves what the user reads while both agree.
  */
 describe('fakeApi: answers as the api does, to the letter', () => {
@@ -1704,8 +1704,8 @@ describe('fakeApi: exercise checks', () => {
 })
 
 /**
- * The all-in-one app's first run (`vt_api.http.local`, `vt_api.services.setup`), as
- * `services/api/tests/integration/test_local_api.py` pins it.
+ * The all-in-one app's first run (`vt_api::http::local`, `vt_api::services::setup`), as
+ * `services/api/tests/local_api.rs` pins it.
  */
 describe('fakeApi: the first run (local mode)', () => {
   const waiting = (item: Schemas['SetupItem']): Schemas['SetupItem'] => ({
@@ -1826,8 +1826,8 @@ describe('fakeApi: the first run (local mode)', () => {
 })
 
 /**
- * Settings → Language model → Local models (`vt_api.services.local_models`), as
- * `services/api/tests/integration/test_local_api.py` pins it.
+ * Settings → Language model → Local models (`vt_api::services::local_models`), as
+ * `services/api/tests/local_api.rs` pins it.
  */
 describe('fakeApi: local chat models (local mode)', () => {
   type LocalChatModel = Schemas['LocalChatModel']

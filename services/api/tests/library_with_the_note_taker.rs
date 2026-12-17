@@ -1,11 +1,11 @@
 //! The library and the note-taker on one folder at once, as
-//! `services/api/tests/unit/test_library_with_the_note_taker.py` runs them: the library's
+//! `6f457fd:services/api/tests/unit/test_library_with_the_note_taker.py` runs them: the library's
 //! writes (an edit, "Check answers", a rename) and the note-taker's (a check job, a Notes pass)
 //! meet on the same files. Both run for real, wired as the api wires them: one `state.json` lock
-//! and one read cache shared by the notebook service, the worker and the library, on a
-//! temporary folder. The Notes model is scripted (`notebook_support/worker.rs`'s `KindModel`):
-//! it tells the Notes prompt from the check prompt, and a hook runs what the learner does in the
-//! app while the model is still writing its answer.
+//! and one read cache shared by the notebook service, the worker and the library, on a temporary
+//! folder. The Notes model is scripted (`notebook_support/worker.rs`'s `KindModel`): it tells the
+//! Notes prompt from the check prompt, and a hook runs what the learner does in the app while the
+//! model is still writing its answer.
 //!
 //! The tests keep Python's names (without `test_`). Python's `HeldWrite` (the first guarded
 //! write of a note waits, before it compares stamps, until the test lets it go) is

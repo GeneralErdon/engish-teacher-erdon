@@ -5,8 +5,8 @@
 //! reason, as "{path} is not a folder that can be read ({reason})." And the homes the browser
 //! starts from, as Python's `expanduser` finds them (`vt_api::adapters::home::OsHomes`).
 //!
-//! The browser tests translate `services/api/tests/unit/test_folder_browser.py` on real folders
-//! in a temporary directory, with real links, and add Review Focus 2's
+//! The browser tests translate `6f457fd:services/api/tests/unit/test_folder_browser.py` on real
+//! folders in a temporary directory, with real links, and add Review Focus 2's
 //! `a_home_of_2000_folders_lists_500_sorted`, whose names sort differently by `casefold` than by
 //! lower case (`aß` before `Ast`, `ﬁnal` before `folder`).
 //!

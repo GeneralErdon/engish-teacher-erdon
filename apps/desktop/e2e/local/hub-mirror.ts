@@ -8,8 +8,9 @@ import { pipeline } from 'node:stream/promises'
 
 /**
  * A small Hugging Face Hub on 127.0.0.1, in the Playwright runner's own process: what
- * `services/api/tests/hub_mirror.py` served in its script mode, for the local-mode flows. The api
- * downloads from it as from huggingface.co (`HF_ENDPOINT`), with its own resume and checksum.
+ * `6f457fd:services/api/tests/hub_mirror.py` served in its script mode, for the local-mode flows.
+ * The api downloads from it as from huggingface.co (`HF_ENDPOINT`), with its own resume and
+ * checksum.
  *
  * `<folder>/<org>/<name>/<file>` is file `<file>` of repository `<org>/<name>`. It answers:
  *

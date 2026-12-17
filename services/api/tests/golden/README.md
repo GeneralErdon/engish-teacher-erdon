@@ -15,3 +15,12 @@ there. A recorder runs only there: it needs the Python api it records.
 
 The golden files are not recorded again. A change to one is a change to the behaviour, and is
 made by hand, with its reason.
+
+## Python paths in the tests' comments
+
+The Rust tests' comments name the Python files they were translated from or compared with:
+`services/api/src/vt_api/…`, `tests/unit/…`, `tests/integration/…`, `tests/containers/…`,
+`tests/golden/record_*.py` and the like. Those paths are at commit `6f457fd`, relative to
+`services/api/` when they start with `tests/`:
+
+    git show 6f457fd:services/api/tests/unit/test_lifeline.py

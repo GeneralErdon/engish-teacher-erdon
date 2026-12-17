@@ -10,11 +10,12 @@
 //!   fully answered, then a guide per goal added in this pass, never what the learner deleted,
 //!   at most `AUTO_ITEMS_PER_CONVERSATION` tries, made or failed.
 //!
-//! The tests translate the Task 16 tests of `services/api/tests/unit/test_notebook_worker.py`
-//! and keep their names (without `test_`); a parametrized test becomes one test per case. They
-//! also complete what Task 15 had to split because no material could be made then:
-//! `recover_queues_pending_notes_and_requests`, `gate_is_awaited_before_every_model_call`,
-//! `no_key_in_note_or_state`, `failures_are_logged_with_what_they_concern` and
+//! The tests translate the Task 16 tests of
+//! `6f457fd:services/api/tests/unit/test_notebook_worker.py` and keep their names (without
+//! `test_`); a parametrized test becomes one test per case. They also complete what Task 15 had to
+//! split because no material could be made then: `recover_queues_pending_notes_and_requests`,
+//! `gate_is_awaited_before_every_model_call`, `no_key_in_note_or_state`,
+//! `failures_are_logged_with_what_they_concern` and
 //! `state_changes_made_while_the_model_runs_are_kept`, each whole, as Python has them. They drive
 //! the worker with `notebook_support/worker.rs`, as `notebook_worker.rs` does.
 //!

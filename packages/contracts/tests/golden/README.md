@@ -16,3 +16,13 @@ there. A recorder runs only there: it needs the Python contracts it records.
 
 The golden files are not recorded again. A change to one is a change to the behaviour, and is
 made by hand, with its reason.
+
+## Python paths in the tests' comments
+
+The Rust tests' comments name the Python files they were compared with: `vt_contracts`'s
+modules, the Python api's (`vt_api/http/ws.py`), `tests/conftest.py`, `tests/golden/record_*.py`
+and the like. Those paths are at commit `6f457fd`. A path that starts with `tests/` is relative
+to the package that held the test: `packages/contracts/` for the recorders, `services/api/` for
+the Python api's own tests (its `tests/conftest.py`):
+
+    git show 6f457fd:packages/contracts/tests/golden/record_validation.py

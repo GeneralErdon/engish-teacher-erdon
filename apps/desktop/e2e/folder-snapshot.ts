@@ -6,7 +6,8 @@ import { parse, type ScalarTag, type Tags } from 'yaml'
 
 /**
  * Everything in a learning folder, read independently of the api's own code, as the learner's
- * editor would. It keeps the contract of the Python flows' `folder_snapshot.py`:
+ * editor would. It keeps the contract of the Python flows'
+ * `6f457fd:services/api/tests/folder_snapshot.py`:
  *
  * - each file by its relative path, with `/`, in sorted order; a file whose own name starts with
  *   a dot is left out (the api's temporary files, which a rename turns into the real one), so

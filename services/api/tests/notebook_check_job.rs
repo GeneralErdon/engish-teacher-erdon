@@ -10,14 +10,14 @@
 //! lists the paths with a check queued or running; `check_error(root, path)` keeps a failure
 //! until that path's next check starts, and a failure also sets `last_error`.
 //!
-//! The first tests translate `services/api/tests/unit/test_notebook_check_job.py` and keep its
-//! names (without `test_`); a parametrized test becomes one test per case. They drive the worker
-//! as Python's do, with the doubles of `notebook_support/worker.rs`: a real folder in a temporary
-//! directory, the real `LlmService` over scripted models that tell the Notes prompt from the
-//! check prompt, the real gate behind `ProviderWait` (logged), a fixed clock and fixed ids. The
-//! worker runs for the whole test; `drain()` returns once it is idle. Python's `task.cancel()`
-//! is the stop token, and a `during` hook is the model's `meanwhile`, `meanwhile_every` or
-//! `hold`. `test_constants` comes from `test_notebook_worker.py`.
+//! The first tests translate `6f457fd:services/api/tests/unit/test_notebook_check_job.py` and keep
+//! its names (without `test_`); a parametrized test becomes one test per case. They drive the
+//! worker as Python's do, with the doubles of `notebook_support/worker.rs`: a real folder in a
+//! temporary directory, the real `LlmService` over scripted models that tell the Notes prompt from
+//! the check prompt, the real gate behind `ProviderWait` (logged), a fixed clock and fixed ids. The
+//! worker runs for the whole test; `drain()` returns once it is idle. Python's `task.cancel()` is
+//! the stop token, and a `during` hook is the model's `meanwhile`, `meanwhile_every` or `hold`.
+//! `test_constants` comes from `test_notebook_worker.py`.
 //!
 //! Left to Task 15, which has the Notes pass: `test_check_and_notes_pass_never_duplicate_a_verdict`,
 //! `test_notes_pass_still_judges_filled_items` and
