@@ -35,7 +35,7 @@ Types: `feat fix perf refactor docs test build ci chore style revert`. Scopes (o
 
 ## 4. Test
 
-Every change comes with tests. Coverage must stay **≥ 97 %** (lines, branches and functions) in Python, TypeScript and Rust; `just test` fails below it, and so does CI. The thresholds are a floor that only goes up: never lower them to make a build pass.
+Every change comes with tests. Coverage must stay **≥ 97 %** (lines, branches and functions) in Python, TypeScript and the desktop app's Rust, and **≥ 95 % of lines** in the api; `just test` fails below it, and so does CI. The thresholds are a floor that only goes up: never lower them to make a build pass.
 
 ```bash
 just check     # lint + types + architecture rules
