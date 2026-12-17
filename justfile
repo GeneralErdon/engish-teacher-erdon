@@ -252,6 +252,15 @@ desktop:
 engines:
     uv run --no-project scripts/engines.py fetch --dest .engines
 
+# The listening check: Kokoro on the pinned llama-server, as the app asks it, says eight sentences
+# into <target>/voice-check (WAVs and compare.html). The argument is a folder of an earlier run's
+# WAVs to compare against, from the folder `just` is called in (exported as
+# VT_VOICE_CHECK_REFERENCE, so it reads the same on sh and PowerShell). It prints the total length
+# (Speaches said them in 40.3 s at speed 0.95).
+[group('dev')]
+voice-check reference="" $VT_VOICE_CHECK_REFERENCE=(if reference == "" { "" } else { join(invocation_directory(), reference) }): engines
+    cargo test -p vt-api --locked --test voice_check -- --ignored --nocapture
+
 # The all-in-one app in a Tauri dev window: it starts the api (this repository's debug vt-api,
 # built first and found through `cargo metadata`, as VT_DEV_API_BIN) and the pinned engines
 # itself, as the installed app does. Models download on its first run.

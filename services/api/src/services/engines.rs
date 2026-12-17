@@ -53,7 +53,7 @@ pub const HEALTH_POLL_S: f64 = 0.25;
 /// How long a terminated engine may take to exit before it is killed.
 pub const STOP_GRACE_S: f64 = 5.0;
 /// The chat and voice models the router keeps loaded at once.
-const MODELS_MAX: u32 = 2;
+pub const MODELS_MAX: u32 = 2;
 const NO_MODEL: &str = "The recognition engine has no model: install a speech recognition model.";
 
 /// What the engines should serve now.
