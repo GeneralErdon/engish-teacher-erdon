@@ -88,7 +88,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-node
-      - uses: $/.github/actions/setup-python
       - run: just check-ui
       - if: ${{ !cancelled() }}
         run: just test-ui
