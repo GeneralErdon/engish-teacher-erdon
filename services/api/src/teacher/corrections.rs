@@ -87,18 +87,24 @@ fn raw_item(value: &PyValue) -> Result<RawItem, CorrectionParseError> {
     })
 }
 
-/// Whether `quote` is whole words of the message, ignoring case and punctuation. `message` is the
-/// normalised message with a space on each side.
+/// [`normalise`], with the curly apostrophes `‘` and `’` read as `'`: phone keyboards type them,
+/// models quote with `'`. For the grounding check only; [`normalise`] stays Python's.
+fn grounding_words(text: &str) -> String {
+    normalise(&text.replace(['\u{2018}', '\u{2019}'], "'"))
+}
+
+/// Whether `quote` is whole words of the message, ignoring case, punctuation and the kind of
+/// apostrophe. `message` is the message's [`grounding_words`] with a space on each side.
 fn is_grounded(quote: &str, message: &str) -> bool {
-    let quote = normalise(quote);
+    let quote = grounding_words(quote);
     !quote.is_empty() && message.contains(&format!(" {quote} "))
 }
 
 /// `(corrected, items)` for `original`. No items means nothing to fix.
 ///
 /// Items that change nothing are dropped. If any item left quotes words that are not in
-/// `original` (whole words, ignoring case and punctuation), the whole answer is discarded:
-/// `original`, no items.
+/// `original` (whole words, ignoring case, punctuation and curly or straight apostrophes), the
+/// whole answer is discarded: `original`, no items.
 ///
 /// # Errors
 /// [`CorrectionParseError`]: no JSON object, or one that is not a correction.
@@ -126,7 +132,7 @@ pub fn parse_correction(
             explanation: strip(&item.explanation).to_owned(),
         })
         .collect();
-    let message = format!(" {} ", normalise(original));
+    let message = format!(" {} ", grounding_words(original));
     if !items
         .iter()
         .all(|item| is_grounded(&item.original, &message))
