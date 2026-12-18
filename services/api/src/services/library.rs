@@ -150,13 +150,56 @@ fn integer(digits: &str) -> Json {
 }
 
 /// `_json`'s `convert`: one value, counting against `left`; a value that holds itself, and
-/// anything past the budget, is `null`.
+/// anything past the budget, is `null`. Depth first and in order, as a recursion would go, but
+/// on a stack of its own: a deep value needs no deep call stack.
 fn convert(value: &Value, left: &mut usize) -> Json {
+    let mut current = match start(value, left) {
+        Started::Done(done) => return done,
+        Started::Open(frame) => frame,
+    };
+    let mut parents: Vec<Frame<'_>> = Vec::new();
+    loop {
+        match current.next(left) {
+            Next::Item(value) => match start(value, left) {
+                Started::Done(done) => current.take(done),
+                Started::Open(inner) => parents.push(std::mem::replace(&mut current, inner)),
+            },
+            Next::Skipped => current.take(Json::Null),
+            Next::Done => {
+                let done = current.finish();
+                match parents.pop() {
+                    Some(parent) => {
+                        current = parent;
+                        current.take(done);
+                    }
+                    None => return done,
+                }
+            }
+        }
+    }
+}
+
+/// A value begun: a scalar is done, a collection open for its items.
+enum Started<'a> {
+    Done(Json),
+    Open(Frame<'a>),
+}
+
+/// What a collection being converted gives next.
+enum Next<'a> {
+    Item(&'a Value),
+    /// A pair past the budget: `null` in its place.
+    Skipped,
+    Done,
+}
+
+/// `value`, counting against `left`.
+fn start<'a>(value: &'a Value, left: &mut usize) -> Started<'a> {
     let Some(rest) = left.checked_sub(1) else {
-        return Json::Null;
+        return Started::Done(Json::Null);
     };
     *left = rest;
-    match value {
+    Started::Done(match value {
         Value::Null | Value::Recursive => Json::Null,
         Value::Bool(truth) => Json::Bool(*truth),
         Value::Int(digits) => integer(digits),
@@ -165,28 +208,113 @@ fn convert(value: &Value, left: &mut usize) -> Json {
         Value::Date(date) => Json::String(date_isoformat(*date)),
         Value::DateTime(datetime) => Json::String(datetime.isoformat('T')),
         Value::Map(entries) => {
-            let mut object = Map::new();
-            for (key, inner) in entries.iter() {
-                let inner = convert(inner, left);
-                object.insert(key.py_str(), inner);
-            }
-            Json::Object(object)
+            return Started::Open(Frame::Object {
+                entries: entries.iter(),
+                object: Map::new(),
+                key: None,
+            });
         }
-        Value::Seq(items) => Json::Array(items.iter().map(|item| convert(item, left)).collect()),
-        Value::Pairs(pairs) => Json::Array(
-            pairs
-                .iter()
-                .map(|(key, inner)| {
-                    // Each pair is a tuple, one value more.
-                    let Some(rest) = left.checked_sub(1) else {
-                        return Json::Null;
-                    };
-                    *left = rest;
-                    Json::Array(vec![convert(key, left), convert(inner, left)])
-                })
-                .collect(),
-        ),
+        Value::Seq(items) => {
+            return Started::Open(Frame::Array {
+                items: items.iter(),
+                array: Vec::with_capacity(items.len()),
+            });
+        }
+        Value::Pairs(pairs) => {
+            return Started::Open(Frame::Pairs {
+                pairs: pairs.iter(),
+                array: Vec::with_capacity(pairs.len()),
+                pair: Vec::new(),
+                value: None,
+            });
+        }
         Value::Binary(_) | Value::Set(_) => Json::String(value.py_str()),
+    })
+}
+
+/// A collection being converted, with what it holds so far.
+enum Frame<'a> {
+    Array {
+        items: std::slice::Iter<'a, Value>,
+        array: Vec<Json>,
+    },
+    Object {
+        entries: std::slice::Iter<'a, (Value, Value)>,
+        object: Map<String, Json>,
+        /// The key of the value being converted.
+        key: Option<&'a Value>,
+    },
+    /// Each pair a tuple: a two-item array, one value more.
+    Pairs {
+        pairs: std::slice::Iter<'a, (Value, Value)>,
+        array: Vec<Json>,
+        /// The pair being converted, and its value while its key is.
+        pair: Vec<Json>,
+        value: Option<&'a Value>,
+    },
+}
+
+impl<'a> Frame<'a> {
+    fn next(&mut self, left: &mut usize) -> Next<'a> {
+        let item = match self {
+            Self::Array { items, .. } => items.next(),
+            Self::Object { entries, key, .. } => entries.next().map(|(name, inner)| {
+                *key = Some(name);
+                inner
+            }),
+            Self::Pairs {
+                pairs,
+                array,
+                pair,
+                value,
+            } => {
+                if let Some(value) = value.take() {
+                    return Next::Item(value);
+                }
+                if !pair.is_empty() {
+                    array.push(Json::Array(std::mem::take(pair)));
+                }
+                let Some((name, inner)) = pairs.next() else {
+                    return Next::Done;
+                };
+                let Some(rest) = left.checked_sub(1) else {
+                    return Next::Skipped;
+                };
+                *left = rest;
+                *value = Some(inner);
+                Some(name)
+            }
+        };
+        item.map_or(Next::Done, Next::Item)
+    }
+
+    /// The item [`Self::next`] gave, converted.
+    fn take(&mut self, done: Json) {
+        match self {
+            Self::Array { array, .. } => array.push(done),
+            Self::Object { object, key, .. } => {
+                if let Some(key) = key.take() {
+                    object.insert(key.py_str(), done);
+                }
+            }
+            Self::Pairs {
+                array, pair, value, ..
+            } => {
+                // A pair past the budget is `null` itself, not half of a tuple.
+                if pair.is_empty() && value.is_none() {
+                    array.push(done);
+                } else {
+                    pair.push(done);
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> Json {
+        match self {
+            Self::Array { array, .. } | Self::Pairs { array, .. } => Json::Array(array),
+            Self::Object { object, .. } => Json::Object(object),
+        }
     }
 }
 

@@ -376,40 +376,58 @@ fn json_key(key: &Value, budget: &mut Budget) -> Result<String, EmitError> {
     })
 }
 
-/// A dict's entries in JSON mode: a later key equal to an earlier one takes its place.
-fn json_entries(
-    entries: &[(Value, Value)],
-    budget: &mut Budget,
-    depth: usize,
-) -> Result<Vec<(Value, Value)>, EmitError> {
-    let mut kept: Vec<(Value, Value)> = Vec::with_capacity(entries.len());
-    let mut places: HashMap<String, usize> = HashMap::new();
-    for (key, value) in entries {
-        let key = json_key(key, budget)?;
-        let value = json_value(value, budget, depth + 1)?;
-        match places.entry(key) {
-            Entry::Occupied(place) => kept[*place.get()].1 = value,
-            Entry::Vacant(place) => {
-                kept.push((Value::Str(place.key().clone()), value));
-                place.insert(kept.len() - 1);
-            }
-        }
-    }
-    Ok(kept)
+/// pydantic's "Circular reference detected (depth exceeded)", past [`JSON_DEPTH_MAX`].
+fn too_deep() -> EmitError {
+    EmitError::Unrepresentable(format!(
+        "a value nested more than {JSON_DEPTH_MAX} levels deep"
+    ))
 }
 
 /// `model_dump(mode="json")` of a value at `depth`: a date or datetime as text, a set or pairs
 /// as lists, `inf` and `nan` as `null`, bytes decoded as UTF-8. Past [`JSON_DEPTH_MAX`],
-/// pydantic's "Circular reference detected (depth exceeded)".
+/// pydantic's "Circular reference detected (depth exceeded)". Depth first and in order, as a
+/// recursion would go, but on a stack of its own: a deep value needs no deep call stack.
 fn json_value(value: &Value, budget: &mut Budget, depth: usize) -> Result<Value, EmitError> {
+    let mut current = match json_start(value, budget, depth)? {
+        Started::Done(done) => return Ok(done),
+        Started::Open(frame) => frame,
+    };
+    let mut parents: Vec<JsonFrame<'_>> = Vec::new();
+    loop {
+        if let Some((value, depth)) = current.next(budget)? {
+            match json_start(value, budget, depth)? {
+                Started::Done(done) => current.take(done),
+                Started::Open(inner) => parents.push(std::mem::replace(&mut current, inner)),
+            }
+            continue;
+        }
+        let done = current.finish();
+        let Some(parent) = parents.pop() else {
+            return Ok(done);
+        };
+        current = parent;
+        current.take(done);
+    }
+}
+
+/// A value begun in JSON mode: a scalar is done, a collection open for its items.
+enum Started<'a> {
+    Done(Value),
+    Open(JsonFrame<'a>),
+}
+
+/// `value` at `depth`, counted against `budget`.
+fn json_start<'a>(
+    value: &'a Value,
+    budget: &mut Budget,
+    depth: usize,
+) -> Result<Started<'a>, EmitError> {
     if depth > JSON_DEPTH_MAX {
-        return Err(EmitError::Unrepresentable(format!(
-            "a value nested more than {JSON_DEPTH_MAX} levels deep"
-        )));
+        return Err(too_deep());
     }
     budget.spend()?;
     budget.copy(copied(value))?;
-    Ok(match value {
+    Ok(Started::Done(match value {
         Value::Float(float) if float.is_finite() => Value::Float(*float),
         // `None`, and `inf` and `nan` too.
         Value::Null | Value::Float(_) => Value::Null,
@@ -419,35 +437,136 @@ fn json_value(value: &Value, budget: &mut Budget, depth: usize) -> Result<Value,
         Value::Binary(bytes) => Value::Str(utf8(bytes)?),
         Value::Date(date) => Value::Str(date_isoformat(*date)),
         Value::DateTime(datetime) => Value::Str(json_datetime(datetime)),
-        Value::Seq(items) | Value::Set(items) => Value::Seq(Arc::new(
-            items
-                .iter()
-                .map(|item| json_value(item, budget, depth + 1))
-                .collect::<Result<_, _>>()?,
-        )),
-        Value::Pairs(pairs) => {
-            let mut items = Vec::with_capacity(pairs.len());
-            for (key, value) in pairs.iter() {
-                budget.spend()?;
-                if depth + 1 > JSON_DEPTH_MAX {
-                    return Err(EmitError::Unrepresentable(format!(
-                        "a value nested more than {JSON_DEPTH_MAX} levels deep"
-                    )));
-                }
-                items.push(Value::Seq(Arc::new(vec![
-                    json_value(key, budget, depth + 2)?,
-                    json_value(value, budget, depth + 2)?,
-                ])));
-            }
-            Value::Seq(Arc::new(items))
+        Value::Seq(items) | Value::Set(items) => {
+            return Ok(Started::Open(JsonFrame::List {
+                items: items.iter(),
+                kept: Vec::with_capacity(items.len()),
+                depth,
+            }));
         }
-        Value::Map(entries) => Value::Map(Arc::new(json_entries(entries, budget, depth)?)),
+        Value::Pairs(pairs) => {
+            return Ok(Started::Open(JsonFrame::Pairs {
+                pairs: pairs.iter(),
+                kept: Vec::with_capacity(pairs.len()),
+                depth,
+                pair: Vec::new(),
+                value: None,
+            }));
+        }
+        Value::Map(entries) => {
+            return Ok(Started::Open(JsonFrame::Dict {
+                entries: entries.iter(),
+                kept: Vec::with_capacity(entries.len()),
+                places: HashMap::new(),
+                depth,
+                key: None,
+            }));
+        }
         Value::Recursive => {
             return Err(EmitError::Unrepresentable(
                 "a value that holds itself".to_owned(),
             ));
         }
-    })
+    }))
+}
+
+/// A collection being dumped at `depth`, with what it has kept so far.
+enum JsonFrame<'a> {
+    /// A list or a set: a list.
+    List {
+        items: std::slice::Iter<'a, Value>,
+        kept: Vec<Value>,
+        depth: usize,
+    },
+    /// Pairs: a list of two-item lists, each pair one level more.
+    Pairs {
+        pairs: std::slice::Iter<'a, (Value, Value)>,
+        kept: Vec<Value>,
+        depth: usize,
+        /// The pair being dumped, and its value while its key is.
+        pair: Vec<Value>,
+        value: Option<&'a Value>,
+    },
+    /// A dict: a later key equal to an earlier one takes its place.
+    Dict {
+        entries: std::slice::Iter<'a, (Value, Value)>,
+        kept: Vec<(Value, Value)>,
+        places: HashMap<String, usize>,
+        depth: usize,
+        /// The key of the value being dumped.
+        key: Option<String>,
+    },
+}
+
+impl<'a> JsonFrame<'a> {
+    /// The next item to dump and its depth, or `None` once every item is kept.
+    fn next(&mut self, budget: &mut Budget) -> Result<Option<(&'a Value, usize)>, EmitError> {
+        Ok(match self {
+            Self::List { items, depth, .. } => items.next().map(|item| (item, *depth + 1)),
+            Self::Pairs {
+                pairs,
+                kept,
+                depth,
+                pair,
+                value,
+            } => {
+                if let Some(value) = value.take() {
+                    return Ok(Some((value, *depth + 2)));
+                }
+                if !pair.is_empty() {
+                    kept.push(Value::Seq(Arc::new(std::mem::take(pair))));
+                }
+                let Some((key, next)) = pairs.next() else {
+                    return Ok(None);
+                };
+                budget.spend()?;
+                if *depth + 1 > JSON_DEPTH_MAX {
+                    return Err(too_deep());
+                }
+                *value = Some(next);
+                Some((key, *depth + 2))
+            }
+            Self::Dict {
+                entries,
+                depth,
+                key,
+                ..
+            } => match entries.next() {
+                Some((name, value)) => {
+                    *key = Some(json_key(name, budget)?);
+                    Some((value, *depth + 1))
+                }
+                None => None,
+            },
+        })
+    }
+
+    /// The item [`Self::next`] gave, dumped.
+    fn take(&mut self, done: Value) {
+        match self {
+            Self::List { kept, .. } => kept.push(done),
+            Self::Pairs { pair, .. } => pair.push(done),
+            Self::Dict {
+                kept, places, key, ..
+            } => {
+                let Some(key) = key.take() else { return };
+                match places.entry(key) {
+                    Entry::Occupied(place) => kept[*place.get()].1 = done,
+                    Entry::Vacant(place) => {
+                        kept.push((Value::Str(place.key().clone()), done));
+                        place.insert(kept.len() - 1);
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> Value {
+        match self {
+            Self::List { kept, .. } | Self::Pairs { kept, .. } => Value::Seq(Arc::new(kept)),
+            Self::Dict { kept, .. } => Value::Map(Arc::new(kept)),
+        }
+    }
 }
 
 fn text(name: &str, value: impl Into<String>) -> (Value, Value) {

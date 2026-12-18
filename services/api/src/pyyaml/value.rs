@@ -62,72 +62,94 @@ impl Value {
         text
     }
 
+    /// Depth first, on a stack of its own: a deep value needs no deep call stack.
     fn write_repr(&self, text: &mut String) {
-        match self {
-            Self::Null => text.push_str("None"),
-            Self::Bool(true) => text.push_str("True"),
-            Self::Bool(false) => text.push_str("False"),
-            Self::Int(digits) => text.push_str(digits),
-            Self::Float(float) => text.push_str(&float_repr(*float)),
-            Self::Str(string) => text.push_str(&string_repr(&points(string))),
-            Self::Binary(bytes) => text.push_str(&bytes_repr(bytes)),
-            Self::Date(date) => text.push_str(&date_repr(*date)),
-            Self::DateTime(datetime) => text.push_str(&datetime.repr()),
-            Self::Seq(items) => {
-                text.push('[');
-                for (index, item) in items.iter().enumerate() {
-                    if index > 0 {
-                        text.push_str(", ");
-                    }
-                    item.write_repr(text);
+        let mut steps = vec![Repr::Value(self)];
+        while let Some(step) = steps.pop() {
+            let value = match step {
+                Repr::Text(piece) => {
+                    text.push_str(piece);
+                    continue;
                 }
-                text.push(']');
-            }
-            Self::Map(entries) => {
-                text.push('{');
-                for (index, (key, value)) in entries.iter().enumerate() {
-                    if index > 0 {
-                        text.push_str(", ");
-                    }
-                    key.write_repr(text);
-                    text.push_str(": ");
-                    value.write_repr(text);
+                Repr::Value(value) => value,
+            };
+            // Each collection pushes its closing text, then its items last to first.
+            match value {
+                Self::Null => text.push_str("None"),
+                Self::Bool(true) => text.push_str("True"),
+                Self::Bool(false) => text.push_str("False"),
+                Self::Int(digits) => text.push_str(digits),
+                Self::Float(float) => text.push_str(&float_repr(*float)),
+                Self::Str(string) => text.push_str(&string_repr(&points(string))),
+                Self::Binary(bytes) => text.push_str(&bytes_repr(bytes)),
+                Self::Date(date) => text.push_str(&date_repr(*date)),
+                Self::DateTime(datetime) => text.push_str(&datetime.repr()),
+                Self::Seq(items) => {
+                    text.push('[');
+                    steps.push(Repr::Text("]"));
+                    push_items(&mut steps, items);
                 }
-                text.push('}');
-            }
-            Self::Set(items) if items.is_empty() => text.push_str("set()"),
-            Self::Set(items) => {
-                text.push('{');
-                for (index, item) in items.iter().enumerate() {
-                    if index > 0 {
-                        text.push_str(", ");
-                    }
-                    item.write_repr(text);
+                Self::Set(items) if items.is_empty() => text.push_str("set()"),
+                Self::Set(items) => {
+                    text.push('{');
+                    steps.push(Repr::Text("}"));
+                    push_items(&mut steps, items);
                 }
-                text.push('}');
-            }
-            Self::Pairs(pairs) => {
-                text.push('[');
-                for (index, (key, value)) in pairs.iter().enumerate() {
-                    if index > 0 {
-                        text.push_str(", ");
+                Self::Map(entries) => {
+                    text.push('{');
+                    steps.push(Repr::Text("}"));
+                    for (index, (key, value)) in entries.iter().enumerate().rev() {
+                        steps.extend([Repr::Value(value), Repr::Text(": "), Repr::Value(key)]);
+                        if index > 0 {
+                            steps.push(Repr::Text(", "));
+                        }
                     }
-                    text.push('(');
-                    key.write_repr(text);
-                    text.push_str(", ");
-                    value.write_repr(text);
-                    text.push(')');
                 }
-                text.push(']');
+                Self::Pairs(pairs) => {
+                    text.push('[');
+                    steps.push(Repr::Text("]"));
+                    for (index, (key, value)) in pairs.iter().enumerate().rev() {
+                        steps.extend([
+                            Repr::Text(")"),
+                            Repr::Value(value),
+                            Repr::Text(", "),
+                            Repr::Value(key),
+                            Repr::Text("("),
+                        ]);
+                        if index > 0 {
+                            steps.push(Repr::Text(", "));
+                        }
+                    }
+                }
+                Self::Recursive => text.push_str("[...]"),
             }
-            Self::Recursive => text.push_str("[...]"),
         }
     }
 
     /// Python's `==`: `1 == 1.0 == True`, NaN differs from itself, and items inside collections
-    /// are compared by identity first (the same `Arc`, or `.nan` itself).
+    /// are compared by identity first (the same `Arc`, or `.nan` itself). On a stack of its own:
+    /// a deep value needs no deep call stack.
     #[must_use]
     pub fn py_eq(&self, other: &Self) -> bool {
+        // Pairs still to compare, each `true` when compared as items (identity first).
+        let mut pending = vec![(self, other, false)];
+        while let Some((left, right, as_items)) = pending.pop() {
+            if as_items && left.same(right) {
+                continue;
+            }
+            if !left.shallow_eq(right, &mut pending) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `==` of two values, their items left in `pending` to compare.
+    fn shallow_eq<'a>(
+        &'a self,
+        other: &'a Self,
+        pending: &mut Vec<(&'a Self, &'a Self, bool)>,
+    ) -> bool {
         if let (Some(left), Some(right)) = (self.number(), other.number()) {
             return left.equals(&right);
         }
@@ -138,32 +160,49 @@ impl Value {
             (Self::Date(left), Self::Date(right)) => left == right,
             (Self::DateTime(left), Self::DateTime(right)) => datetime_eq(left, right),
             (Self::Seq(left), Self::Seq(right)) => {
-                Arc::ptr_eq(left, right)
-                    || (left.len() == right.len()
-                        && left.iter().zip(right.iter()).all(|(a, b)| a.item_eq(b)))
+                if Arc::ptr_eq(left, right) {
+                    return true;
+                }
+                if left.len() != right.len() {
+                    return false;
+                }
+                pending.extend(left.iter().zip(right.iter()).map(|(a, b)| (a, b, true)));
+                true
             }
             // `!!omap` and `!!pairs` are lists of tuples: equal to a list only when both are empty.
             (Self::Seq(list), Self::Pairs(pairs)) | (Self::Pairs(pairs), Self::Seq(list)) => {
                 list.is_empty() && pairs.is_empty()
             }
             (Self::Pairs(left), Self::Pairs(right)) => {
-                Arc::ptr_eq(left, right)
-                    || (left.len() == right.len()
-                        && left
-                            .iter()
-                            .zip(right.iter())
-                            .all(|((a, x), (b, y))| a.item_eq(b) && x.item_eq(y)))
+                if Arc::ptr_eq(left, right) {
+                    return true;
+                }
+                if left.len() != right.len() {
+                    return false;
+                }
+                for ((a, x), (b, y)) in left.iter().zip(right.iter()) {
+                    pending.extend([(a, b, true), (x, y, true)]);
+                }
+                true
             }
             (Self::Map(left), Self::Map(right)) => {
-                Arc::ptr_eq(left, right)
-                    || (left.len() == right.len()
-                        && left.iter().all(|(key, value)| {
-                            right
-                                .iter()
-                                .find(|(other, _)| key.item_eq(other))
-                                .is_some_and(|(_, other)| value.item_eq(other))
-                        }))
+                if Arc::ptr_eq(left, right) {
+                    return true;
+                }
+                if left.len() != right.len() {
+                    return false;
+                }
+                // Keys are hashable, so never collections: finding one takes no deep stack.
+                for (key, value) in left.iter() {
+                    let Some((_, other)) = right.iter().find(|(other, _)| key.item_eq(other))
+                    else {
+                        return false;
+                    };
+                    pending.push((value, other, true));
+                }
+                true
             }
+            // A set's items are hashable too.
             (Self::Set(left), Self::Set(right)) => {
                 Arc::ptr_eq(left, right)
                     || (left.len() == right.len()
@@ -177,7 +216,12 @@ impl Value {
 
     /// `==` as a collection compares its items: the same object is equal to itself.
     pub(crate) fn item_eq(&self, other: &Self) -> bool {
-        let same = match (self, other) {
+        self.same(other) || self.py_eq(other)
+    }
+
+    /// Whether two items are the same object: the same collection, or `.nan` itself.
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
             (Self::Float(left), Self::Float(right)) => {
                 is_shared_nan(*left) && is_shared_nan(*right)
             }
@@ -188,8 +232,7 @@ impl Value {
                 Arc::ptr_eq(left, right)
             }
             _ => false,
-        };
-        same || self.py_eq(other)
+        }
     }
 
     fn number(&self) -> Option<Number<'_>> {
@@ -198,6 +241,22 @@ impl Value {
             Self::Int(digits) => Some(Number::Int(digits)),
             Self::Float(float) => Some(Number::Float(*float)),
             _ => None,
+        }
+    }
+}
+
+/// What [`Value::write_repr`] writes next: a value, or a piece of a collection's text.
+enum Repr<'a> {
+    Value(&'a Value),
+    Text(&'static str),
+}
+
+/// A list's or a set's items, comma separated, pushed last to first.
+fn push_items<'a>(steps: &mut Vec<Repr<'a>>, items: &'a [Value]) {
+    for (index, item) in items.iter().enumerate().rev() {
+        steps.push(Repr::Value(item));
+        if index > 0 {
+            steps.push(Repr::Text(", "));
         }
     }
 }
