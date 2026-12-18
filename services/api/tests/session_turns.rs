@@ -42,10 +42,16 @@
 //!     history or the record, and sends no `assistant.text.done` or `turn.metrics`;
 //!   - an interrupted reply's partial text is in the history the next reply is written from;
 //!   - the model is sent the last 20 messages of the history (`HISTORY_LIMIT`).
+//!
+//!   Two divergences from that recording are deliberate (2026-12-18, `grounding_support`): the
+//!   correction prompt has the grounding rules, and the fake correction quotes "have went", so
+//!   on a turn whose learner did not write it the correction comes as "nothing to fix" (the
+//!   learner's words, no items) and the record keeps none.
 //! - The audit's last section stops a reply at each of its awaits, as Python's cancellation
 //!   could land there, and races a turn's announcement against another turn, a restart and the
 //!   close; each expectation was checked against the Python session.
 
+mod grounding_support;
 mod session_support;
 mod support;
 
@@ -2231,6 +2237,29 @@ fn turn_json(turn: &Turn) -> Value {
     })
 }
 
+/// The prompts Python sent, as `(correction, [role, content])`, each correction prompt with the
+/// grounding rules (2026-12-18).
+fn recorded_prompts(scenario: &Scenario) -> Vec<(bool, Vec<(String, String)>)> {
+    scenario
+        .prompts
+        .iter()
+        .map(|p| {
+            let messages = p
+                .messages
+                .iter()
+                .map(|(role, content)| match (p.correction, role.as_str()) {
+                    (true, "system") => (
+                        role.clone(),
+                        grounding_support::with_grounding_rules(content),
+                    ),
+                    _ => (role.clone(), content.clone()),
+                })
+                .collect();
+            (p.correction, messages)
+        })
+        .collect()
+}
+
 async fn replay(scenario: &Scenario) {
     let name = &scenario.name;
     let fx = Fixture::new();
@@ -2290,11 +2319,9 @@ async fn replay(scenario: &Scenario) {
         .iter()
         .map(|event| serde_json::to_value(event).expect("JSON"))
         .collect();
-    assert_eq!(
-        streams(&sent),
-        streams(&scenario.events),
-        "{name}: the events"
-    );
+    let mut events = scenario.events.clone();
+    grounding_support::ground_corrections(&mut events);
+    assert_eq!(streams(&sent), streams(&events), "{name}: the events");
     let asked: Vec<(bool, Vec<(String, String)>)> = fx
         .chat
         .seen()
@@ -2309,11 +2336,7 @@ async fn replay(scenario: &Scenario) {
             )
         })
         .collect();
-    let expected: Vec<(bool, Vec<(String, String)>)> = scenario
-        .prompts
-        .iter()
-        .map(|p| (p.correction, p.messages.clone()))
-        .collect();
+    let expected = recorded_prompts(scenario);
     for correction in [false, true] {
         assert_eq!(
             prompts_of(&asked, correction),
@@ -2323,7 +2346,9 @@ async fn replay(scenario: &Scenario) {
         );
     }
     let turns: Vec<Value> = fx.notebook.turns().iter().map(turn_json).collect();
-    assert_eq!(turns, scenario.turns, "{name}: the record");
+    let mut recorded = scenario.turns.clone();
+    grounding_support::ground_recorded_turns(&mut recorded);
+    assert_eq!(turns, recorded, "{name}: the record");
 }
 
 /// Turns that race each other, replies that fail or are cut, and the history's length, as the

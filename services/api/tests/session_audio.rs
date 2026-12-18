@@ -25,6 +25,10 @@
 //! their one order. How a reply's chunks interleave with its voice's depends on the scheduler,
 //! and is not compared.
 //!
+//! One divergence from that recording is deliberate (2026-12-18, `grounding_support`): the fake
+//! correction quotes "have went", so on a turn whose learner did not write it the correction now
+//! comes as "nothing to fix" (the learner's words, no items), in the same place.
+//!
 //! Python behaviour these tests keep, which no Python test checked:
 //! - Review Focus 1: no chunk of the tutor's voice goes out after its reply's
 //!   `assistant.text.done` with `interrupted: true`, nor after its `assistant.audio.done`, nor
@@ -54,6 +58,7 @@
 //! - A transcription stopped by the end of the conversation is abandoned: its answer is never
 //!   awaited (`FakeStt::answered` stays 0).
 
+mod grounding_support;
 mod session_support;
 mod support;
 
@@ -2035,16 +2040,18 @@ async fn replay(scenario: &Scenario) {
         assert_eq!(open, None, "{name}: a voice left open");
     }
     let sent: Vec<Value> = frames.iter().map(frame_json).collect();
+    let mut expected = scenario.frames.clone();
+    grounding_support::ground_corrections(
+        expected
+            .iter_mut()
+            .filter_map(|frame| frame.get_mut("event")),
+    );
     assert_eq!(
         milestones(&sent),
-        milestones(&scenario.frames),
+        milestones(&expected),
         "{name}: the milestones"
     );
-    assert_eq!(
-        streams(&sent),
-        streams(&scenario.frames),
-        "{name}: the streams"
-    );
+    assert_eq!(streams(&sent), streams(&expected), "{name}: the streams");
     let as_frames = |events: &[Value]| -> Vec<Value> {
         events
             .iter()

@@ -30,8 +30,7 @@
 //!   invent the mistakes they correct): `CORRECTIONS` has three more rules, right after "Keep the
 //!   learner's meaning and style", and an answer with an item whose `original` is not, as whole
 //!   words, in the message is discarded whole, as if there was nothing to fix. The golden stays as
-//!   Python recorded it; the tests change its expectation ([`with_grounding_rules`],
-//!   [`grounded`]).
+//!   Python recorded it; the tests change its expectation (`grounding_support`).
 //! - Where `Template.substitute` raises (a name with no value, a `$` that starts no placeholder),
 //!   `substitute` keeps the text as `Template.safe_substitute` does. The prompts hold neither.
 //! - A JSON escape that leaves a lone surrogate (`"\ud800"`) gives U+FFFD in its place, as
@@ -44,10 +43,12 @@
 //! - Nesting deeper than milestone 1's 1000 levels but within Python's stack is left out: Python
 //!   3.14 parses it (its limit is the stack left, not a count), milestone 1's reader does not.
 
+mod grounding_support;
 mod scaling_support;
 
 use std::collections::HashMap;
 
+use grounding_support::{GROUNDING_RULES, KEEP_THE_MEANING, grounded, with_grounding_rules};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vt_api::domain::llm::{ChatMessage, Role};
@@ -345,41 +346,6 @@ fn answer(corrected: &str, items: &[Value]) -> String {
 /// `parse_correction`'s result, its error as its text.
 fn parsed(raw: &str, original: &str) -> Result<(String, Vec<CorrectionItem>), String> {
     parse_correction(raw, original).map_err(|error| error.to_string())
-}
-
-/// The `CORRECTIONS` rule the grounding rules follow.
-const KEEP_THE_MEANING: &str =
-    "- Keep the learner's meaning and style; change as little as possible.\n";
-/// The rules added to Python's `CORRECTIONS` (2026-12-18): small models quoted words the learner
-/// never wrote and turned "you help me" into "I help you".
-const GROUNDING_RULES: &str = concat!(
-    "- Copy each \"original\" exactly from the message, word for word; never quote words the ",
-    "learner did not write.\n",
-    "- Never change who does what: keep the subject, the object and the pronouns the learner ",
-    "used.\n",
-    "- A correct message stays as it is: return it unchanged, with no items.\n",
-);
-
-/// Python's correction prompt, rendered or not, with the grounding rules: a deliberate divergence
-/// from Python (2026-12-18: grounding rules for small models).
-fn with_grounding_rules(python: &str) -> String {
-    assert_eq!(
-        python.matches(KEEP_THE_MEANING).count(),
-        1,
-        "one rule to follow in {python:?}"
-    );
-    python.replacen(
-        KEEP_THE_MEANING,
-        &format!("{KEEP_THE_MEANING}{GROUNDING_RULES}"),
-        1,
-    )
-}
-
-/// Whether `item` quotes words of `message`, whole, ignoring case and punctuation (the grounding
-/// ruling).
-fn grounded(item: &CorrectionItem, message: &str) -> bool {
-    let quoted = normalise(&item.original);
-    !quoted.is_empty() && format!(" {} ", normalise(message)).contains(&format!(" {quoted} "))
 }
 
 /// Python's `_split`: every sentence `chunks` give, then what `flush` gives.
@@ -753,6 +719,42 @@ fn a_quote_of_no_words_is_discarded() {
 }
 
 #[test]
+fn a_quote_of_several_words_may_differ_in_punctuation_between_them() {
+    let raw = answer(
+        "Yesterday I went to the beach",
+        &[item(&[("original", "goed, to"), ("suggestion", "went to")])],
+    );
+
+    let (corrected, items) =
+        parse_correction(&raw, "Yesterday I goed to the beach").expect("a correction");
+
+    assert_eq!(corrected, "Yesterday I went to the beach");
+    let quoted: Vec<&str> = items.iter().map(|item| item.original.as_str()).collect();
+    assert_eq!(quoted, ["goed, to"]);
+}
+
+#[test]
+fn an_apostrophe_keeps_a_word_whole() {
+    let said = "I don't likes the sea";
+    let fixed = answer(
+        "I don't like the sea",
+        &[item(&[
+            ("original", "don't likes"),
+            ("suggestion", "don't like"),
+        ])],
+    );
+    // "don" is not a word the learner wrote: "don't" is.
+    let half = answer(
+        "I do not like the sea",
+        &[item(&[("original", "don"), ("suggestion", "do not")])],
+    );
+
+    let (_, items) = parse_correction(&fixed, said).expect("a correction");
+    assert_eq!(items.len(), 1);
+    assert_eq!(parsed(&half, said), Ok((said.to_owned(), Vec::new())));
+}
+
+#[test]
 fn no_op_items_are_dropped_before_the_grounding_check() {
     // "The sea." is not in the message, but it changes nothing: dropped, not ungrounded.
     let raw = answer(
@@ -1085,7 +1087,7 @@ fn parse_correction_follows_python() {
                 if !outcome
                     .items
                     .iter()
-                    .all(|item| grounded(item, &case.original)) =>
+                    .all(|item| grounded(&item.original, &case.original)) =>
             {
                 Ok((case.original.clone(), Vec::new()))
             }
