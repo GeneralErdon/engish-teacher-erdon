@@ -11,12 +11,12 @@ members = ["services/pron"]
 # PEP 735 dependency groups. `uv sync` installs the `dev` group by default.
 [dependency-groups]
 dev = [
-    "httpx2>=2.15.1",  # Starlette TestClient / ASGI client (pydantic fork of httpx)
-    "mypy>=2.4.0",
+    "httpx2>=2.18.1",  # Starlette TestClient / ASGI client (pydantic fork of httpx)
+    "mypy>=2.4.1",
     "pre-commit>=4.7.0",
-    "pytest>=9.1.1",
+    "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.17.1",
+    "ruff>=0.17.7",
 ]
 
 # ---------------------------------------------------------------- ruff
