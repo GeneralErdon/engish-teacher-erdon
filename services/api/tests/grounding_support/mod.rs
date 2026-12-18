@@ -41,10 +41,12 @@ pub fn with_grounding_rules(python: &str) -> String {
     )
 }
 
-/// Whether `quote` is whole words of `message`, ignoring case and punctuation.
+/// Whether `quote` is whole words of `message`, ignoring case and punctuation; ’ and ‘ count as
+/// ' (phone keyboards type them).
 pub fn grounded(quote: &str, message: &str) -> bool {
-    let quote = normalise(quote);
-    !quote.is_empty() && format!(" {} ", normalise(message)).contains(&format!(" {quote} "))
+    let words = |text: &str| normalise(&text.replace(['\u{2019}', '\u{2018}'], "'"));
+    let quote = words(quote);
+    !quote.is_empty() && format!(" {} ", words(message)).contains(&format!(" {quote} "))
 }
 
 /// Whether every item of a recorded correction (`{"original": …}` objects) quotes `message`.

@@ -29,8 +29,9 @@
 //! - Corrections are grounded in the learner's words (2026-12-18, for small local models that
 //!   invent the mistakes they correct): `CORRECTIONS` has three more rules, right after "Keep the
 //!   learner's meaning and style", and an answer with an item whose `original` is not, as whole
-//!   words, in the message is discarded whole, as if there was nothing to fix. The golden stays as
-//!   Python recorded it; the tests change its expectation (`grounding_support`).
+//!   words, in the message is discarded whole, as if there was nothing to fix (for that check
+//!   only, ’ and ‘ count as '). The golden stays as Python recorded it; the tests change its
+//!   expectation (`grounding_support`).
 //! - Where `Template.substitute` raises (a name with no value, a `$` that starts no placeholder),
 //!   `substitute` keeps the text as `Template.safe_substitute` does. The prompts hold neither.
 //! - A JSON escape that leaves a lone surrogate (`"\ud800"`) gives U+FFFD in its place, as
@@ -752,6 +753,41 @@ fn an_apostrophe_keeps_a_word_whole() {
     let (_, items) = parse_correction(&fixed, said).expect("a correction");
     assert_eq!(items.len(), 1);
     assert_eq!(parsed(&half, said), Ok((said.to_owned(), Vec::new())));
+}
+
+/// The items `parse_correction` keeps of a model quoting `quote` (to be `don't like`) in `said`.
+fn kept_quotes(said: &str, quote: &str) -> Vec<String> {
+    let raw = answer(
+        "I don't like it",
+        &[item(&[("original", quote), ("suggestion", "don't like")])],
+    );
+    let (_, items) = parse_correction(&raw, said).expect("a correction");
+    items.into_iter().map(|item| item.original).collect()
+}
+
+#[test]
+fn a_learner_s_curly_apostrophe_grounds_a_straight_quote() {
+    // Phone keyboards type ’ by default; models usually quote with '.
+    assert_eq!(
+        kept_quotes("I don\u{2019}t likes it", "don't likes"),
+        ["don't likes"]
+    );
+}
+
+#[test]
+fn a_curly_apostrophe_in_the_quote_grounds_it_in_a_straight_message() {
+    assert_eq!(
+        kept_quotes("I don't likes it", "don\u{2019}t likes"),
+        ["don\u{2019}t likes"]
+    );
+}
+
+#[test]
+fn a_left_single_quote_counts_as_an_apostrophe_too() {
+    assert_eq!(
+        kept_quotes("I don\u{2018}t likes it", "don't likes"),
+        ["don't likes"]
+    );
 }
 
 #[test]
