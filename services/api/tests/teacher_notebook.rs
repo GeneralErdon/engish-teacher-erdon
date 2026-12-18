@@ -1716,6 +1716,62 @@ fn notes_messages_on_a_progress_nested_1000_deep_fit_a_2_mib_stack() {
     );
 }
 
+/// Set in the child of [`progresses_nested_deep_fit_in_a_small_stack`].
+const SMALL_STACK_CHILD: &str = "VT_TEACHER_NOTEBOOK_SMALL_STACK_CHILD";
+
+/// The child's threads' stacks, as `RUST_MIN_STACK` sets them: smaller than the 2 MiB of
+/// libtest's threads and tokio's workers. Windows' debug legs (measured by `llvm-cov`) take more
+/// stack per call than Linux's; the dump of a progress 255 levels deep took between 768 KiB and
+/// 1 MiB here on Linux. Off Windows, a quarter of a mebibyte; on Windows, whose debug frames are
+/// bigger, half the default.
+const SMALL_STACK: &str = if cfg!(windows) { "1048576" } else { "262144" };
+
+#[test]
+fn progresses_nested_deep_fit_in_a_small_stack() {
+    // In a child process: a stack that overflows aborts the process.
+    let test = "child_progresses_nested_deep";
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .env(SMALL_STACK_CHILD, "1")
+        .env("RUST_MIN_STACK", SMALL_STACK)
+        .output()
+        .expect("the test binary runs");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{test} failed in a child process:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "{test} did not run in the child process:\n{stdout}"
+    );
+}
+
+#[test]
+#[ignore = "run by progresses_nested_deep_fit_in_a_small_stack, in a child process"]
+fn child_progresses_nested_deep() {
+    // Dumping a progress up to 255 levels deep (pydantic's limit), refusing one past it, and one
+    // 1000 deep, must not take the stack per level.
+    if std::env::var_os(SMALL_STACK_CHILD).is_none() {
+        return;
+    }
+    notes_messages_refuse_a_progress_nested_deeper_than_pydantic_dumps();
+    let text = format!("---\ndeep: {}a{}\n---\n", "[".repeat(999), "]".repeat(999));
+    let progress = read_progress(Some(&text)).unwrap_or_else(|error| panic!("{error}"));
+    let outcome = notes_messages(NotesContext {
+        transcript: TRANSCRIPT,
+        profile: &b1_native(),
+        native_language: "es",
+        known_keys: &[],
+        progress: Some(&progress),
+        to_check: &[],
+        today: today(),
+    });
+    assert!(outcome.is_err(), "refused, as Python's dump raised");
+}
+
 // ---------------------------------------------------------------- the rulings
 
 /// `levels` anchored lists, each of nine aliases of the one before.

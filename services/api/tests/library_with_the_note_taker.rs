@@ -307,8 +307,8 @@ fn notes_of(text: &str) -> Option<String> {
     let (meta, _) = split_front_matter(text).expect("a front matter");
     meta.into_iter()
         .find(|(key, _)| key == "notes")
-        .and_then(|(_, value)| match value {
-            Value::Str(notes) => Some(notes),
+        .and_then(|(_, value)| match &value {
+            Value::Str(notes) => Some(notes.clone()),
             _ => None,
         })
 }

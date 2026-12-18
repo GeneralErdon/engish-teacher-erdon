@@ -925,14 +925,14 @@ fn a_py_value_becomes_the_same_value() {
         Value::Bool(false)
     ));
     assert!(
-        matches!(Value::from(&PyValue::Int("-7".to_owned())), Value::Int(digits) if digits == "-7")
+        matches!(&Value::from(&PyValue::Int("-7".to_owned())), Value::Int(digits) if digits == "-7")
     );
     assert!(
         matches!(Value::from(&PyValue::Float(f64::INFINITY)), Value::Float(float) if float.is_infinite() && float.is_sign_positive())
     );
-    assert!(matches!(Value::from(&PyValue::text("é")), Value::Str(text) if text == "é"));
+    assert!(matches!(&Value::from(&PyValue::text("é")), Value::Str(text) if text == "é"));
     assert!(
-        matches!(Value::from(&PyValue::List(Vec::new())), Value::Seq(items) if items.is_empty())
+        matches!(&Value::from(&PyValue::List(Vec::new())), Value::Seq(items) if items.is_empty())
     );
 }
 
@@ -1100,6 +1100,162 @@ fn a_sequence_holding_itself_holds_recursive() {
 
 #[test]
 fn values_1000_levels_deep_compare_print_and_drop() {
+    values_1000_levels_deep();
+}
+
+/// Set in a child: its `child_*` test runs.
+const CHILD: &str = "VT_PYYAML_LIBYAML_CHILD";
+
+/// The stacks of [`child_values_1000_levels_deep`]'s threads, as `RUST_MIN_STACK` sets them:
+/// smaller than the 2 MiB of libtest's threads and tokio's workers. Windows' debug legs (measured
+/// by `llvm-cov`) take more stack per call than Linux's; comparing and printing values 1000 levels
+/// deep took between 512 KiB and 1 MiB here on Linux. Off Windows, a quarter of a mebibyte; on
+/// Windows, whose debug frames are bigger, half the default.
+const SMALL_STACK: &str = if cfg!(windows) { "1048576" } else { "262144" };
+
+#[test]
+fn values_1000_levels_deep_fit_in_a_small_stack() {
+    // In a child process: a stack that overflows aborts the process.
+    let test = "child_values_1000_levels_deep";
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .env(CHILD, "1")
+        .env("RUST_MIN_STACK", SMALL_STACK)
+        .output()
+        .expect("the test binary runs");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{test} failed in a child process:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "{test} did not run in the child process:\n{stdout}"
+    );
+}
+
+#[test]
+#[ignore = "run by values_1000_levels_deep_fit_in_a_small_stack, in a child process"]
+fn child_values_1000_levels_deep() {
+    // Loading, `py_eq`, `py_str` and dropping, shared values included, must not take the stack
+    // per level.
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    values_1000_levels_deep();
+    a_value_shared_by_aliases_outlives_the_one_dropped();
+}
+
+#[test]
+fn nested_py_values_convert_in_order() {
+    // The conversion keeps its open lists and dicts on a stack of its own: items and entries keep
+    // their order, keys their text, however they nest. The text is Python 3.14's `repr()`.
+    let dict = |entries: Vec<(&str, PyValue)>| {
+        PyValue::Dict(
+            entries
+                .into_iter()
+                .map(|(key, value)| (points(key), value))
+                .collect(),
+        )
+    };
+    let int = |digits: &str| PyValue::Int(digits.to_owned());
+    let given = dict(vec![
+        (
+            "a",
+            PyValue::List(vec![
+                dict(vec![
+                    ("x", int("1")),
+                    (
+                        "y",
+                        PyValue::List(vec![int("2"), dict(vec![("z", PyValue::None)])]),
+                    ),
+                ]),
+                PyValue::List(Vec::new()),
+                PyValue::List(vec![PyValue::List(vec![int("3")])]),
+            ]),
+        ),
+        (
+            "b",
+            dict(vec![
+                ("c", dict(vec![("d", PyValue::text("e"))])),
+                (
+                    "f",
+                    PyValue::List(vec![PyValue::Bool(true), PyValue::Float(1.5)]),
+                ),
+            ]),
+        ),
+        ("g", PyValue::text("h")),
+    ]);
+
+    let value = Value::from(&given);
+
+    assert_eq!(
+        value.py_str(),
+        concat!(
+            "{'a': [{'x': 1, 'y': [2, {'z': None}]}, [], [[3]]], ",
+            "'b': {'c': {'d': 'e'}, 'f': [True, 1.5]}, 'g': 'h'}"
+        )
+    );
+    let Value::Map(entries) = &value else {
+        panic!("a map: {}", value.py_str());
+    };
+    assert!(
+        entries.iter().all(|(key, _)| matches!(key, Value::Str(_))),
+        "every key is a str"
+    );
+}
+
+/// How many sequences hold one another from `value` down, each the only item of the one before,
+/// walked in a loop.
+fn sequence_depth(value: &Value) -> usize {
+    let mut depth = 0;
+    let mut here = value;
+    while let Value::Seq(items) = here {
+        depth += 1;
+        match items.as_slice() {
+            [inner] => here = inner,
+            _ => break,
+        }
+    }
+    depth
+}
+
+#[test]
+fn a_value_shared_by_aliases_outlives_the_one_dropped() {
+    // The anchor's sequence, 998 levels deep, is shared by its alias (one `Arc`). Dropping the
+    // document leaves the copy that still holds it whole; dropping that copy takes it apart.
+    let text = format!(
+        "- &deep {}{}\n- *deep\n- *deep\n",
+        "[".repeat(998),
+        "]".repeat(998)
+    );
+    let document = loaded(&text);
+    let Value::Seq(items) = &document else {
+        panic!("a sequence");
+    };
+    assert_eq!(items.len(), 3);
+    let kept = items[1].clone();
+    let (Value::Seq(first), Value::Seq(kept_items)) = (&items[0], &kept) else {
+        panic!("sequences");
+    };
+    assert!(
+        Arc::ptr_eq(first, kept_items),
+        "the alias shares the anchor's sequence"
+    );
+
+    drop(document);
+
+    assert_eq!(sequence_depth(&kept), 998);
+    drop(kept);
+
+    let recursive = loaded("&a [*a, [*a]]");
+    drop(recursive);
+}
+
+/// Values 1000 levels deep (`MAX_DEPTH`) load, compare, print and drop.
+fn values_1000_levels_deep() {
     let sequences = format!("{}{}", "[".repeat(1000), "]".repeat(1000));
     let mappings = format!("{}{{}}{}", "{a: ".repeat(999), "}".repeat(999));
     let mixed = format!("{}{}", "[{a: ".repeat(500), "}]".repeat(500));

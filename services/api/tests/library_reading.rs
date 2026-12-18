@@ -1800,6 +1800,73 @@ fn parse_note_reads_a_note_as_python_s_parse() {
     assert_eq!(broken.body, text);
 }
 
+/// Set in the child of [`properties_998_levels_deep_fit_in_a_small_stack`].
+const SMALL_STACK_CHILD: &str = "VT_LIBRARY_READING_SMALL_STACK_CHILD";
+
+/// The child's threads' stacks, as `RUST_MIN_STACK` sets them: smaller than the 2 MiB of
+/// libtest's threads and tokio's workers, which read the notes. Windows' debug legs (measured by
+/// `llvm-cov`) take more stack per call than Linux's; the properties of a front matter 998 levels
+/// deep took more than 1 MiB here on Linux. Off Windows, a quarter of a mebibyte; on Windows,
+/// whose debug frames are bigger, half the default.
+const SMALL_STACK: &str = if cfg!(windows) { "1048576" } else { "262144" };
+
+#[test]
+fn properties_998_levels_deep_fit_in_a_small_stack() {
+    // In a child process: a stack that overflows aborts the process.
+    let test = "child_properties_998_levels_deep";
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .env(SMALL_STACK_CHILD, "1")
+        .env("RUST_MIN_STACK", SMALL_STACK)
+        .output()
+        .expect("the test binary runs");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{test} failed in a child process:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "{test} did not run in the child process:\n{stdout}"
+    );
+}
+
+#[test]
+#[ignore = "run by properties_998_levels_deep_fit_in_a_small_stack, in a child process"]
+fn child_properties_998_levels_deep() {
+    // A property 998 lists deep (999 levels with the front matter's mapping, within the YAML
+    // reader's 1000): reading it, making its JSON (`_json`) and dropping both must not take the
+    // stack per level.
+    if std::env::var_os(SMALL_STACK_CHILD).is_none() {
+        return;
+    }
+    let text = format!(
+        "---\ndeep: {}{}\n---\nThe body.\n",
+        "[".repeat(998),
+        "]".repeat(998)
+    );
+    let (meta, body) = split_front_matter(&text).expect("a front matter");
+    assert_eq!(body, "The body.\n");
+
+    let properties = properties_json(&meta);
+
+    let mut depth = 0;
+    let mut here = &properties["deep"];
+    while let Json::Array(items) = here {
+        depth += 1;
+        match items.as_slice() {
+            [inner] => here = inner,
+            [] => break,
+            _ => panic!("one item per level"),
+        }
+    }
+    assert_eq!(depth, 998);
+    drop(properties);
+    drop(meta);
+}
+
 // ---------------------------------------------------------------- the goldens
 
 #[derive(Deserialize)]
