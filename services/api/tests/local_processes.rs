@@ -1251,7 +1251,9 @@ async fn an_engine_outlives_a_plain_thread_that_started_it() {
 
 /// Review Focus 2. A router that exits while a model instance it started lives on in its job:
 /// its exit is seen at once, not when the instance ends. The instance goes when the handle is
-/// dropped.
+/// dropped, not before: seeing the router's exit must not close its job (whose close kills what
+/// is left in it). It is watched for a while, as a kill on the job's close takes a moment to
+/// show.
 #[cfg(windows)]
 #[tokio::test]
 async fn a_router_whose_children_live_on_is_seen_to_exit() {
@@ -1271,7 +1273,10 @@ async fn a_router_whose_children_live_on_is_seen_to_exit() {
 
     assert_eq!(status, 7);
     let instance: u32 = text(&pid_file).trim().parse().expect("the instance's pid");
-    assert!(running(instance), "the instance lives on");
+    assert!(
+        runs_for(instance, Duration::from_millis(500)).await,
+        "the instance lives on while the router's handle is held"
+    );
     drop(router);
     assert!(gone_within_async(instance, DIE_WITHIN).await);
 }
