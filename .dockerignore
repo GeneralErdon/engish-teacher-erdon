@@ -24,3 +24,5 @@ target
 .engines
 # The UI's type check reads the Tauri permissions (src/lib/capabilities.test.ts).
 !apps/desktop/src-tauri/capabilities
+# The api's build loads every workspace member's manifest (services/api/Dockerfile).
+!apps/desktop/src-tauri/Cargo.toml
