@@ -103,9 +103,9 @@ fn meta_of(entries: &[(Value, Value)]) -> Meta {
 
 /// `_load`.
 fn load(source: &str) -> Result<Meta, FrontMatterError> {
-    match safe_load(source).map_err(refused)? {
+    match &safe_load(source).map_err(refused)? {
         Value::Null => Ok(Vec::new()),
-        Value::Map(entries) => Ok(meta_of(&entries)),
+        Value::Map(entries) => Ok(meta_of(entries)),
         _ => Err(FrontMatterError::new(
             "The front matter must be a list of `key: value` lines.",
             Some(2),
@@ -218,7 +218,7 @@ fn blocks(source: &str) -> Result<Option<Vec<Block>>, FrontMatterError> {
             Err(error) if error.kind == ErrorKind::Yaml => return Ok(None),
             Err(error) => return Err(refused(error)),
         };
-        let Value::Map(entries) = loaded else {
+        let Value::Map(entries) = &loaded else {
             return Ok(None);
         };
         let [(key, _)] = entries.as_slice() else {

@@ -273,21 +273,101 @@ pub fn bytes_repr(bytes: &[u8]) -> String {
     text
 }
 
+/// In a loop, not by recursion: a value nested 1000 deep (a model's answer) takes no more of a
+/// worker thread's stack than a flat one.
 impl From<&PyValue> for Value {
     fn from(value: &PyValue) -> Self {
-        match value {
-            PyValue::None => Self::Null,
-            PyValue::Bool(value) => Self::Bool(*value),
-            PyValue::Int(digits) => Self::Int(digits.clone()),
-            PyValue::Float(float) => Self::Float(*float),
-            PyValue::Str(points) => Self::Str(text_of(points)),
-            PyValue::List(items) => Self::Seq(Arc::new(items.iter().map(Self::from).collect())),
-            PyValue::Dict(entries) => Self::Map(Arc::new(
-                entries
-                    .iter()
-                    .map(|(key, value)| (Self::Str(text_of(key)), Self::from(value)))
-                    .collect(),
-            )),
+        /// A list or dict being converted, with its items or entries still to go.
+        enum Open<'a> {
+            List(std::slice::Iter<'a, PyValue>, Vec<Value>),
+            /// With the key whose value is being converted.
+            Dict(
+                std::slice::Iter<'a, (Vec<u32>, PyValue)>,
+                Vec<(Value, Value)>,
+                Option<Value>,
+            ),
+        }
+
+        let mut open: Vec<Open<'_>> = Vec::new();
+        let mut next = value;
+        loop {
+            let mut done = match next {
+                PyValue::None => Some(Self::Null),
+                PyValue::Bool(value) => Some(Self::Bool(*value)),
+                PyValue::Int(digits) => Some(Self::Int(digits.clone())),
+                PyValue::Float(float) => Some(Self::Float(*float)),
+                PyValue::Str(points) => Some(Self::Str(text_of(points))),
+                PyValue::List(items) => {
+                    open.push(Open::List(items.iter(), Vec::with_capacity(items.len())));
+                    None
+                }
+                PyValue::Dict(entries) => {
+                    let built = Vec::with_capacity(entries.len());
+                    open.push(Open::Dict(entries.iter(), built, None));
+                    None
+                }
+            };
+            // `done` goes into the innermost open list or dict, which then gives its next value,
+            // or closes and is done in turn.
+            loop {
+                let Some(innermost) = open.last_mut() else {
+                    return done.unwrap_or(Self::Null);
+                };
+                if let Some(value) = done.take() {
+                    match &mut *innermost {
+                        Open::List(_, items) => items.push(value),
+                        Open::Dict(_, entries, key) => {
+                            entries.push((key.take().unwrap_or(Self::Null), value));
+                        }
+                    }
+                }
+                let following = match innermost {
+                    Open::List(items, _) => items.next(),
+                    Open::Dict(entries, _, key) => entries.next().map(|(name, item)| {
+                        *key = Some(Self::Str(text_of(name)));
+                        item
+                    }),
+                };
+                if let Some(item) = following {
+                    next = item;
+                    break;
+                }
+                done = open.pop().map(|closed| match closed {
+                    Open::List(_, items) => Self::Seq(Arc::new(items)),
+                    Open::Dict(_, entries, _) => Self::Map(Arc::new(entries)),
+                });
+            }
+        }
+    }
+}
+
+/// Takes the collections apart in a loop: the default drop would recurse once per level. A
+/// collection shared with another value is only let go of; the last value holding it takes it
+/// apart.
+impl Drop for Value {
+    fn drop(&mut self) {
+        fn take_items(value: &mut Value, into: &mut Vec<Value>) {
+            match value {
+                Value::Seq(items) | Value::Set(items) => {
+                    if let Some(items) = Arc::get_mut(items) {
+                        into.append(items);
+                    }
+                }
+                Value::Map(entries) | Value::Pairs(entries) => {
+                    if let Some(entries) = Arc::get_mut(entries) {
+                        for (key, item) in entries.drain(..) {
+                            into.push(key);
+                            into.push(item);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut nested = Vec::new();
+        take_items(self, &mut nested);
+        while let Some(mut value) = nested.pop() {
+            take_items(&mut value, &mut nested);
         }
     }
 }
