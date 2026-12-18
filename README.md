@@ -5,6 +5,7 @@
 [![Security](https://github.com/GeneralErdon/engish-teacher-erdon/actions/workflows/security.yml/badge.svg?branch=develop)](https://github.com/GeneralErdon/engish-teacher-erdon/actions/workflows/security.yml)
 [![codecov](https://codecov.io/gh/GeneralErdon/engish-teacher-erdon/branch/develop/graph/badge.svg)](https://codecov.io/gh/GeneralErdon/engish-teacher-erdon)
 ![coverage floor](https://img.shields.io/badge/coverage%20floor-97%25-brightgreen)
+![Rust 1.99](https://img.shields.io/badge/rust-1.99-000000?logo=rust&logoColor=white)
 ![Python 3.14](https://img.shields.io/badge/python-3.14-3776AB?logo=python&logoColor=white)
 ![Tauri 2](https://img.shields.io/badge/tauri-2-24C8DB?logo=tauri&logoColor=white)
 
@@ -51,14 +52,14 @@ Desktop app (Tauri 2 + React) — or the same UI in a browser (home lab)
    │  mic capture · voice activity detection (call mode) · playback · Markdown notes · progress
    │  WebSocket: binary PCM16 audio + typed JSON events
    ▼
-api (FastAPI) ── turns · streamed replies and voice · barge-in · teacher logic · notes · progress (SQLite)
+api (Rust, axum) ── turns · streamed replies and voice · barge-in · teacher logic · notes · progress (SQLite)
    ├─► stt   speech-to-text   (Speaches / faster-whisper, or whisper.cpp)
    ├─► llm   chat model       (Ollama, llama.cpp server, LM Studio, or any OpenAI-compatible API)
    ├─► tts   text-to-speech   (Kokoro, served by the same Speaches)
    └─► pron  pronunciation scoring (wav2vec2 phoneme recognition + alignment) — this repo
 ```
 
-It is a monorepo: the Python services live in a [uv](https://docs.astral.sh/uv/) workspace (`services/api`, `services/pron`, shared `packages/contracts`), and the UI and desktop shell in a [pnpm](https://pnpm.io/) workspace (`apps/desktop`). Details: [docs/architecture.md](docs/architecture.md).
+It is a monorepo: the api is Rust, in a Cargo workspace (`services/api` and its crates under `packages/`); the pronunciation service is Python, in a [uv](https://docs.astral.sh/uv/) workspace (`services/pron`); the UI and desktop shell are in a [pnpm](https://pnpm.io/) workspace (`apps/desktop`). Details: [docs/architecture.md](docs/architecture.md).
 
 ## Requirements
 
@@ -74,11 +75,11 @@ Or install the [all-in-one desktop app](#desktop-app-and-installers) on Linux or
 | Tool | Version | Pinned in | Used for |
 |---|---|---|---|
 | [uv](https://docs.astral.sh/uv/) | ≥ 0.13 | `pyproject.toml` (`required-version`) | Python versions, virtualenv, dependencies, lockfile |
-| Python | 3.14 | `.python-version` (uv installs it for you) | `api`, `pron`, `contracts` |
+| Python | 3.14 | `.python-version` (uv installs it for you) | `pron` and the scripts |
 | [just](https://just.systems) | ≥ 1.47 | — | Task runner (the `justfile`), same commands on every OS |
 | Node.js | 24 LTS | `.nvmrc` | UI tooling |
 | [pnpm](https://pnpm.io/) | 12 | `package.json` (`packageManager`; pnpm switches itself to it) | UI dependencies |
-| Rust | 1.99.1 | `rust-toolchain.toml` (rustup installs it for you) | Tauri desktop shell |
+| Rust | 1.99.1 | `rust-toolchain.toml` (rustup installs it for you) | The api and the Tauri desktop shell |
 | Tauri system libraries | — | — | WebKitGTK on Linux, WebView2 on Windows |
 | Docker | as above | — | Model services during development |
 
@@ -179,7 +180,7 @@ Stop everything with `docker compose --profile "*" down` (or `just down`). Downl
 git clone https://github.com/GeneralErdon/engish-teacher-erdon.git voice-tutor
 cd voice-tutor
 cp .env.example .env
-just setup          # uv sync (all Python packages) + pnpm install + pre-commit hooks
+just setup          # uv sync (pron, the scripts' tools) + pnpm install + cargo tools + pre-commit hooks
 just check          # optional: lint + type-check everything
 just test           # optional: every test suite
 ```
@@ -196,7 +197,7 @@ Then pick how much of the stack you need:
 | The all-in-one app, no Docker: it starts the api and the pinned engines itself | `just desktop-local` ([details](docs/development.md#the-all-in-one-app)) | native window |
 | Production images with rebuild on change | `just watch` | http://localhost:8080 |
 
-- `just dev-api` runs uvicorn with auto-reload on http://localhost:8080 (API docs at `/docs`).
+- `just dev-api` builds and runs the api (`cargo run`) on http://localhost:8080; after a change, stop it and run it again. Its OpenAPI document is at `/openapi.json`.
 - `just dev-ui` runs Vite with hot reload on http://localhost:1420. It forwards `/v1`, `/healthz` and `/ws` to the api, so the page talks to one origin.
 - `just dev-lan` is `dev-ui` on every network interface, over HTTPS with a self-signed certificate: phones only open the microphone on secure pages. The api stays on localhost; the phone reaches it through Vite. Vite prints the address under `Network`.
 - `just dev` = `just models` (pron + model services in Docker, waits until healthy) + `dev-api` + `dev-ui` in parallel.
@@ -217,7 +218,7 @@ Adding dependencies, code conventions, testing strategy and typing rules: [docs/
 The latest release, v0.1.0, predates the all-in-one app and holds the client only: these links give both flavours from the next release.
 
 **Two desktop flavours.**
-- **All-in-one** (`voice-tutor`, the main download): install it, open it and talk, with no Docker, no terminal and no settings to fill in first. The app starts the backend itself: the api with its own Python, llama.cpp for the chat model and the tutor's voice (Kokoro), and whisper.cpp for speech recognition, on your GPU through Vulkan or on the CPU. Its first launch shows your computer's GPU, RAM and free disk, recommends a chat model on this computer or an API ([how it decides](docs/hardware.md#what-the-first-run-recommends)), and downloads the voice models (about 0.5 GB) and, if you keep the chat on your computer, a chat model (0.8 to 7 GB), with progress. After that it works offline when the chat model is local. Closing the window stops everything it started. **Settings → Backend** can still point it at another server.
+- **All-in-one** (`voice-tutor`, the main download): install it, open it and talk, with no Docker, no terminal and no settings to fill in first. The app starts the backend itself: the api (one small binary), llama.cpp for the chat model and the tutor's voice (Kokoro), and whisper.cpp for speech recognition, on your GPU through Vulkan or on the CPU. Its first launch shows your computer's GPU, RAM and free disk, recommends a chat model on this computer or an API ([how it decides](docs/hardware.md#what-the-first-run-recommends)), and downloads the voice models (about 0.5 GB) and, if you keep the chat on your computer, a chat model (0.8 to 7 GB), with progress. After that it works offline when the chat model is local. Closing the window stops everything it started. **Settings → Backend** can still point it at another server.
 - **Client** (`voice-tutor Client`): the window and the UI only, for a computer too light for the models. It connects to a voice-tutor server on your network, set in **Settings → Backend**.
 
 Both install side by side. Phones are clients only. Linux and Windows for now; macOS later ([why and how](docs/architecture.md#distribution)).
@@ -227,7 +228,7 @@ The installers are not code-signed yet, so Windows SmartScreen asks for confirma
 Or build them on your machine:
 
 ```bash
-just bundle-local     # the all-in-one app: fetches the pinned engines and bundles the api with its own Python
+just bundle-local     # the all-in-one app: fetches the pinned engines and bundles the api's release build
 just bundle-client    # the client app
 ```
 
@@ -251,7 +252,7 @@ All settings live in `.env`, starting from [`.env.example`](.env.example). They 
 | `VT_LLM_PROVIDER` | `openai_compatible` | `ollama`, `ollama_cloud`, `openai`, `anthropic`, `gemini`, `openai_compatible` or `anthropic_compatible`. Easier: pick it in the app under **Settings → Language model**, which wins over these variables ([details](docs/configuration.md#chat-model-providers)). |
 | `VT_LLM_BASE_URL` | `http://llm:8080/v1` | The provider's base URL. |
 | `VT_LLM_MODEL` | `gemma-3-4b-it-q4` | Model name as the endpoint expects it (`gemma-3-12b-it-q4` on a 12–16 GB GPU). |
-| `VT_LLM_API_KEY` | *(empty)* | For providers that need one. Keys saved in the app stay in the backend, [encrypted](docs/configuration.md#encryption) (SQLCipher + AES-256-GCM, master key in the OS keyring). |
+| `VT_LLM_API_KEY` | *(empty)* | For providers that need one. Keys saved in the app stay in the backend, [sealed](docs/configuration.md#encryption) (AES-256-GCM, master key in the OS keyring). |
 | `VT_LLM_HF_REPO` | `ggml-org/gemma-3-4b-it-GGUF` | GGUF that llama.cpp downloads (`cpu` / `amd` profiles). |
 | `VT_STT_BASE_URL` | `http://stt:8000/v1` | Speech-to-text endpoint. |
 | `VT_STT_MODEL` | `Systran/faster-distil-whisper-small.en` | Default speech-recognition model: a Speaches model id, downloaded once ([voice setup](docs/configuration.md#voice-setup)). |
@@ -289,33 +290,36 @@ Run `just` to list everything. The main recipes:
 
 | Recipe | Does |
 |---|---|
-| `just setup` | Install every dependency (uv, pnpm) and the git hooks |
+| `just setup` | Install every dependency (uv, pnpm, cargo tools) and the git hooks |
 | `just fmt` | Format Python, TypeScript and Rust |
-| `just check` | ruff, mypy --strict, import-linter, ESLint, tsc, Prettier, cargo fmt, clippy |
-| `just test` | pytest, Vitest, cargo test; each fails under **97 % coverage** |
+| `just check` | ruff, mypy --strict, ESLint, tsc, Prettier, cargo fmt, clippy |
+| `just test` | pytest, Vitest, cargo test; each fails under **97 % coverage** (the api under 95 % of lines) |
 | `just dev` | Models in Docker + api and UI locally |
 | `just dev-api` / `just dev-ui` | One half of `just dev` |
 | `just desktop` | Tauri dev window |
 | `just desktop-local` | The all-in-one app in a Tauri dev window: it starts the api and the pinned engines (`just engines`) itself |
 | `just bundle-local` / `just bundle-client` | The all-in-one / client installers for this OS |
 | `just up [profile]` / `just watch [profile]` / `just down` | Full stack in Docker / with Compose Watch / stop it |
+| `just voice-check` | The listening check: the pinned engine's voice, as the app uses it, in WAVs and a page to compare |
+| `just measure` | The api's start time, memory and turn latencies, against fake model servers |
 | `just eval` | Evaluations and README results table *(Phase 2)* |
 
-CI runs the same `check` and `test` recipes on every pull request and every push to `master`/`develop`, compiles the desktop shell on Ubuntu **and Windows**, builds both Docker images, and scans dependencies, secrets and code (Trivy, CodeQL, dependency review). Everything that runs, what blocks a merge, and how it maps to the git hooks: [.github/README.md](.github/README.md).
+CI runs the same `check` and `test` recipes on every pull request and every push to `master`/`develop`, compiles and tests the api and the desktop shell on Ubuntu **and Windows**, builds both Docker images, and scans dependencies, secrets and code (Trivy, CodeQL, dependency review). Everything that runs, what blocks a merge, and how it maps to the git hooks: [.github/README.md](.github/README.md).
 
 ## Project layout
 
 ```
 .
 ├── apps/desktop/         # React + TypeScript UI, wrapped by Tauri 2 (src-tauri/)
-├── packages/contracts/   # vt_contracts: Pydantic models shared by services and UI
-├── services/api/         # vt_api: FastAPI realtime session, teacher, notes, progress
+├── packages/             # the api's crates: contracts (the WS protocol and REST bodies), OS calls, YAML
+├── services/api/         # vt-api (Rust): realtime session, teacher, notes, progress, local engines
 ├── services/pron/        # vt_pron: pronunciation scoring
 ├── docs/                 # architecture, development, configuration, hardware, evaluation, roadmap
 ├── compose.yaml          # every service; hardware selected with --profile
-├── engines.toml          # the all-in-one app's llama.cpp, whisper.cpp and Python, pinned by checksum
+├── engines.toml          # the all-in-one app's llama.cpp and whisper.cpp, pinned by checksum
 ├── justfile              # task runner
-├── pyproject.toml        # uv workspace + ruff / mypy / pytest / import-linter config
+├── Cargo.toml            # Cargo workspace (the api and its crates)
+├── pyproject.toml        # uv workspace (pron) + ruff / mypy / pytest config
 └── package.json          # pnpm workspace root
 ```
 
@@ -334,6 +338,9 @@ The full tree, with what each module will contain, is in [docs/architecture.md](
 | `api` cannot write to `./data` | The container runs as uid 1000. If your user has another uid: `docker compose build --build-arg APP_UID=$(id -u) api`. |
 | `docker compose up --wait` takes a long time on first start | It is downloading models. Watch `docker compose logs -f llm-cpu` (or your profile's service). |
 | The chat model download stops progressing (`download failed: Failed to read connection`) | `docker compose restart llm-cpu` resumes it; what was already downloaded stays in the `voice-tutor_llm-models` volume. |
+| **Settings are empty after updating from 0.2** (providers, keys, learner profile, voice) | Expected once: 0.2 encrypted its settings with SQLCipher, which this version cannot read, so it moved the old file aside as `voice-tutor.db.sqlcipher-v0.2` and started a new one. Enter them again; your notes and downloaded models are untouched. To go back to 0.2: close the app, copy `voice-tutor.db.sqlcipher-v0.2` over `voice-tutor.db` (the `-wal` and `-shm` files too: [details](docs/configuration.md#encryption)), then reinstall 0.2. |
+| **The app says the api is missing or was blocked** | An antivirus may have quarantined `vt-api` (the app's backend, in its install folder under `backend/`): restore it from the antivirus's quarantine and allow it, or reinstall voice-tutor. The installers are not code-signed yet, which makes some antiviruses wary. |
+| **A provider fails behind a company proxy or an antivirus that inspects HTTPS** (certificate errors, or no connection) | The api trusts the system's certificates: install the proxy's or antivirus's root certificate in the system store (on Linux and in Docker, or point `SSL_CERT_FILE` at a bundle that has it). Set `HTTPS_PROXY` (and `NO_PROXY`) if the network needs a proxy; on Windows the system proxy is used when none is set ([details](docs/configuration.md#network-certificates-and-proxies)). |
 | `uv: command not found` / `just: command not found` after installing | Open a new terminal, or add `~/.local/bin` (and `~/.cargo/bin` for Rust) to your `PATH`. |
 
 ## Results
@@ -347,6 +354,8 @@ _No results yet. Run `just eval` (requires the L2-ARCTIC dataset, see [docs/eval
 What is measured:
 - **Mispronunciation detection**: precision / recall / F1 at phoneme level against human annotations (L2-ARCTIC, Spanish-L1 speakers).
 - **Latency**: p50 / p95 per stage (VAD end → transcript → first LLM token → first audio byte) and voice-to-voice.
+
+The api's own figures (start time, memory, the latency it adds to a turn), measured when it moved from Python to Rust, are in the [roadmap](docs/roadmap.md#the-api-in-rust-2026-12).
 
 ## Honest limitations
 
@@ -367,7 +376,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) (setup, branches, commits, tests) and [SE
 
 ## Credits
 
-Built on [FastAPI](https://fastapi.tiangolo.com/), [Silero VAD](https://github.com/snakers4/silero-vad), [Speaches](https://github.com/speaches-ai/speaches), [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://ollama.com/), [Tauri](https://tauri.app/) and wav2vec2 phoneme models. Check each model's license before redistributing it (see [docs/evaluation.md#licenses](docs/evaluation.md#licenses)).
+Built on [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/), [FastAPI](https://fastapi.tiangolo.com/) (the pronunciation service), [Silero VAD](https://github.com/snakers4/silero-vad), [Speaches](https://github.com/speaches-ai/speaches), [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://ollama.com/), [Tauri](https://tauri.app/) and wav2vec2 phoneme models. Check each model's license before redistributing it (see [docs/evaluation.md#licenses](docs/evaluation.md#licenses)).
 
 ## License
 

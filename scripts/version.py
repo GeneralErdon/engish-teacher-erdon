@@ -17,15 +17,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Tauri takes the app's version from here (tauri.conf.json points at it): installers and APK.
 APP = ROOT / "apps/desktop/package.json"
-# The rest follow it, so the desktop crate and the server images tell the same story.
+# The rest follow it, so the api (/healthz), the desktop crate and the images tell the same story.
+# The root Cargo.toml's [workspace.package] version is the one vt-api and its crates inherit.
 PACKAGES = (
+    ROOT / "Cargo.toml",
     ROOT / "apps/desktop/src-tauri/Cargo.toml",
-    ROOT / "packages/contracts/pyproject.toml",
-    ROOT / "services/api/pyproject.toml",
     ROOT / "services/pron/pyproject.toml",
 )
+# The api's contract, which vt-api serves as it is: its own `info.version` follows too (the api's
+# tests hold it to the crate's version).
+CONTRACT = ROOT / "apps/desktop/openapi.json"
+CONTRACT_VERSION = re.compile(
+    r'^(  "info": \{\n(?:    .*\n)*?    "version": )"[^"]*"', re.MULTILINE
+)
 SEMVER = re.compile(r"\d+\.\d+\.\d+")
-# A manifest's first version line is the package's own ([package], [project], top-level key).
+# A manifest's first version line is the package's own ([workspace.package], [package],
+# [project], the top-level key); anchored, so `rust-version = ` is never it.
 TOML_VERSION = re.compile(r'^version = "[^"]*"', re.MULTILINE)
 JSON_VERSION = re.compile(r'^  "version": "[^"]*"', re.MULTILINE)
 
@@ -36,17 +43,25 @@ def name(path: Path) -> str:
 
 def read(path: Path) -> str:
     text = path.read_text(encoding="utf-8")
+    if path == CONTRACT:
+        return str(json.loads(text)["info"]["version"])
     if path.suffix == ".json":
         return str(json.loads(text)["version"])
     manifest = tomllib.loads(text)
-    return str((manifest.get("package") or manifest["project"])["version"])
+    table = (
+        manifest.get("workspace", {}).get("package")
+        or manifest.get("package")
+        or manifest["project"]
+    )
+    return str(table["version"])
 
 
 def check() -> str:
     version = read(APP)
     if not SEMVER.fullmatch(version):
         sys.exit(f"{name(APP)}: {version!r} is not X.Y.Z")
-    if behind := [f"{name(path)} ({read(path)})" for path in PACKAGES if read(path) != version]:
+    others = (*PACKAGES, CONTRACT)
+    if behind := [f"{name(path)} ({read(path)})" for path in others if read(path) != version]:
         sys.exit(f"not at {version}: {', '.join(behind)}. Run `just bump {version}`")
     return version
 
@@ -54,8 +69,10 @@ def check() -> str:
 def bump(version: str) -> None:
     if not SEMVER.fullmatch(version):
         sys.exit(f"{version!r} is not X.Y.Z")
-    for path in (APP, *PACKAGES):
-        if path.suffix == ".json":
+    for path in (APP, *PACKAGES, CONTRACT):
+        if path == CONTRACT:
+            pattern, line = CONTRACT_VERSION, rf'\g<1>"{version}"'
+        elif path.suffix == ".json":
             pattern, line = JSON_VERSION, f'  "version": "{version}"'
         else:
             pattern, line = TOML_VERSION, f'version = "{version}"'

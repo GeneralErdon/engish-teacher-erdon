@@ -74,7 +74,7 @@ The all-in-one desktop app needs no profile. Its engines, llama.cpp and whisper.
 | medium | Gemma 3 4B | 2374 MiB | 3910 MiB |
 | large | Gemma 3 12B | 6962 MiB | 8498 MiB |
 
-**The rule** (`services/api/src/vt_api/domain/recommend.py`):
+**The rule** (`services/api/src/domain/recommend.rs`):
 - A size fits a GPU when its file plus 1.5 GB (1536 MiB) fits in that GPU's **free** memory. The margin holds the context, the voice and room for the desktop.
 - **An integrated GPU**, one that shares the system's memory (such as Intel Lunar Lake), is capped at **medium**, even when large would fit. Shared memory is slower, and a larger model would hurt voice-to-voice latency.
 - **Several GPUs:** the one that gives the largest size.

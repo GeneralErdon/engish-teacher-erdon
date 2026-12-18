@@ -1,0 +1,918 @@
+{
+  "host": "voice-tutor.lan:8080",
+  "plain": [
+    {
+      "method": "GET",
+      "path": "/ws/session",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "HEAD",
+      "path": "/ws/session",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/ws/session",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/session/",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/session?x=1",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    }
+  ],
+  "elsewhere": [
+    {
+      "path": "/other",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/healthz",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/openapi.json",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/ws/session/",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/ws",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    }
+  ],
+  "origins": [
+    {
+      "origin": null,
+      "status": 101
+    },
+    {
+      "origin": "tauri://localhost",
+      "status": 101
+    },
+    {
+      "origin": "http://tauri.localhost",
+      "status": 101
+    },
+    {
+      "origin": "http://localhost:1420",
+      "status": 101
+    },
+    {
+      "origin": "https://evil.example",
+      "status": 403
+    },
+    {
+      "origin": "http://localhost:9999",
+      "status": 403
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080",
+      "status": 101
+    },
+    {
+      "origin": "https://voice-tutor.lan:8080",
+      "status": 101
+    },
+    {
+      "origin": "HTTP://voice-tutor.lan:8080",
+      "status": 101
+    },
+    {
+      "origin": "ws://voice-tutor.lan:8080",
+      "status": 101
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080/",
+      "status": 101
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080/page?x=1#top",
+      "status": 101
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080?x",
+      "status": 101
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080#x",
+      "status": 101
+    },
+    {
+      "origin": "//voice-tutor.lan:8080",
+      "status": 101
+    },
+    {
+      "origin": "voice-tutor.lan:8080",
+      "status": 403
+    },
+    {
+      "origin": "http://VOICE-TUTOR.LAN:8080",
+      "status": 403
+    },
+    {
+      "origin": "http://voice-tutor.lan",
+      "status": 403
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080:1",
+      "status": 403
+    },
+    {
+      "origin": "http://user@voice-tutor.lan:8080",
+      "status": 403
+    },
+    {
+      "origin": "http://voice-tutor.lan:8080\\x",
+      "status": 403
+    },
+    {
+      "origin": "http://voice-tutor.lan:80\t80",
+      "status": 101
+    },
+    {
+      "origin": "Tauri://localhost",
+      "status": 403
+    },
+    {
+      "origin": "tauri://localhost/",
+      "status": 403
+    },
+    {
+      "origin": "null",
+      "status": 403
+    },
+    {
+      "origin": "*",
+      "status": 403
+    },
+    {
+      "origin": "",
+      "status": 403
+    },
+    {
+      "origin": "http://[::1",
+      "status": 500
+    }
+  ],
+  "refused": {
+    "status": 403,
+    "headers": {
+      "connection": "close",
+      "content-length": "0",
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "body": ""
+  },
+  "accepted": {
+    "plain": {
+      "upgrade": "websocket",
+      "connection": "Upgrade",
+      "sec-websocket-accept": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    },
+    "deflate_offered": {
+      "upgrade": "websocket",
+      "connection": "Upgrade",
+      "sec-websocket-accept": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+      "sec-websocket-extensions": "permessage-deflate; server_max_window_bits=12; client_max_window_bits=12"
+    }
+  },
+  "closes": {
+    "session_end": [
+      [
+        8,
+        [
+          1000,
+          ""
+        ]
+      ],
+      "open"
+    ],
+    "invalid_utf8": [
+      [
+        8,
+        [
+          1007,
+          ""
+        ]
+      ],
+      "eof"
+    ],
+    "binary_of_16_mib_then_a_bad_event": [
+      [
+        1,
+        {
+          "v": 1,
+          "type": "error",
+          "code": "bad_event",
+          "message": "1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\n  Input tag 'dance' found using 'type' does not match any of the expected tags: 'session.start', 'session.update', 'input.text', 'input.commit', 'input.interrupt', 'session.end' [type=union_tag_invalid, input_value={'type': 'dance', 'v': 1}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/union_tag_invalid",
+          "retryable": false
+        }
+      ],
+      "open"
+    ],
+    "text_of_16_mib": [
+      [
+        1,
+        {
+          "v": 1,
+          "type": "error",
+          "code": "bad_event",
+          "message": "1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\n  Input should be an object [type=dict_type, input_value=[], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.14/v/dict_type",
+          "retryable": false
+        }
+      ],
+      "open"
+    ],
+    "binary_over_16_mib": [
+      [
+        8,
+        [
+          1009,
+          "frame with 16777217 bytes exceeds limit of 16777216 bytes"
+        ]
+      ],
+      "eof"
+    ],
+    "text_over_16_mib": [
+      [
+        8,
+        [
+          1009,
+          "frame with 16777217 bytes exceeds limit of 16777216 bytes"
+        ]
+      ],
+      "eof"
+    ],
+    "fragments_over_16_mib": [
+      [
+        8,
+        [
+          1009,
+          "frame with 8388609 bytes after reading 8388608 bytes exceeds limit of 16777216 bytes"
+        ]
+      ],
+      "eof"
+    ],
+    "client_ping": [
+      [
+        10,
+        "6869"
+      ],
+      "open"
+    ],
+    "client_close": [
+      [
+        8,
+        [
+          1000,
+          ""
+        ]
+      ],
+      "eof"
+    ],
+    "shutdown": [
+      [
+        8,
+        [
+          1012,
+          ""
+        ]
+      ],
+      "eof"
+    ],
+    "store_failure": [
+      "eof"
+    ]
+  },
+  "keepalive": {
+    "never_answers": [
+      [
+        9,
+        20,
+        4
+      ],
+      [
+        8,
+        40,
+        [
+          1011,
+          "keepalive ping timeout"
+        ]
+      ],
+      [
+        "eof",
+        40
+      ]
+    ],
+    "answers": [
+      [
+        9,
+        20,
+        4
+      ],
+      [
+        9,
+        40,
+        4
+      ]
+    ]
+  },
+  "malformed": [
+    {
+      "name": "no_key",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 400,
+      "headers": {
+        "connection": "close",
+        "content-length": "73",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": "Failed to open a WebSocket connection: missing Sec-WebSocket-Key header.\n",
+      "access_lines": []
+    },
+    {
+      "name": "short_key",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: abc\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 400,
+      "headers": {
+        "connection": "close",
+        "content-length": "97",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": "Failed to open a WebSocket connection: invalid Sec-WebSocket-Key header: abc; Incorrect padding.\n",
+      "access_lines": []
+    },
+    {
+      "name": "version_8",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n\r\n",
+      "status": 400,
+      "headers": {
+        "connection": "close",
+        "content-length": "80",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": "Failed to open a WebSocket connection: invalid Sec-WebSocket-Version header: 8.\n",
+      "access_lines": []
+    },
+    {
+      "name": "no_version",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+      "status": 400,
+      "headers": {
+        "connection": "close",
+        "content-length": "77",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": "Failed to open a WebSocket connection: missing Sec-WebSocket-Version header.\n",
+      "access_lines": []
+    },
+    {
+      "name": "post",
+      "request": "POST /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 405,
+      "headers": {
+        "connection": "close",
+        "content-length": "70",
+        "content-type": "text/plain; charset=utf-8",
+        "allow": "GET"
+      },
+      "body": "Failed to open a WebSocket connection: unsupported HTTP method: POST.\n",
+      "access_lines": []
+    },
+    {
+      "name": "no_key_elsewhere",
+      "request": "GET /other HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 400,
+      "headers": {
+        "connection": "close",
+        "content-length": "73",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": "Failed to open a WebSocket connection: missing Sec-WebSocket-Key header.\n",
+      "access_lines": []
+    },
+    {
+      "name": "no_key_refused_origin",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nOrigin: https://evil.example\r\n\r\n",
+      "status": 400,
+      "headers": {
+        "connection": "close",
+        "content-length": "73",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": "Failed to open a WebSocket connection: missing Sec-WebSocket-Key header.\n",
+      "access_lines": []
+    },
+    {
+      "name": "connection_tokens",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 101,
+      "headers": {
+        "upgrade": "websocket",
+        "connection": "Upgrade",
+        "sec-websocket-accept": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+      },
+      "body": "",
+      "access_lines": [
+        [
+          "uvicorn.error",
+          "{client} - \"WebSocket /ws/session\" [accepted]"
+        ]
+      ]
+    },
+    {
+      "name": "upgrade_capitalised",
+      "request": "GET /ws/session HTTP/1.1\r\nHost: {address}\r\nUpgrade: WebSocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 101,
+      "headers": {
+        "upgrade": "websocket",
+        "connection": "Upgrade",
+        "sec-websocket-accept": "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+      },
+      "body": "",
+      "access_lines": [
+        [
+          "uvicorn.error",
+          "{client} - \"WebSocket /ws/session\" [accepted]"
+        ]
+      ]
+    }
+  ],
+  "latin1_origins": [
+    {
+      "origin": "http://voice-tutor.lan:8080é",
+      "status": 403
+    },
+    {
+      "origin": "https://evil.exampleÿ",
+      "status": 403
+    },
+    {
+      "origin": "é",
+      "status": 403
+    }
+  ],
+  "bad_events": [
+    {
+      "text": "not json",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: expected ident at line 1 column 2 [type=json_invalid, input_value='not json', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: EOF while parsing a value at line 1 column 0 [type=json_invalid, input_value='', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "{",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: EOF while parsing an object at line 1 column 1 [type=json_invalid, input_value='{', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "[1, 2",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: EOF while parsing a list at line 1 column 5 [type=json_invalid, input_value='[1, 2', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "[]",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Input should be an object [type=dict_type, input_value=[], input_type=list]\\n    For further information visit https://errors.pydantic.dev/2.14/v/dict_type\",\"retryable\":false}"
+    },
+    {
+      "text": "null",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Input should be an object [type=dict_type, input_value=None, input_type=NoneType]\\n    For further information visit https://errors.pydantic.dev/2.14/v/dict_type\",\"retryable\":false}"
+    },
+    {
+      "text": "\"x\"",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Input should be an object [type=dict_type, input_value='x', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/dict_type\",\"retryable\":false}"
+    },
+    {
+      "text": "NaN",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Input should be an object [type=dict_type, input_value=nan, input_type=float]\\n    For further information visit https://errors.pydantic.dev/2.14/v/dict_type\",\"retryable\":false}"
+    },
+    {
+      "text": "é",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: expected value at line 1 column 1 [type=json_invalid, input_value='é', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "😀",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: expected value at line 1 column 1 [type=json_invalid, input_value='😀', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "\u0000",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: expected value at line 1 column 1 [type=json_invalid, input_value='\\\\x00', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"v\": 1}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Unable to extract tag using discriminator 'type' [type=union_tag_not_found, input_value={'v': 1}, input_type=dict]\\n    For further information visit https://errors.pydantic.dev/2.14/v/union_tag_not_found\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"dance\", \"v\": 1}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Input tag 'dance' found using 'type' does not match any of the expected tags: 'session.start', 'session.update', 'input.text', 'input.commit', 'input.interrupt', 'session.end' [type=union_tag_invalid, input_value={'type': 'dance', 'v': 1}, input_type=dict]\\n    For further information visit https://errors.pydantic.dev/2.14/v/union_tag_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"input.text\", \"v\": 1}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n`input.text`.text\\n  Field required [type=missing, input_value={'type': 'input.text', 'v': 1}, input_type=dict]\\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"input.text\", \"v\": 1, \"text\": 5}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n`input.text`.text\\n  Input should be a valid string [type=string_type, input_value=5, input_type=int]\\n    For further information visit https://errors.pydantic.dev/2.14/v/string_type\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"session.start\", \"v\": 2}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n`session.start`.v\\n  Input should be 1 [type=literal_error, input_value=2, input_type=int]\\n    For further information visit https://errors.pydantic.dev/2.14/v/literal_error\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"session.start\", \"v\": 1, \"extra\": true}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n`session.start`.extra\\n  Extra inputs are not permitted [type=extra_forbidden, input_value=True, input_type=bool]\\n    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"session.start\", \"v\": 1, \"speak\": \"maybe\"}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n`session.start`.speak\\n  Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='maybe', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/bool_parsing\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"type\": \"input.text\", \"v\": 1, \"text\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Invalid JSON: EOF while parsing a string at line 1 column 240 [type=json_invalid, input_value='{\\\"type\\\": \\\"input.text\\\", \\\"...aaaaaaaaaaaaaaaaaaaaaaa', input_type=str]\\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid\",\"retryable\":false}"
+    },
+    {
+      "text": "{\"a\": 1, \"a\": 2}",
+      "frame": "{\"v\":1,\"type\":\"error\",\"code\":\"bad_event\",\"message\":\"1 validation error for tagged-union[SessionStart,SessionUpdate,InputText,InputCommit,InputInterrupt,SessionEnd]\\n  Unable to extract tag using discriminator 'type' [type=union_tag_not_found, input_value={'a': 2}, input_type=dict]\\n    For further information visit https://errors.pydantic.dev/2.14/v/union_tag_not_found\",\"retryable\":false}"
+    }
+  ],
+  "protocol_errors": {
+    "unmasked": [
+      [
+        8,
+        [
+          1002,
+          "incorrect masking"
+        ]
+      ],
+      "eof"
+    ],
+    "reserved_bits": [
+      [
+        8,
+        [
+          1002,
+          "reserved bits must be 0"
+        ]
+      ],
+      "eof"
+    ],
+    "unknown_opcode": [
+      [
+        8,
+        [
+          1002,
+          "invalid opcode"
+        ]
+      ],
+      "eof"
+    ],
+    "long_ping": [
+      [
+        8,
+        [
+          1002,
+          "control frame too long"
+        ]
+      ],
+      "eof"
+    ],
+    "fragmented_ping": [
+      [
+        8,
+        [
+          1002,
+          "fragmented control frame"
+        ]
+      ],
+      "eof"
+    ],
+    "lone_continuation": [
+      [
+        8,
+        [
+          1002,
+          "unexpected continuation frame"
+        ]
+      ],
+      "eof"
+    ],
+    "text_inside_fragments": [
+      [
+        8,
+        [
+          1002,
+          "expected a continuation frame"
+        ]
+      ],
+      "eof"
+    ],
+    "close_code_999": [
+      [
+        8,
+        [
+          1002,
+          "invalid status code"
+        ]
+      ],
+      "eof"
+    ],
+    "close_of_one_byte": [
+      [
+        8,
+        [
+          1002,
+          "close frame too short"
+        ]
+      ],
+      "eof"
+    ],
+    "close_reason_not_utf8": [
+      [
+        8,
+        [
+          1007,
+          "invalid start byte at position 0"
+        ]
+      ],
+      "eof"
+    ]
+  },
+  "plain_with_ui": [
+    {
+      "method": "GET",
+      "path": "/ws/session",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "HEAD",
+      "path": "/ws/session",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/ws/session",
+      "status": 405,
+      "headers": {
+        "allow": "GET, HEAD",
+        "content-length": "31",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Method Not Allowed\"}"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/session/",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/session?x=1",
+      "status": 404,
+      "headers": {
+        "content-length": "22",
+        "content-type": "application/json",
+        "vary": "Origin",
+        "connection": "close"
+      },
+      "body": "{\"detail\":\"Not Found\"}"
+    }
+  ],
+  "elsewhere_with_ui": [
+    {
+      "path": "/other",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/healthz",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/openapi.json",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/ws/session/",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/ws",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    },
+    {
+      "path": "/index.html",
+      "status": 403,
+      "headers": {
+        "connection": "close",
+        "content-length": "0",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "body": ""
+    }
+  ],
+  "trusted_hosts": {
+    "status": 400,
+    "headers": {
+      "content-length": "19",
+      "content-type": "text/plain; charset=utf-8",
+      "connection": "close"
+    },
+    "body": "Invalid host header"
+  },
+  "access_lines": {
+    "accepted": [
+      [
+        "uvicorn.error",
+        "{client} - \"WebSocket /ws/session?x=1\" [accepted]"
+      ]
+    ],
+    "refused_origin": [
+      [
+        "uvicorn.error",
+        "{client} - \"WebSocket /ws/session\" 403"
+      ]
+    ],
+    "elsewhere": [
+      [
+        "uvicorn.error",
+        "{client} - \"WebSocket /other\" 403"
+      ]
+    ],
+    "plain_get": [
+      [
+        "uvicorn.access",
+        "{client} - \"GET /ws/session HTTP/1.1\" 404"
+      ]
+    ],
+    "malformed_no_key": [],
+    "malformed_short_key": [],
+    "malformed_version_8": [],
+    "malformed_no_version": [],
+    "malformed_post": [],
+    "malformed_no_key_elsewhere": [],
+    "malformed_no_key_refused_origin": [],
+    "malformed_connection_tokens": [
+      [
+        "uvicorn.error",
+        "{client} - \"WebSocket /ws/session\" [accepted]"
+      ]
+    ],
+    "malformed_upgrade_capitalised": [
+      [
+        "uvicorn.error",
+        "{client} - \"WebSocket /ws/session\" [accepted]"
+      ]
+    ],
+    "trusted_hosts": [
+      [
+        "uvicorn.error",
+        "{client} - \"WebSocket /ws/session\" 400"
+      ]
+    ]
+  }
+}

@@ -6,18 +6,19 @@ import path from 'node:path'
 import type { FullConfig } from '@playwright/test'
 import { GenericContainer, Wait } from 'testcontainers'
 
-import { distDir, repoRoot } from '../stack.js'
+import { apiBinary, distDir, repoRoot } from '../stack.js'
 import { prepareMirrorFolder, startHfMirror } from './hf-mirror.js'
 import { startLocalApi } from './local-api.js'
 
 /**
  * Starts what the local-mode flows share, and returns its teardown:
  *
- * - **The Hugging Face mirror** (`hf-mirror.ts`): tiny test models under the catalog's names.
- *   Its root is `process.env.VT_E2E_HF_MIRROR`, every api's `HF_ENDPOINT`.
+ * - **The Hugging Face mirror** (`hf-mirror.ts`), served by this process: tiny test models under
+ *   the catalog's names. Its root is `process.env.VT_E2E_HF_MIRROR`, every api's `HF_ENDPOINT`.
  * - **WireMock** in a container (testcontainers), for the "An API" flow: `VT_E2E_WIREMOCK`, with
  *   the helpers of `../wiremock.ts`.
- * - **The app's api** in local mode (`local-api.ts`) on a fresh data folder: the pinned engines
+ * - **The app's api** in local mode (`local-api.ts`), the Rust binary that `cargo build -p vt-api`
+ *   makes, on a fresh data folder: the pinned engines
  *   (`VT_E2E_ENGINES_DIR`: `VT_TEST_ENGINES_DIR` or the repository's `.engines`, which
  *   `just engines` lays out), serving a copy of the built UI. Its address is
  *   `VT_E2E_LOCAL_BASE_URL`, Playwright's `baseURL`; its logs are in `test-results/local/app/`.
@@ -43,6 +44,9 @@ export default async function globalSetup(config: FullConfig): Promise<() => Pro
     }
   }
   process.env.VT_E2E_ENGINES_DIR = engines
+  if (!existsSync(apiBinary())) {
+    throw new Error(`${apiBinary()} is missing: run \`just e2e-local\`, which builds it.`)
+  }
 
   const cleanups: (() => Promise<unknown>)[] = []
   // Last started, first stopped. Every step runs, even after one fails.

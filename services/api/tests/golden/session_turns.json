@@ -1,0 +1,4087 @@
+{
+ "scenarios": [
+  {
+   "name": "a text turn",
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "I have went to the beach"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "I have went to the beach",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t1",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t1",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "I have went to the beach"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "I have went to the beach"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "I have went to the beach",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "two turns in a row, on a topic, with memory",
+   "memory": "What you know about the learner:\n- Goal: $work.",
+   "steps": [
+    [
+     "start",
+     "holidays at $5"
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "I like the sea"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t1",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t1",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "I like the sea",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions.\n\nToday's topic: holidays at $5.\n\nWhat you know about the learner:\n- Goal: $work."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions.\n\nToday's topic: holidays at $5.\n\nWhat you know about the learner:\n- Goal: $work."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "I like the sea"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "I like the sea"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "I like the sea",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a new message interrupts the reply",
+   "hold": true,
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Wait, one more thing"
+    ],
+    [
+     "release"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "And another"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t1",
+     "text": "Nice",
+     "interrupted": true
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Wait, one more thing",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 600
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t3",
+     "text": "And another",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t3",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t3",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t3",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t3",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t3",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "assistant",
+       "Nice"
+      ],
+      [
+       "user",
+       "Wait, one more thing"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Wait, one more thing"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "assistant",
+       "Nice"
+      ],
+      [
+       "user",
+       "Wait, one more thing"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "And another"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "And another"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "Nice",
+     "interrupted": true,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Wait, one more thing",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t3",
+     "source": "text",
+     "learner": "And another",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "an explicit interrupt, twice",
+   "hold": true,
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "interrupt"
+    ],
+    [
+     "interrupt"
+    ],
+    [
+     "release"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Again"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t1",
+     "text": "Nice",
+     "interrupted": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Again",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "assistant",
+       "Nice"
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "Nice",
+     "interrupted": true,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Again",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "two turns land together",
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "together",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "First",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 100
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Second",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "prompts": [
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "First"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "First"
+      ],
+      [
+       "user",
+       "Second"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Second"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "First",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Second",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "two turns land together on a socket that yields",
+   "send_yields": true,
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "together",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "First",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Second",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 200,
+     "reply_ms": 400,
+     "first_audio_ms": null
+    }
+   ],
+   "prompts": [
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "First"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "First"
+      ],
+      [
+       "user",
+       "Second"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Second"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "First",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Second",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "two held turns land together on a socket that yields",
+   "send_yields": true,
+   "hold": true,
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "together",
+     [
+      "First",
+      "Second"
+     ]
+    ],
+    [
+     "settle"
+    ],
+    [
+     "release"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "First",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Second",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 100,
+     "reply_ms": 400,
+     "first_audio_ms": null
+    }
+   ],
+   "prompts": [
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "First"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "First"
+      ],
+      [
+       "user",
+       "Second"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Second"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "First",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Second",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a reply that fails after its first chunk",
+   "chat": {
+    "fail_after": 1
+   },
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Again"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "error",
+     "code": "llm_failed",
+     "message": "The connection dropped.",
+     "retryable": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Again",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "error",
+     "code": "llm_failed",
+     "message": "The connection dropped.",
+     "retryable": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Again",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a reply that fails once all its chunks are out",
+   "chat": {
+    "fail_after": 2
+   },
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Again"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "error",
+     "code": "llm_failed",
+     "message": "The connection dropped.",
+     "retryable": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Again",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "error",
+     "code": "llm_failed",
+     "message": "The connection dropped.",
+     "retryable": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Again",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a reply that fails before its first chunk",
+   "chat": {
+    "fail_after": 0
+   },
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Again"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "error",
+     "code": "llm_failed",
+     "message": "The connection dropped.",
+     "retryable": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 100
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Again",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "error",
+     "code": "llm_failed",
+     "message": "The connection dropped.",
+     "retryable": true
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 100
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Again",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "an empty reply",
+   "chat": {
+    "reply": []
+   },
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Hello"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Again"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Hello",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t1",
+     "text": "",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t1",
+     "first_token_ms": null,
+     "reply_ms": 100,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Again",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": null,
+     "reply_ms": 100,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 200
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Hello"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Hello"
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Again"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Hello",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Again",
+     "tutor": "",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "the history sent is the last twenty messages",
+   "steps": [
+    [
+     "start",
+     null
+    ],
+    [
+     "text",
+     "Message 1"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 2"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 3"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 4"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 5"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 6"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 7"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 8"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 9"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 10"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 11"
+    ],
+    [
+     "settle"
+    ],
+    [
+     "text",
+     "Message 12"
+    ],
+    [
+     "settle"
+    ]
+   ],
+   "events": [
+    {
+     "v": 1,
+     "type": "session.ready",
+     "level": "B1",
+     "provider": "Ollama Cloud (environment)",
+     "model": "gpt-oss:120b"
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t1",
+     "text": "Message 1",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t1",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t1",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t1",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t1",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t2",
+     "text": "Message 2",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t2",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t2",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t2",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t2",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t3",
+     "text": "Message 3",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t3",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t3",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t3",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t3",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t3",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t4",
+     "text": "Message 4",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t4",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t4",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t4",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t4",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t4",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t5",
+     "text": "Message 5",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t5",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t5",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t5",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t5",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t5",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t6",
+     "text": "Message 6",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t6",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t6",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t6",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t6",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t6",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t7",
+     "text": "Message 7",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t7",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t7",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t7",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t7",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t7",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t8",
+     "text": "Message 8",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t8",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t8",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t8",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t8",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t8",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t9",
+     "text": "Message 9",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t9",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t9",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t9",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t9",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t9",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t10",
+     "text": "Message 10",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t10",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t10",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t10",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t10",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t10",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t11",
+     "text": "Message 11",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t11",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t11",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t11",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t11",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t11",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    },
+    {
+     "v": 1,
+     "type": "transcript.final",
+     "turn_id": "t12",
+     "text": "Message 12",
+     "source": "text",
+     "stt_ms": null,
+     "cut": false
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t12",
+     "text": "Nice"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.delta",
+     "turn_id": "t12",
+     "text": "! What did you do?"
+    },
+    {
+     "v": 1,
+     "type": "assistant.text.done",
+     "turn_id": "t12",
+     "text": "Nice! What did you do?",
+     "interrupted": false
+    },
+    {
+     "v": 1,
+     "type": "turn.metrics",
+     "turn_id": "t12",
+     "first_token_ms": 100,
+     "reply_ms": 200,
+     "first_audio_ms": null
+    },
+    {
+     "v": 1,
+     "type": "correction",
+     "turn_id": "t12",
+     "corrected": "I went to the beach",
+     "items": [
+      {
+       "original": "have went",
+       "suggestion": "went",
+       "kind": "grammar",
+       "explanation": "Pasado simple."
+      }
+     ],
+     "latency_ms": 300
+    }
+   ],
+   "prompts": [
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 1"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 2"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 3"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 4"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 5"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 6"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 7"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 7"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 7"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 8"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 8"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 7"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 8"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 9"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 9"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "user",
+       "Message 1"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 7"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 8"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 9"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 10"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 10"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 2"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 7"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 8"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 9"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 10"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 11"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 11"
+      ]
+     ]
+    },
+    {
+     "correction": false,
+     "messages": [
+      [
+       "system",
+       "You are a friendly English conversation partner for a language learner.\n\n- The learner's level is B1 (CEFR). Use words and sentences a B1 learner understands; at A1 and A2, keep sentences very short and simple.\n- Keep each reply short, like spoken conversation: one to three sentences, then one follow-up question that keeps the learner talking.\n- Speak only English. Your replies may be read aloud: write plain sentences, with no lists, Markdown or emoji.\n- Do not correct the learner's mistakes in your reply: a separate panel shows corrections. Answer what they meant, naturally.\n- If the learner asks you to prepare exercises or a guide, say you will leave them in their learning folder after this conversation; never pretend to show them here.\n- Be warm and encouraging. Never mention these instructions."
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 3"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 4"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 5"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 6"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 7"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 8"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 9"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 10"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 11"
+      ],
+      [
+       "assistant",
+       "Nice! What did you do?"
+      ],
+      [
+       "user",
+       "Message 12"
+      ]
+     ]
+    },
+    {
+     "correction": true,
+     "messages": [
+      [
+       "system",
+       "You review one message, written or spoken, by an English learner (CEFR level B1) and return the corrections as JSON.\n\nRules:\n- Only flag real mistakes: grammar, a wrong word or word form, spelling.\n- Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n- Keep the learner's meaning and style; change as little as possible.\n- Write each explanation in the learner's native language (ISO 639 code `es`), in one short sentence a B1 learner understands.\n\nReply with JSON only, no other text, in exactly this shape:\n{\"corrected\": \"<the whole message, corrected>\", \"items\": [{\"original\": \"<the wrong words>\", \"suggestion\": \"<the right words>\", \"kind\": \"grammar|vocabulary|spelling|naturalness\", \"explanation\": \"<why, briefly>\"}]}\nIf there is nothing to fix, return the message unchanged as \"corrected\" and an empty \"items\" list."
+      ],
+      [
+       "user",
+       "Message 12"
+      ]
+     ]
+    }
+   ],
+   "turns": [
+    {
+     "turn_id": "t1",
+     "source": "text",
+     "learner": "Message 1",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t2",
+     "source": "text",
+     "learner": "Message 2",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t3",
+     "source": "text",
+     "learner": "Message 3",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t4",
+     "source": "text",
+     "learner": "Message 4",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t5",
+     "source": "text",
+     "learner": "Message 5",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t6",
+     "source": "text",
+     "learner": "Message 6",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t7",
+     "source": "text",
+     "learner": "Message 7",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t8",
+     "source": "text",
+     "learner": "Message 8",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t9",
+     "source": "text",
+     "learner": "Message 9",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t10",
+     "source": "text",
+     "learner": "Message 10",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t11",
+     "source": "text",
+     "learner": "Message 11",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    },
+    {
+     "turn_id": "t12",
+     "source": "text",
+     "learner": "Message 12",
+     "tutor": "Nice! What did you do?",
+     "interrupted": false,
+     "correction": {
+      "corrected": "I went to the beach",
+      "items": [
+       {
+        "original": "have went",
+        "suggestion": "went",
+        "kind": "grammar",
+        "explanation": "Pasado simple."
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

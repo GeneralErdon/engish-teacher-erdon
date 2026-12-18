@@ -1,0 +1,29 @@
+# The Rust api (docs/superpowers/specs/2026-12-10-rust-api-design.md). The Tauri shell stays its
+# own workspace for now: its bundling and CI paths assume `apps/desktop/src-tauri/target`.
+[workspace]
+resolver = "3"
+members = ["packages/contracts", "packages/libyaml-events", "packages/os", "services/api"]
+exclude = ["apps/desktop/src-tauri", "packages/unsafe-libyaml"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["GeneralErdon"]
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+# Debug builds check multi-GB model downloads with SHA-256: optimised, or it takes minutes.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

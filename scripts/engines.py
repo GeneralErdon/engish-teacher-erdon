@@ -2,9 +2,9 @@
 
     uv run --no-project scripts/engines.py fetch --dest .engines [--platform P] [--only NAMES]
 
-`--only` takes a comma-separated list of llama, whisper and python (default: llama,whisper).
+`--only` takes a comma-separated list of llama and whisper (default: both).
 
-Each one lands in its own folder (`dest/llama/`, `dest/whisper/`, `dest/python/`), so the two
+Each one lands in its own folder (`dest/llama/`, `dest/whisper/`), so the two
 copies of the `ggml` libraries never mix. Archives are verified by SHA-256 and kept in
 `dest/.cache/`, so a second fetch downloads nothing. Standard library only.
 """
@@ -25,10 +25,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 type Platform = Literal["linux-x86_64", "windows-x86_64"]
-type Engine = Literal["llama", "whisper", "python"]
+type Engine = Literal["llama", "whisper"]
 
 PLATFORMS: tuple[Platform, ...] = ("linux-x86_64", "windows-x86_64")
-ENGINES: tuple[Engine, ...] = ("llama", "whisper", "python")
+ENGINES: tuple[Engine, ...] = ("llama", "whisper")
 REPO = Path(__file__).resolve().parents[1]
 ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".zip")
 _CHUNK = 1 << 20
@@ -93,8 +93,6 @@ def _marker(engine: Engine, platform: Platform) -> str:
             return "llama-server.exe" if windows else "llama-server"
         case "whisper":
             return "whisper-server.exe" if windows else "whisper-server"
-        case "python":
-            return "python.exe" if windows else "bin/python3"
 
 
 def _download(url: str, sha256: str, cache: Path) -> Path:
@@ -211,9 +209,7 @@ def main(argv: list[str]) -> int:
     fetching = commands.add_parser("fetch", help="download, verify and lay out the engines")
     fetching.add_argument("--dest", type=Path, required=True, help="e.g. .engines")
     fetching.add_argument("--platform", choices=PLATFORMS, help="default: this computer's")
-    fetching.add_argument(
-        "--only", default="llama,whisper", help="comma-separated: llama, whisper, python"
-    )
+    fetching.add_argument("--only", default="llama,whisper", help="comma-separated: llama, whisper")
     fetching.add_argument("--manifest", type=Path, default=REPO / "engines.toml")
     args = parser.parse_args(argv)
     only = [name.strip() for name in args.only.split(",") if name.strip()]

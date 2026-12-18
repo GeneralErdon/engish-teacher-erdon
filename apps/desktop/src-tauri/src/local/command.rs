@@ -1,6 +1,6 @@
-//! How the api is started: the bundled `CPython` in release builds, the repository's own
-//! environment (`uv run`) in debug builds. Either way it runs in the app's data folder, so
-//! nothing of the folder the app was opened from (a `.env`, a stray `random.py`) reaches it.
+//! How the api is started: the bundled `vt-api` in release builds, the repository's debug build
+//! in debug builds (`just desktop-local`). Either way it runs in the app's data folder, so
+//! nothing of the folder the app was opened from (a `.env`) reaches it.
 
 use std::path::{Path, PathBuf};
 
@@ -10,42 +10,37 @@ pub struct ApiCommand {
     pub current_dir: PathBuf,
 }
 
-/// `<resources>/backend/python/…/python -I -X utf8 -B -m vt_api`: isolated from the user's
-/// Python settings and site-packages (`-I`), UTF-8 (`-X utf8`), no bytecode written (`-B`).
+/// `<resources>/backend/vt-api` (`vt-api.exe` on Windows), with no arguments.
 #[must_use]
 pub fn bundled(resource_dir: &Path, work_dir: &Path) -> ApiCommand {
-    let python = resource_dir.join("backend").join("python");
-    let program = if cfg!(windows) {
-        python.join("python.exe")
-    } else {
-        python.join("bin").join("python3")
-    };
     ApiCommand {
-        program,
-        args: ["-I", "-X", "utf8", "-B", "-m", "vt_api"]
-            .map(str::to_owned)
-            .to_vec(),
+        program: resource_dir.join("backend").join(executable()),
+        args: Vec::new(),
         current_dir: work_dir.to_path_buf(),
     }
 }
 
-/// `uv run --project <repo> vt-api` (`just desktop-local`).
+/// `configured` (`VT_DEV_API_BIN`, which `just desktop-local` sets from `cargo metadata` after
+/// building it), else `<repo>/target/debug/vt-api`, with no arguments.
 #[must_use]
-pub fn from_repository(repo: &Path, work_dir: &Path) -> ApiCommand {
+pub fn from_repository(repo: &Path, work_dir: &Path, configured: Option<PathBuf>) -> ApiCommand {
     ApiCommand {
-        program: PathBuf::from("uv"),
-        args: vec![
-            "run".to_owned(),
-            "--project".to_owned(),
-            repo.to_string_lossy().into_owned(),
-            "vt-api".to_owned(),
-        ],
+        program: configured.unwrap_or_else(|| repo.join("target").join("debug").join(executable())),
+        args: Vec::new(),
         current_dir: work_dir.to_path_buf(),
     }
 }
 
-/// The inherited variables the api must not see: every `VT_*`, in any case (its settings read
-/// them case-insensitively). The app gives it its own.
+fn executable() -> &'static str {
+    if cfg!(windows) {
+        "vt-api.exe"
+    } else {
+        "vt-api"
+    }
+}
+
+/// The inherited variables the api must not see: every `VT_*`, in any case (its settings read them
+/// case-insensitively). The app gives it its own.
 #[must_use]
 pub fn foreign_variables(inherited: impl IntoIterator<Item = String>) -> Vec<String> {
     inherited

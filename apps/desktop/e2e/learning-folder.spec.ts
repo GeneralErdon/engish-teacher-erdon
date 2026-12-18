@@ -1,15 +1,13 @@
-import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { promisify } from 'node:util'
 
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 
 import type { components } from '../src/generated/api.js'
-import { repoRoot } from './stack.js'
+import { snapshot, type Folder } from './folder-snapshot.js'
 import {
   journal,
   jsonBody,
@@ -30,8 +28,8 @@ import {
  * `stack.ts`) when the learner leaves; the note-taker then completes it and makes study material;
  * Settings moves the folder and reports what the note-taker could not do.
  *
- * - The flows read and write the folder's files as the learner's editor would, through
- *   `services/api/tests/folder_snapshot.py` (the e2e has no YAML reader of its own).
+ * - The flows read and write the folder's files as the learner's editor would: they read them
+ *   with `folder-snapshot.ts`, independently of the api's own code.
  * - The conversation and its corrections run on the environment's provider (`/env/v1`). Notes
  *   and Material have their own mocked providers (`/notes/v1`, `/material/v1`), each answering
  *   only its own key and model, so the note-taker never waits on an open conversation's provider.
@@ -61,7 +59,6 @@ const NOTE_TAKER_TIMEOUT_MS = 20_000
 /** Long enough never to fire on a working note-taker; a broken one fails instead of hanging. */
 const POLL_MS = 100
 
-const SNAPSHOT = path.join(repoRoot, 'services', 'api', 'tests', 'folder_snapshot.py')
 const DAY_MS = 24 * 60 * 60 * 1000
 
 // ---------------------------------------------------------------- the mocked providers
@@ -280,7 +277,7 @@ test('a conversation is saved when the learner leaves, then the note-taker compl
   // Saved first: the whole conversation is on disk before the Notes model has answered.
   const saved = await eventually(
     'saved note',
-    async () => notesIn(await readFolder(folder))[0],
+    async () => notesIn(await snapshot(folder))[0],
     () => diagnosis(request),
   )
   expect(saved.path).toMatch(/^sessions\/\d{4}-\d{2}-\d{2}-\d{4}\.md$/)
@@ -304,7 +301,7 @@ test('a conversation is saved when the learner leaves, then the note-taker compl
   const done = await eventually(
     'completed note',
     async () => {
-      const read = await readFolder(folder)
+      const read = await snapshot(folder)
       const [note] = notesIn(read)
       const finished = note?.meta.notes === 'done'
       return finished && stateIn(read)?.agent_focus === notes.progress.focus ? read : undefined
@@ -399,7 +396,7 @@ test('material asked for in the conversation is made, and nothing else with the 
   await eventually(
     'requested exercises',
     async () => {
-      const read = await readFolder(folder)
+      const read = await snapshot(folder)
       const made = stateIn(read)?.created.some((created) => created.path === file)
       return made && stateIn(read)?.requests.length === 0 ? read : undefined
     },
@@ -415,7 +412,7 @@ test('material asked for in the conversation is made, and nothing else with the 
   const read = await eventually(
     'second set',
     async () => {
-      const now = await readFolder(folder)
+      const now = await snapshot(folder)
       return stateIn(now)?.items.length === 10 && stateIn(now)?.requests.length === 0
         ? now
         : undefined
@@ -507,7 +504,7 @@ test('automatic material for a mistake that keeps coming back', async ({ page, r
   const read = await eventually(
     'automatic exercises',
     async () => {
-      const now = await readFolder(folder)
+      const now = await snapshot(folder)
       return stateIn(now)?.created.some((created) => created.path === file) ? now : undefined
     },
     () => diagnosis(request),
@@ -567,7 +564,7 @@ test("the learner's edits win", async ({ page, request }) => {
   const made = await eventually(
     'requested exercises',
     async () => {
-      const now = await readFolder(folder)
+      const now = await snapshot(folder)
       const state = stateIn(now)
       return state?.created.length === 2 && state.requests.length === 0 ? now : undefined
     },
@@ -673,7 +670,7 @@ test("the learner's edits win", async ({ page, request }) => {
   const after = await eventually(
     'automatic exercises for the other mistake',
     async () => {
-      const now = await readFolder(folder)
+      const now = await snapshot(folder)
       const state = stateIn(now)
       return state?.created.some((created) => created.path === 'exercises/word-order.md')
         ? now
@@ -766,18 +763,18 @@ test('Settings: another folder, the plain-text notice, and a note-taker that fai
   const failed = await eventually(
     'failed Notes pass in the new folder',
     async () => {
-      const [note] = notesIn(await readFolder(other))
+      const [note] = notesIn(await snapshot(other))
       return note && note.meta.notes_attempts >= 1 ? note : undefined
     },
     () => diagnosis(request, [other]),
   )
   // Keys first: a failing assertion below prints what it got, and that must never be a key.
-  expect(keysIn(await readFolder(other))).toEqual([])
+  expect(keysIn(await snapshot(other))).toEqual([])
   expect(failed.meta).toMatchObject({ notes: 'pending', notes_attempts: 1 })
   expect(failed.meta.notes_error).toContain('The provider failed (HTTP 500)')
   expect(failed.meta.notes_error).toContain('[API key]')
   expect(failed.body).toContain(`**You:** ${turn.text}\n`)
-  expect(notesIn(await readFolder(folder))).toEqual([]) // nothing in the old one
+  expect(notesIn(await snapshot(folder))).toEqual([]) // nothing in the old one
   const view = await notebook(request)
   expect(keysIn({ 'GET /v1/notebook': { text: JSON.stringify(view) } })).toEqual([])
   expect(view).toMatchObject({ folder: other, pending_notes: 1, pending_requests: 0 })
@@ -844,16 +841,6 @@ const learningFolder = (page: Page) => page.getByRole('region', { name: 'Learnin
 
 // ---------------------------------------------------------------- the learning folder
 
-/** A file as `folder_snapshot.py` reads it. */
-interface FolderFile {
-  text: string
-  meta?: Record<string, unknown> | null
-  body?: string
-  json?: unknown
-}
-/** Every file of a folder, by relative path. */
-type Folder = Partial<Record<string, FolderFile>>
-
 interface SessionMeta {
   type: string
   notes: 'pending' | 'done'
@@ -878,17 +865,6 @@ interface State {
   items: { id: string; path: string; verdict: 'right' | 'wrong' | null }[]
   requests: { id: string; text: string }[]
   agent_focus: string | null
-}
-
-const execFileAsync = promisify(execFile)
-
-async function readFolder(root: string): Promise<Folder> {
-  const { stdout } = await execFileAsync(
-    'uv',
-    ['run', '--project', repoRoot, 'python', SNAPSHOT, root],
-    { maxBuffer: 64 * 1024 * 1024 },
-  )
-  return JSON.parse(stdout) as Folder
 }
 
 const files = (read: Folder) => Object.keys(read).sort()
@@ -1018,7 +994,7 @@ async function eventually<T>(
  * keys: the view redacts them, and the calls are prompts, paths and models. */
 async function diagnosis(request: APIRequestContext, more: string[] = []) {
   const folders = await Promise.all(
-    [folder, ...more].map(async (root) => [root, files(await readFolder(root))] as const),
+    [folder, ...more].map(async (root) => [root, files(await snapshot(root))] as const),
   )
   return {
     view: await notebook(request),

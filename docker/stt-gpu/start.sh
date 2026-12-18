@@ -2,7 +2,7 @@
 # Starts whisper.cpp's server on the model VT_STT_GPU_MODEL ("org/name/file", as in the Hugging Face
 # cache the api shares: /models/models--<org>--<name>/snapshots/<revision>/<file>).
 # The api asks the server to load other models later, so this only picks the first one.
-# MODELS_ROOT and WHISPER_SERVER exist for the test (services/api/tests/unit/test_stt_gpu_start.py).
+# MODELS_ROOT and WHISPER_SERVER exist for the test (scripts/tests/test_stt_gpu_start.py).
 set -eu
 
 model="${VT_STT_GPU_MODEL:-ggerganov/whisper.cpp/ggml-small.en-q8_0.bin}"

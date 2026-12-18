@@ -1,0 +1,514 @@
+{
+  "unicode_version": "16.0.0",
+  "presets": [
+    {
+      "kind": "ollama",
+      "label": "Ollama",
+      "description": "Open models running on this computer with Ollama. Free and private.",
+      "protocol": "ollama",
+      "default_base_url": "http://localhost:11434",
+      "base_url_hint": "From the Docker api, use http://host.docker.internal:11434",
+      "api_key": "optional",
+      "api_key_url": null,
+      "suggested_model": ""
+    },
+    {
+      "kind": "ollama_cloud",
+      "label": "Ollama Cloud",
+      "description": "Large open models hosted by Ollama. Free tier with usage limits.",
+      "protocol": "ollama",
+      "default_base_url": "https://ollama.com",
+      "base_url_hint": "https://ollama.com",
+      "api_key": "required",
+      "api_key_url": "https://ollama.com/settings/keys",
+      "suggested_model": ""
+    },
+    {
+      "kind": "openai",
+      "label": "OpenAI",
+      "description": "GPT models through the OpenAI API. Paid per token.",
+      "protocol": "openai",
+      "default_base_url": "https://api.openai.com/v1",
+      "base_url_hint": "Ends in /v1",
+      "api_key": "required",
+      "api_key_url": "https://platform.openai.com/api-keys",
+      "suggested_model": ""
+    },
+    {
+      "kind": "anthropic",
+      "label": "Anthropic",
+      "description": "Claude models through the Anthropic API. Paid per token.",
+      "protocol": "anthropic",
+      "default_base_url": "https://api.anthropic.com",
+      "base_url_hint": "Without /v1",
+      "api_key": "required",
+      "api_key_url": "https://platform.claude.com/settings/keys",
+      "suggested_model": "claude-opus-5-5"
+    },
+    {
+      "kind": "gemini",
+      "label": "Google Gemini",
+      "description": "Gemini models through Google AI Studio. Free tier with usage limits.",
+      "protocol": "openai",
+      "default_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "base_url_hint": "Gemini's OpenAI-compatible endpoint",
+      "api_key": "required",
+      "api_key_url": "https://aistudio.google.com/apikey",
+      "suggested_model": "gemini-3.8-flash"
+    },
+    {
+      "kind": "openai_compatible",
+      "label": "OpenAI-compatible",
+      "description": "Any server that speaks the OpenAI Chat Completions API: llama.cpp, LM Studio, vLLM, OpenRouter, Groq...",
+      "protocol": "openai",
+      "default_base_url": "",
+      "base_url_hint": "Usually ends in /v1, e.g. http://localhost:1234/v1 for LM Studio",
+      "api_key": "optional",
+      "api_key_url": null,
+      "suggested_model": ""
+    },
+    {
+      "kind": "anthropic_compatible",
+      "label": "Anthropic-compatible",
+      "description": "Any server that speaks the Anthropic Messages API.",
+      "protocol": "anthropic",
+      "default_base_url": "",
+      "base_url_hint": "The base URL the provider gives for Anthropic clients, without /v1",
+      "api_key": "optional",
+      "api_key_url": null,
+      "suggested_model": ""
+    }
+  ],
+  "names": [
+    {
+      "first": "Straße",
+      "second": "STRASSE",
+      "casefold_equal": true,
+      "on_add": "A provider named STRASSE already exists.",
+      "on_rename": "A provider named STRASSE already exists."
+    },
+    {
+      "first": "STRAẞE",
+      "second": "strasse",
+      "casefold_equal": true,
+      "on_add": "A provider named strasse already exists.",
+      "on_rename": "A provider named strasse already exists."
+    },
+    {
+      "first": "Straße",
+      "second": "STRAẞE",
+      "casefold_equal": true,
+      "on_add": "A provider named STRAẞE already exists.",
+      "on_rename": "A provider named STRAẞE already exists."
+    },
+    {
+      "first": "ß",
+      "second": "s",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "σίσυφος",
+      "second": "σίσυφοσ",
+      "casefold_equal": true,
+      "on_add": "A provider named σίσυφοσ already exists.",
+      "on_rename": "A provider named σίσυφοσ already exists."
+    },
+    {
+      "first": "Σίσυφος",
+      "second": "ΣΊΣΥΦΟΣ",
+      "casefold_equal": true,
+      "on_add": "A provider named ΣΊΣΥΦΟΣ already exists.",
+      "on_rename": "A provider named ΣΊΣΥΦΟΣ already exists."
+    },
+    {
+      "first": "ὈΔΥΣΣΕΎΣ",
+      "second": "ὀδυσσεύς",
+      "casefold_equal": true,
+      "on_add": "A provider named ὀδυσσεύς already exists.",
+      "on_rename": "A provider named ὀδυσσεύς already exists."
+    },
+    {
+      "first": "İstanbul",
+      "second": "istanbul",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "İstanbul",
+      "second": "i̇stanbul",
+      "casefold_equal": true,
+      "on_add": "A provider named i̇stanbul already exists.",
+      "on_rename": "A provider named i̇stanbul already exists."
+    },
+    {
+      "first": "ISTANBUL",
+      "second": "ıstanbul",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "ǅemal",
+      "second": "ǆemal",
+      "casefold_equal": true,
+      "on_add": "A provider named ǆemal already exists.",
+      "on_rename": "A provider named ǆemal already exists."
+    },
+    {
+      "first": "ǄEMAL",
+      "second": "ǅemal",
+      "casefold_equal": true,
+      "on_add": "A provider named ǅemal already exists.",
+      "on_rename": "A provider named ǅemal already exists."
+    },
+    {
+      "first": "ǅemal",
+      "second": "džemal",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "Ǳ",
+      "second": "dz",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "ﬁle",
+      "second": "FILE",
+      "casefold_equal": true,
+      "on_add": "A provider named FILE already exists.",
+      "on_rename": "A provider named FILE already exists."
+    },
+    {
+      "first": "ﬃ",
+      "second": "FFI",
+      "casefold_equal": true,
+      "on_add": "A provider named FFI already exists.",
+      "on_rename": "A provider named FFI already exists."
+    },
+    {
+      "first": "Kelvin",
+      "second": "Kelvin",
+      "casefold_equal": true,
+      "on_add": "A provider named Kelvin already exists.",
+      "on_rename": "A provider named Kelvin already exists."
+    },
+    {
+      "first": "µ-law",
+      "second": "Μ-LAW",
+      "casefold_equal": true,
+      "on_add": "A provider named Μ-LAW already exists.",
+      "on_rename": "A provider named Μ-LAW already exists."
+    },
+    {
+      "first": "ſtar",
+      "second": "STAR",
+      "casefold_equal": true,
+      "on_add": "A provider named STAR already exists.",
+      "on_rename": "A provider named STAR already exists."
+    },
+    {
+      "first": "ŉ",
+      "second": "ʼN",
+      "casefold_equal": true,
+      "on_add": "A provider named ʼN already exists.",
+      "on_rename": "A provider named ʼN already exists."
+    },
+    {
+      "first": "և",
+      "second": "ԵՒ",
+      "casefold_equal": true,
+      "on_add": "A provider named ԵՒ already exists.",
+      "on_rename": "A provider named ԵՒ already exists."
+    },
+    {
+      "first": "ᾼ",
+      "second": "ΑΙ",
+      "casefold_equal": true,
+      "on_add": "A provider named ΑΙ already exists.",
+      "on_rename": "A provider named ΑΙ already exists."
+    },
+    {
+      "first": "ΐ",
+      "second": "ΐ",
+      "casefold_equal": true,
+      "on_add": "A provider named ΐ already exists.",
+      "on_rename": "A provider named ΐ already exists."
+    },
+    {
+      "first": "ᏣᎳᎩ",
+      "second": "ꮳꮃꭹ",
+      "casefold_equal": true,
+      "on_add": "A provider named ꮳꮃꭹ already exists.",
+      "on_rename": "A provider named ꮳꮃꭹ already exists."
+    },
+    {
+      "first": "café",
+      "second": "café",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "CAFÉ",
+      "second": "café",
+      "casefold_equal": true,
+      "on_add": "A provider named café already exists.",
+      "on_rename": "A provider named café already exists."
+    },
+    {
+      "first": "Home",
+      "second": "home",
+      "casefold_equal": true,
+      "on_add": "A provider named home already exists.",
+      "on_rename": "A provider named home already exists."
+    },
+    {
+      "first": "Home",
+      "second": "Hom",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "STRASSE",
+      "second": "Straße",
+      "casefold_equal": true,
+      "on_add": "A provider named Straße already exists.",
+      "on_rename": "A provider named Straße already exists."
+    },
+    {
+      "first": "ss",
+      "second": "ß",
+      "casefold_equal": true,
+      "on_add": "A provider named ß already exists.",
+      "on_rename": "A provider named ß already exists."
+    },
+    {
+      "first": "SS",
+      "second": "ẞ",
+      "casefold_equal": true,
+      "on_add": "A provider named ẞ already exists.",
+      "on_rename": "A provider named ẞ already exists."
+    },
+    {
+      "first": "k",
+      "second": "K",
+      "casefold_equal": true,
+      "on_add": "A provider named K already exists.",
+      "on_rename": "A provider named K already exists."
+    },
+    {
+      "first": "K",
+      "second": "K",
+      "casefold_equal": true,
+      "on_add": "A provider named K already exists.",
+      "on_rename": "A provider named K already exists."
+    },
+    {
+      "first": "Kelvin",
+      "second": "KELVIN",
+      "casefold_equal": true,
+      "on_add": "A provider named KELVIN already exists.",
+      "on_rename": "A provider named KELVIN already exists."
+    },
+    {
+      "first": "s",
+      "second": "ſ",
+      "casefold_equal": true,
+      "on_add": "A provider named ſ already exists.",
+      "on_rename": "A provider named ſ already exists."
+    },
+    {
+      "first": "S",
+      "second": "ſ",
+      "casefold_equal": true,
+      "on_add": "A provider named ſ already exists.",
+      "on_rename": "A provider named ſ already exists."
+    },
+    {
+      "first": "FILE",
+      "second": "ﬁle",
+      "casefold_equal": true,
+      "on_add": "A provider named ﬁle already exists.",
+      "on_rename": "A provider named ﬁle already exists."
+    },
+    {
+      "first": "st",
+      "second": "ﬆ",
+      "casefold_equal": true,
+      "on_add": "A provider named ﬆ already exists.",
+      "on_rename": "A provider named ﬆ already exists."
+    },
+    {
+      "first": "i",
+      "second": "İ",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "I",
+      "second": "ı",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null
+    },
+    {
+      "first": "Ɤ",
+      "second": "ɤ",
+      "casefold_equal": true,
+      "on_add": "A provider named ɤ already exists.",
+      "on_rename": "A provider named ɤ already exists."
+    },
+    {
+      "first": "Ᲊ",
+      "second": "ᲊ",
+      "casefold_equal": true,
+      "on_add": "A provider named ᲊ already exists.",
+      "on_rename": "A provider named ᲊ already exists."
+    },
+    {
+      "first": "𐵐",
+      "second": "𐵰",
+      "casefold_equal": true,
+      "on_add": "A provider named 𐵰 already exists.",
+      "on_rename": "A provider named 𐵰 already exists."
+    },
+    {
+      "first": "꟎",
+      "second": "꟏",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null,
+      "rust_follows_unicode": "17.0.0"
+    },
+    {
+      "first": "꟝",
+      "second": "ɷ",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null,
+      "rust_follows_unicode": "17.0.0"
+    },
+    {
+      "first": "𖺠",
+      "second": "𖺻",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null,
+      "rust_follows_unicode": "17.0.0"
+    },
+    {
+      "first": "𝾕",
+      "second": "SS",
+      "casefold_equal": false,
+      "on_add": null,
+      "on_rename": null,
+      "rust_follows_unicode": "17.0.0"
+    }
+  ],
+  "hints": [
+    {
+      "value": "",
+      "api_key_set": false,
+      "api_key_hint": null
+    },
+    {
+      "value": "fake123",
+      "api_key_set": true,
+      "api_key_hint": null
+    },
+    {
+      "value": "kkkkkkkwxyz",
+      "api_key_set": true,
+      "api_key_hint": null
+    },
+    {
+      "value": "kkkkkkkkwxyz",
+      "api_key_set": true,
+      "api_key_hint": "…wxyz"
+    },
+    {
+      "value": "sk-test-0000-1111",
+      "api_key_set": true,
+      "api_key_hint": "…1111"
+    },
+    {
+      "value": "sk-test-0000-1111  ",
+      "api_key_set": true,
+      "api_key_hint": "…11  "
+    },
+    {
+      "value": "ключ-ключ-1",
+      "api_key_set": true,
+      "api_key_hint": null
+    },
+    {
+      "value": "ключ-ключ-12",
+      "api_key_set": true,
+      "api_key_hint": "…ч-12"
+    },
+    {
+      "value": "ñññññññ",
+      "api_key_set": true,
+      "api_key_hint": null
+    },
+    {
+      "value": "🔑🔑🔑",
+      "api_key_set": true,
+      "api_key_hint": null
+    },
+    {
+      "value": "🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑",
+      "api_key_set": true,
+      "api_key_hint": "…🔑🔑🔑🔑"
+    },
+    {
+      "value": "cafécafécafé",
+      "api_key_set": true,
+      "api_key_hint": "…afé"
+    },
+    {
+      "value": "👩‍💻👩‍💻👩‍💻👩‍💻",
+      "api_key_set": true,
+      "api_key_hint": "…💻👩‍💻"
+    }
+  ],
+  "environment_urls": [
+    {
+      "given": "http://llm:8080/v1",
+      "kept": "http://llm:8080/v1"
+    },
+    {
+      "given": "http://llm:8080/v1/",
+      "kept": "http://llm:8080/v1"
+    },
+    {
+      "given": "http://llm:8080/v1///",
+      "kept": "http://llm:8080/v1"
+    },
+    {
+      "given": "http://llm:8080//v1//",
+      "kept": "http://llm:8080//v1"
+    },
+    {
+      "given": "http://llm:8080/v1/ ",
+      "kept": "http://llm:8080/v1/ "
+    },
+    {
+      "given": "/",
+      "kept": ""
+    },
+    {
+      "given": "",
+      "kept": ""
+    }
+  ]
+}

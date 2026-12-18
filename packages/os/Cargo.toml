@@ -1,0 +1,27 @@
+[package]
+name = "vt-os"
+description = "The voice-tutor api's OS calls that need unsafe: an engine's death signal on Linux, and Windows' memory status."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+process-wrap = { version = "=10.0.1", default-features = false, features = ["tokio1"] }
+tokio = { version = "=1.54.1", features = ["process"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "=0.31.4", features = ["process", "signal", "feature"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+# The workspace's lints, with unsafe code denied (not forbidden) so that the two modules that
+# need it can allow it: `pre_exec` and every Win32 call are `unsafe fn`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

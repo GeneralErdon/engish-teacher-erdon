@@ -63,8 +63,6 @@ fn linux_folders_become_the_api_environment_in_order() {
                 "/home/learner/.local/share/io.github.generalerdon.voicetutor/models"
             ),
             ("VT_KEYRING", "true"),
-            ("PYTHONUTF8", "1"),
-            ("PYTHONDONTWRITEBYTECODE", "1"),
         ])
     );
 }
@@ -151,8 +149,6 @@ fn a_windows_profile_with_spaces_and_accents_becomes_the_api_environment_in_orde
                 r"C:\Users\José Pérez\AppData\Roaming\io.github.generalerdon.voicetutor\models"
             ),
             ("VT_KEYRING", "true"),
-            ("PYTHONUTF8", "1"),
-            ("PYTHONDONTWRITEBYTECODE", "1"),
         ])
     );
 }
@@ -225,6 +221,35 @@ fn only_vt_port_depends_on_the_port() {
         .map(|(a, _)| a.0.as_str())
         .collect();
     assert_eq!(differing, ["VT_PORT"]);
+}
+
+/// The api is no longer Python: `PYTHONUTF8` and `PYTHONDONTWRITEBYTECODE` are gone, and the
+/// other variables keep their order.
+#[test]
+fn the_api_environment_names_no_python_variable() {
+    let environment = api_environment(&paths_in(&std::env::temp_dir().join("voice-tutor")), 8080);
+    let names: Vec<&str> = environment.iter().map(|(name, _)| name.as_str()).collect();
+
+    assert_eq!(
+        names,
+        [
+            "VT_HOST",
+            "VT_PORT",
+            "VT_LOCAL_ENGINES_DIR",
+            "VT_LOG_DIR",
+            "VT_NOTES_DIR",
+            "VT_DATABASE_URL",
+            "VT_SECRET_KEY_FILE",
+            "VT_SPEECH_MODELS_DIR",
+            "VT_KEYRING",
+        ]
+    );
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.to_ascii_uppercase().starts_with("PYTHON")),
+        "{names:?}"
+    );
 }
 
 // --- database_url ---

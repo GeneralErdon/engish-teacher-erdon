@@ -1,0 +1,4080 @@
+{
+  "downloads": {
+    "nested_files": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "voice-tutor-tests/nested"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "voice-tutor-tests/nested"
+      ],
+      "resumable": true,
+      "scan": [
+        {
+          "folder": "models--voice-tutor-tests--nested",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "voice-tutor-tests/nested",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "ecbc6a9ad86f56009c401c5b411ae10439569a4f",
+              "files": [
+                {
+                  "blob_path": "models--voice-tutor-tests--nested/blobs/880148eefaf1a2373dfed4b5cc97f00bf62b3f16898a4fee2a363e6621f80c2c",
+                  "file_name": "model.bin",
+                  "file_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/model.bin",
+                  "size_on_disk": 600
+                },
+                {
+                  "blob_path": "models--voice-tutor-tests--nested/blobs/99f472bd69e204b158462b4a9f2127c2ba0063215deac66a87809192aa4f0569",
+                  "file_name": "af.bin",
+                  "file_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices/af.bin",
+                  "size_on_disk": 450
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+            }
+          ]
+        }
+      ],
+      "symlinks": true,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/blobs/880148eefaf1a2373dfed4b5cc97f00bf62b3f16898a4fee2a363e6621f80c2c",
+          "sha256": "880148eefaf1a2373dfed4b5cc97f00bf62b3f16898a4fee2a363e6621f80c2c",
+          "size": 600,
+          "text": "model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model "
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/blobs/99f472bd69e204b158462b4a9f2127c2ba0063215deac66a87809192aa4f0569",
+          "sha256": "99f472bd69e204b158462b4a9f2127c2ba0063215deac66a87809192aa4f0569",
+          "size": 450,
+          "text": "af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice "
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/refs/main",
+          "sha256": "ff1da6b1828b1306281bf57f515cb612e0657c03ca66d2bffc36caec7211efb1",
+          "size": 40,
+          "text": "ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/model.bin",
+          "target": "../../blobs/880148eefaf1a2373dfed4b5cc97f00bf62b3f16898a4fee2a363e6621f80c2c"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices/af.bin",
+          "target": "../../../blobs/99f472bd69e204b158462b4a9f2127c2ba0063215deac66a87809192aa4f0569"
+        }
+      ]
+    },
+    "nested_files_moved": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "voice-tutor-tests/nested"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "voice-tutor-tests/nested"
+      ],
+      "resumable": true,
+      "scan": [
+        {
+          "folder": "models--voice-tutor-tests--nested",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "voice-tutor-tests/nested",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "ecbc6a9ad86f56009c401c5b411ae10439569a4f",
+              "files": [
+                {
+                  "blob_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/model.bin",
+                  "file_name": "model.bin",
+                  "file_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/model.bin",
+                  "size_on_disk": 600
+                },
+                {
+                  "blob_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices/af.bin",
+                  "file_name": "af.bin",
+                  "file_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices/af.bin",
+                  "size_on_disk": 450
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+            }
+          ]
+        }
+      ],
+      "symlinks": false,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/blobs"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/refs/main",
+          "sha256": "ff1da6b1828b1306281bf57f515cb612e0657c03ca66d2bffc36caec7211efb1",
+          "size": 40,
+          "text": "ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/model.bin",
+          "sha256": "880148eefaf1a2373dfed4b5cc97f00bf62b3f16898a4fee2a363e6621f80c2c",
+          "size": 600,
+          "text": "model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model model "
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/snapshots/ecbc6a9ad86f56009c401c5b411ae10439569a4f/voices/af.bin",
+          "sha256": "99f472bd69e204b158462b4a9f2127c2ba0063215deac66a87809192aa4f0569",
+          "size": 450,
+          "text": "af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice af-voice "
+        }
+      ]
+    },
+    "single_file": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin"
+      ],
+      "resumable": true,
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "5ba63c0bcc03ca194ba05d270f40767762a20656",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+                  "file_name": "ggml-base.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+                  "size_on_disk": 1536
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656"
+            }
+          ]
+        }
+      ],
+      "symlinks": true,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+          "sha256": "9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+          "size": 1536
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "502109a7ce5ba3a85a6cdf4333ff6cfe0942b2bc2a8cf478d224bc7b70785f6b",
+          "size": 40,
+          "text": "5ba63c0bcc03ca194ba05d270f40767762a20656"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+          "target": "../../blobs/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3"
+        }
+      ]
+    },
+    "single_file_moved": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin"
+      ],
+      "resumable": true,
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "5ba63c0bcc03ca194ba05d270f40767762a20656",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+                  "file_name": "ggml-base.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+                  "size_on_disk": 1536
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656"
+            }
+          ]
+        }
+      ],
+      "symlinks": false,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "502109a7ce5ba3a85a6cdf4333ff6cfe0942b2bc2a8cf478d224bc7b70785f6b",
+          "size": 40,
+          "text": "5ba63c0bcc03ca194ba05d270f40767762a20656"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+          "sha256": "9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+          "size": 1536
+        }
+      ]
+    },
+    "snapshot_download": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "ggml-org/Kokoro-82M-GGUF",
+        "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin"
+      ],
+      "resumable": false,
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "5ba63c0bcc03ca194ba05d270f40767762a20656",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+                  "file_name": "ggml-base.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+                  "size_on_disk": 1536
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656"
+            }
+          ]
+        },
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 2048
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 1400
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+            }
+          ]
+        }
+      ],
+      "symlinks": true,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": ".locks"
+        },
+        {
+          "kind": "dir",
+          "path": ".locks/models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "file",
+          "path": ".locks/models--ggerganov--whisper.cpp/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3.lock",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "text": ""
+        },
+        {
+          "kind": "dir",
+          "path": ".locks/models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "file",
+          "path": ".locks/models--ggml-org--Kokoro-82M-GGUF/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08.lock",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "text": ""
+        },
+        {
+          "kind": "file",
+          "path": ".locks/models--ggml-org--Kokoro-82M-GGUF/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931.lock",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "text": ""
+        },
+        {
+          "kind": "file",
+          "path": "CACHEDIR.TAG",
+          "sha256": "f6572428f6d5e1575e73a1502895a8731f10757dfbb634909c6e154b849af91d",
+          "size": 191,
+          "text": "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by huggingface_hub.\n# For information about cache directory tags, see:\n#\thttps://bford.info/cachedir/\n"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+          "sha256": "9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+          "size": 1536
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "502109a7ce5ba3a85a6cdf4333ff6cfe0942b2bc2a8cf478d224bc7b70785f6b",
+          "size": 40,
+          "text": "5ba63c0bcc03ca194ba05d270f40767762a20656"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/5ba63c0bcc03ca194ba05d270f40767762a20656/ggml-base.en-q8_0.bin",
+          "target": "../../blobs/9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/trees"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/trees/5ba63c0bcc03ca194ba05d270f40767762a20656.json",
+          "sha256": "0e738b60ce2194aa18bb23effd4db2635fa6d55c979760d8a3d17a755b637d2e",
+          "size": 468,
+          "text": "{\n \"format_version\": 1,\n \"files\": {\n  \"ggml-base.en-q8_0.bin\": {\n   \"size\": 1536,\n   \"blob_id\": \"3f992dced5f787281d2a4c5a3c1aa1a47c2e08fb\",\n   \"lfs_sha256\": \"9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3\",\n   \"lfs_size\": 1536\n  },\n  \"ggml-small.en-q8_0.bin\": {\n   \"size\": 1800,\n   \"blob_id\": \"c75d04fa5d62f2c7a416d95ecc345971cedc738d\",\n   \"lfs_sha256\": \"a98583607133af3456b27da10267d024ab55d5bcb887f01939e6fa85d1b641eb\",\n   \"lfs_size\": 1800\n  }\n }\n}"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "sha256": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "size": 2048
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+          "sha256": "405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+          "size": 1400
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "b95b094f54490d068aeb1f75de0a148e0d2f79d60498eb387d5b63bdf3be4bed",
+          "size": 40,
+          "text": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/trees"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/trees/21102f83aebcd4a79a314d9eeabca50ccd5b6b32.json",
+          "sha256": "78400a15d9c041e915d0dfe07269ead941be9f31e7d4c0306a203824c586d7eb",
+          "size": 470,
+          "text": "{\n \"format_version\": 1,\n \"files\": {\n  \"Kokoro-82M-F32.gguf\": {\n   \"size\": 2048,\n   \"blob_id\": \"e57fd5b4e8e07e39a62591e0851986e97116111c\",\n   \"lfs_sha256\": \"10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08\",\n   \"lfs_size\": 2048\n  },\n  \"mmproj-Kokoro-82M-F16.gguf\": {\n   \"size\": 1400,\n   \"blob_id\": \"66ac90f729bb85a3e2efc0951f6bcc07624ccc8e\",\n   \"lfs_sha256\": \"405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931\",\n   \"lfs_size\": 1400\n  }\n }\n}"
+        }
+      ]
+    },
+    "whole_repository": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "ggml-org/Kokoro-82M-GGUF"
+      ],
+      "resumable": true,
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 2048
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 1400
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+            }
+          ]
+        }
+      ],
+      "symlinks": true,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "sha256": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "size": 2048
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+          "sha256": "405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+          "size": 1400
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "b95b094f54490d068aeb1f75de0a148e0d2f79d60498eb387d5b63bdf3be4bed",
+          "size": 40,
+          "text": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931"
+        }
+      ]
+    },
+    "whole_repository_moved": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "models": [
+        "ggml-org/Kokoro-82M-GGUF"
+      ],
+      "resumable": true,
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 2048
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 1400
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+            }
+          ]
+        }
+      ],
+      "symlinks": false,
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "b95b094f54490d068aeb1f75de0a148e0d2f79d60498eb387d5b63bdf3be4bed",
+          "size": 40,
+          "text": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/Kokoro-82M-F32.gguf",
+          "sha256": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "size": 2048
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/21102f83aebcd4a79a314d9eeabca50ccd5b6b32/mmproj-Kokoro-82M-F16.gguf",
+          "sha256": "405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+          "size": 1400
+        }
+      ]
+    }
+  },
+  "hub": {
+    "ggerganov/whisper.cpp": {
+      "commit": "5ba63c0bcc03ca194ba05d270f40767762a20656",
+      "files": {
+        "ggml-base.en-q8_0.bin": {
+          "hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9a8a7a6a5a4a3a2a1a09f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9a8a7a6a5a4a3a2a1a09f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9a8a7a6a5a4a3a2a1a09f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9a8a7a6a5a4a3a2a1a09f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9a8a7a6a5a4a3a2a1a09f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1c0bfbebdbcbbbab9b8b7b6b5b4b3b2b1b0afaeadacabaaa9a8a7a6a5a4a3a2a1a09f9e9d9c9b9a999897969594939291908f8e8d8c8b8a898887868584838281807f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100",
+          "sha256": "9cd6abc5ae43a247bb196344a6b7c19c3c64c146efe233fefa47d885c73abaf3",
+          "size": 1536
+        },
+        "ggml-small.en-q8_0.bin": {
+          "hex": "736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d736d616c6c2d",
+          "sha256": "a98583607133af3456b27da10267d024ab55d5bcb887f01939e6fa85d1b641eb",
+          "size": 1800
+        }
+      }
+    },
+    "ggml-org/Kokoro-82M-GGUF": {
+      "commit": "21102f83aebcd4a79a314d9eeabca50ccd5b6b32",
+      "files": {
+        "Kokoro-82M-F32.gguf": {
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+          "sha256": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+          "size": 2048
+        },
+        "mmproj-Kokoro-82M-F16.gguf": {
+          "hex": "6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d6d6d70726f6a2d",
+          "sha256": "405da5010684d60918caa17229e7a9201d5da352c45527b6cde3b9e14af4e931",
+          "size": 1400
+        }
+      }
+    },
+    "voice-tutor-tests/nested": {
+      "commit": "ecbc6a9ad86f56009c401c5b411ae10439569a4f",
+      "files": {
+        "model.bin": {
+          "hex": "6d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c206d6f64656c20",
+          "sha256": "880148eefaf1a2373dfed4b5cc97f00bf62b3f16898a4fee2a363e6621f80c2c",
+          "size": 600
+        },
+        "voices/af.bin": {
+          "hex": "61662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f6963652061662d766f69636520",
+          "sha256": "99f472bd69e204b158462b4a9f2127c2ba0063215deac66a87809192aa4f0569",
+          "size": 450
+        }
+      }
+    }
+  },
+  "huggingface_hub": "2.2.0",
+  "ids": [
+    "ggerganov/whisper.cpp/ggml-base.en.bin",
+    "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+    "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin",
+    "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin",
+    "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+    "ggerganov/whisper.cpp/ggml-none.bin",
+    "ggerganov/whisper.cpp",
+    "ggml-org/Kokoro-82M-GGUF",
+    "voice-tutor-tests/nested",
+    "org/m",
+    "org/writing",
+    "org/killed",
+    "org/complete",
+    "org/stray",
+    "org/absent",
+    "other/repo/file.bin",
+    "Systran/faster-whisper-tiny.en"
+  ],
+  "layouts": {
+    "empty_marker": {
+      "answers": {
+        "incomplete": [
+          "org/m"
+        ],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--org--m"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--org--m"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--m/.voice-tutor-downloading",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "text": ""
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--m/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--m/blobs/f00d",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--m/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--m/refs/main",
+          "sha256": "9692e67b8378a6f6753f97782d458aa757e947eab2fbdf6b5c187b74561eb78f",
+          "size": 40,
+          "text": "0000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    "ggml_base_marked": {
+      "answers": {
+        "incomplete": [
+          "ggerganov/whisper.cpp/ggml-base.en.bin"
+        ],
+        "present": [
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "r1",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/bbb",
+                  "file_name": "ggml-small.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r1"
+            },
+            {
+              "commit_hash": "r2",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/aaa",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r2"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/.voice-tutor-downloading",
+          "sha256": "d636a037bb59e4ededab12af59faff150ff56dd6aacb8429e8d0138a1f3c55e6",
+          "size": 38,
+          "text": "ggerganov/whisper.cpp/ggml-base.en.bin"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "target": "../../blobs/bbb"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        }
+      ]
+    },
+    "ggml_copies": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp",
+          "ggerganov/whisper.cpp/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": "models--ggerganov--whisper.cpp/snapshots/r2",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "r1",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+                  "file_name": "ggml-small.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r1"
+            },
+            {
+              "commit_hash": "r2",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r2"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        }
+      ]
+    },
+    "ggml_medium_downloading": {
+      "answers": {
+        "incomplete": [
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin"
+        ],
+        "present": [
+          "ggerganov/whisper.cpp/ggml-base.en.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "r2",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/aaa",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r2"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/.voice-tutor-downloading",
+          "sha256": "72730994659ec4b9e1463f3f482391ebbbd0019e06f36ff98eac03686094946c",
+          "size": 45,
+          "text": "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/ccc.1a2b3c4d.incomplete",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "size": 1,
+          "text": "x"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        }
+      ]
+    },
+    "ggml_nothing_complete": {
+      "answers": {
+        "incomplete": [
+          "ggerganov/whisper.cpp"
+        ],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--ggerganov--whisper.cpp"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/ccc.1a2b.incomplete",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "size": 1,
+          "text": "x"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        }
+      ]
+    },
+    "ggml_old_incomplete": {
+      "answers": {
+        "incomplete": [
+          "ggerganov/whisper.cpp"
+        ],
+        "present": [
+          "ggerganov/whisper.cpp/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "r1",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/bbb",
+                  "file_name": "ggml-small.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r1"
+            },
+            {
+              "commit_hash": "r2",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/aaa",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r2"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/ccc.incomplete",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "size": 1,
+          "text": "x"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "target": "../../blobs/bbb"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        }
+      ]
+    },
+    "ggml_refs_main_first": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp",
+          "ggerganov/whisper.cpp/ggml-base.en.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": "models--ggerganov--whisper.cpp/snapshots/r2",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "r1",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/aaa",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r1"
+            },
+            {
+              "commit_hash": "r2",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/aaa",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r2"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        }
+      ]
+    },
+    "ggml_revisions": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--ggerganov--whisper.cpp"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "target": "../../blobs/bbb"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-medium.en-q5_0.bin",
+          "target": "../../blobs/missing"
+        }
+      ]
+    },
+    "kokoro": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_copies": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        }
+      ]
+    },
+    "kokoro_dangling": {
+      "answers": {
+        "incomplete": [],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--ggml-org--Kokoro-82M-GGUF"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/missing"
+        }
+      ]
+    },
+    "kokoro_empty_marker": {
+      "answers": {
+        "incomplete": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/.voice-tutor-downloading",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "text": ""
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_empty_snapshot": {
+      "answers": {
+        "incomplete": [],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        }
+      ]
+    },
+    "kokoro_marked": {
+      "answers": {
+        "incomplete": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/.voice-tutor-downloading",
+          "sha256": "bf25694a130210bc98c0b80b86aef70d2ed570826b2ae6572f16238631b7743d",
+          "size": 24,
+          "text": "ggml-org/Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_no_refs": {
+      "answers": {
+        "incomplete": [],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_no_snapshots": {
+      "answers": {
+        "incomplete": [],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--ggml-org--Kokoro-82M-GGUF"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        }
+      ]
+    },
+    "kokoro_refs_moved": {
+      "answers": {
+        "incomplete": [],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--ggml-org--Kokoro-82M-GGUF"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "1074c3d56ba74f8c5bc2e4d260925e5fc9ec104cc000848b66289d0897c4942a",
+          "size": 40,
+          "text": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_refs_with_newline": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--ggml-org--Kokoro-82M-GGUF"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "8775d6993c1ec011b5180a2fa0cab4acc895540ad48f025b7737aad5ce4e5f2e",
+          "size": 41,
+          "text": "c0ffee0000000000000000000000000000000000\n"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_stray_incompletes": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa.1a2b3c4d.incomplete",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "size": 1,
+          "text": "x"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb.incomplete",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "size": 1,
+          "text": "x"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "kokoro_unfinished_blob": {
+      "answers": {
+        "incomplete": [
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/ccc.incomplete",
+          "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "size": 1,
+          "text": "x"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "mixed": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "ggerganov/whisper.cpp",
+          "ggerganov/whisper.cpp/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": "models--ggerganov--whisper.cpp/snapshots/r2",
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000",
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--ggerganov--whisper.cpp",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggerganov/whisper.cpp",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "r1",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/bbb",
+                  "file_name": "ggml-small.en-q8_0.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r1"
+            },
+            {
+              "commit_hash": "r2",
+              "files": [
+                {
+                  "blob_path": "models--ggerganov--whisper.cpp/blobs/aaa",
+                  "file_name": "ggml-base.en.bin",
+                  "file_path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggerganov--whisper.cpp/snapshots/r2"
+            }
+          ]
+        },
+        {
+          "folder": "models--ggml-org--Kokoro-82M-GGUF",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "ggml-org/Kokoro-82M-GGUF",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+                  "file_name": "Kokoro-82M-F32.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+                  "file_name": "mmproj-Kokoro-82M-F16.gguf",
+                  "file_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggerganov--whisper.cpp/refs/main",
+          "sha256": "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e4",
+          "size": 2,
+          "text": "r2"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r1/ggml-small.en-q8_0.bin",
+          "target": "../../blobs/bbb"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggerganov--whisper.cpp/snapshots/r2/ggml-base.en.bin",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/Kokoro-82M-F32.gguf",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--ggml-org--Kokoro-82M-GGUF/snapshots/c0ffee0000000000000000000000000000000000/mmproj-Kokoro-82M-F16.gguf",
+          "target": "../../blobs/bbb"
+        }
+      ]
+    },
+    "nested": {
+      "answers": {
+        "incomplete": [],
+        "present": [
+          "voice-tutor-tests/nested"
+        ],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "folder": "models--voice-tutor-tests--nested",
+          "refs": [
+            "main"
+          ],
+          "repo_id": "voice-tutor-tests/nested",
+          "repo_type": "model",
+          "revisions": [
+            {
+              "commit_hash": "c0ffee0000000000000000000000000000000000",
+              "files": [
+                {
+                  "blob_path": "models--voice-tutor-tests--nested/blobs/aaa",
+                  "file_name": "model.bin",
+                  "file_path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/model.bin",
+                  "size_on_disk": 10
+                },
+                {
+                  "blob_path": "models--voice-tutor-tests--nested/blobs/bbb",
+                  "file_name": "af.bin",
+                  "file_path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/voices/af.bin",
+                  "size_on_disk": 10
+                }
+              ],
+              "refs": [
+                "main"
+              ],
+              "snapshot_path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000"
+            }
+          ]
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/blobs/bbb",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/model.bin",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/voices"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/voices/af.bin",
+          "target": "../../../blobs/bbb"
+        }
+      ]
+    },
+    "nested_dangling": {
+      "answers": {
+        "incomplete": [],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--voice-tutor-tests--nested"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/blobs/aaa",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--voice-tutor-tests--nested/refs/main",
+          "sha256": "ac4a7ac0139a1011c50360d57b71ac5eb354adaab18cf119d5e88a67ce7e52fa",
+          "size": 40,
+          "text": "c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/model.bin",
+          "target": "../../blobs/aaa"
+        },
+        {
+          "kind": "dir",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/voices"
+        },
+        {
+          "kind": "symlink",
+          "path": "models--voice-tutor-tests--nested/snapshots/c0ffee0000000000000000000000000000000000/voices/af.bin",
+          "target": "../../../blobs/missing"
+        }
+      ]
+    },
+    "whole_repos": {
+      "answers": {
+        "incomplete": [
+          "org/killed",
+          "org/writing"
+        ],
+        "present": [],
+        "snapshot_dir": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        },
+        "snapshot_path": {
+          "Systran/faster-whisper-tiny.en": null,
+          "ggerganov/whisper.cpp": null,
+          "ggerganov/whisper.cpp/ggml-base.en-q8_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-base.en.bin": null,
+          "ggerganov/whisper.cpp/ggml-medium.en-q5_0.bin": null,
+          "ggerganov/whisper.cpp/ggml-none.bin": null,
+          "ggerganov/whisper.cpp/ggml-small.en-q8_0.bin": null,
+          "ggml-org/Kokoro-82M-GGUF": null,
+          "org/absent": null,
+          "org/complete": null,
+          "org/killed": null,
+          "org/m": null,
+          "org/stray": null,
+          "org/writing": null,
+          "other/repo/file.bin": null,
+          "voice-tutor-tests/nested": null
+        }
+      },
+      "scan": [
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--org--complete"
+        },
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--org--killed"
+        },
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--org--stray"
+        },
+        {
+          "corrupted": "CorruptedCacheException",
+          "folder": "models--org--writing"
+        }
+      ],
+      "tree": [
+        {
+          "kind": "dir",
+          "path": "models--org--complete"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--complete/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--complete/blobs/f00d",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--complete/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--complete/refs/main",
+          "sha256": "9692e67b8378a6f6753f97782d458aa757e947eab2fbdf6b5c187b74561eb78f",
+          "size": 40,
+          "text": "0000000000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--killed"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--killed/.voice-tutor-downloading",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "text": ""
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--killed/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--killed/blobs/f00d",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--killed/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--killed/refs/main",
+          "sha256": "9692e67b8378a6f6753f97782d458aa757e947eab2fbdf6b5c187b74561eb78f",
+          "size": 40,
+          "text": "0000000000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--stray"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--stray/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--stray/blobs/f00d",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--stray/blobs/f00d.1a2b3c4d.incomplete",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--stray/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--stray/refs/main",
+          "sha256": "9692e67b8378a6f6753f97782d458aa757e947eab2fbdf6b5c187b74561eb78f",
+          "size": 40,
+          "text": "0000000000000000000000000000000000000000"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--writing"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--writing/blobs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--writing/blobs/beef.1a2b.incomplete",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--writing/blobs/f00d",
+          "sha256": "fc11d6f28e59d3cc33c0b14ceb644bf0902ebd63d61218dffe9e7dac7c254542",
+          "size": 10,
+          "text": "xxxxxxxxxx"
+        },
+        {
+          "kind": "dir",
+          "path": "models--org--writing/refs"
+        },
+        {
+          "kind": "file",
+          "path": "models--org--writing/refs/main",
+          "sha256": "9692e67b8378a6f6753f97782d458aa757e947eab2fbdf6b5c187b74561eb78f",
+          "size": 40,
+          "text": "0000000000000000000000000000000000000000"
+        }
+      ]
+    }
+  },
+  "marker": ".voice-tutor-downloading",
+  "single_file_repos": [
+    "ggerganov/whisper.cpp"
+  ]
+}

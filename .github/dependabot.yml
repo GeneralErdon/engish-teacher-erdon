@@ -31,7 +31,7 @@ updates:
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
   - package-ecosystem: cargo
-    directory: /apps/desktop/src-tauri
+    directories: [/, /apps/desktop/src-tauri]
     target-branch: develop
     schedule: { interval: weekly }
     cooldown: { default-days: 7 } # let a release age a week before adopting it
@@ -43,6 +43,8 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 } # let a release age a week before adopting it
     commit-message: { prefix: "chore(deps)" }
+    # The api's build image moves with rust-toolchain.toml, bumped by hand.
+    ignore: [{ dependency-name: rust }]
   - package-ecosystem: docker-compose
     directory: /
     target-branch: develop

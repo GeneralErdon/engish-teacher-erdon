@@ -1,5 +1,5 @@
 name: Set up Rust
-description: Tauri system libraries (Linux), the toolchain pinned in rust-toolchain.toml and the cargo cache.
+description: Tauri system libraries (Linux, unless asked not to), the toolchain pinned in rust-toolchain.toml and the cargo cache.
 inputs:
   cache-key:
     description: Extra key to keep caches of different jobs apart.
@@ -9,11 +9,19 @@ inputs:
     description: Restore and save the cargo cache. Releases build from scratch ("false").
     required: false
     default: "true"
+  workspaces:
+    description: The cargo workspace whose target folder is cached (rust-cache's `workspaces`).
+    required: false
+    default: apps/desktop/src-tauri
+  tauri-libraries:
+    description: Install Tauri's system libraries on Linux ("false" for the api, which needs none).
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
     - name: Tauri system dependencies
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.tauri-libraries == 'true'
       shell: bash
       run: |
         sudo apt-get update
@@ -26,5 +34,5 @@ runs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       if: inputs.cache == 'true'
       with:
-        workspaces: apps/desktop/src-tauri
+        workspaces: ${{ inputs.workspaces }}
         key: ${{ inputs.cache-key }}

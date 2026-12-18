@@ -92,7 +92,11 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     let (command, engines_dir) = if cfg!(debug_assertions) {
         let repo = repository();
         (
-            command::from_repository(&repo, &data_dir),
+            command::from_repository(
+                &repo,
+                &data_dir,
+                std::env::var_os("VT_DEV_API_BIN").map(PathBuf::from),
+            ),
             repo.join(".engines"),
         )
     } else {
@@ -214,12 +218,8 @@ async fn watch(shared: &Shared, life: u64) {
                 }
             }
             Err(error) => {
-                let program = shared.command.program.display();
-                fail(
-                    shared,
-                    life,
-                    &format!("The api could not start ({program}): {error}."),
-                );
+                let why = logs::spawn_failure(&shared.command.program, &error);
+                fail(shared, life, &why);
                 return;
             }
         }

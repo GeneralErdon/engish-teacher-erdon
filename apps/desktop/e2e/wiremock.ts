@@ -1,10 +1,10 @@
 /**
  * The model servers of the end-to-end tests, all in the WireMock container that
  * `global-setup.ts` starts (`process.env.VT_E2E_WIREMOCK`): its admin API, and stubs that answer
- * in each protocol's own streaming format, as the official SDKs the api uses expect it.
+ * in each protocol's own streaming format, as the providers' own servers do.
  *
  * Each chat stub answers one prompt only. It tells the prompts apart by a phrase of each (see
- * `services/api/src/vt_api/teacher/prompts.py`), and checks the model the request names. A
+ * `services/api/src/teacher/prompts.rs`), and checks the model the request names. A
  * request sent to the wrong server, model or prompt matches no stub: WireMock answers 404, and
  * the flow fails where it happened.
  */
@@ -182,7 +182,8 @@ export function openaiChatFails({
     request: { method: 'POST', urlPath: `${pathOf(root)}/chat/completions` },
     response: {
       status,
-      // The SDKs retry a 5xx unless told not to: one refusal, one request.
+      // The api retries a 5xx unless told not to, as the SDKs did
+      // (`services/api/src/adapters/http_client.rs`): one refusal, one request.
       headers: { 'Content-Type': 'application/json', 'x-should-retry': 'false' },
       jsonBody: { error: { message, type: 'invalid_request_error' } },
       ...(templated ? { transformers: ['response-template'] } : {}),

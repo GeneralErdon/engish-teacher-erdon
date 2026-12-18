@@ -60,9 +60,13 @@ services:
     develop:
       watch:
         - { action: rebuild, path: services/api/src }
-        - { action: rebuild, path: packages/contracts/src }
+        - { action: rebuild, path: services/api/migrations }
+        - { action: rebuild, path: services/api/Cargo.toml }
+        - { action: rebuild, path: packages }
+        - { action: rebuild, path: Cargo.toml }
+        - { action: rebuild, path: Cargo.lock }
+        - { action: rebuild, path: apps/desktop/openapi.json }
         - { action: rebuild, path: apps/desktop/src }
-        - { action: rebuild, path: uv.lock }
         - { action: rebuild, path: pnpm-lock.yaml }
 
   pron:
@@ -76,7 +80,7 @@ services:
     develop:
       watch:
         - { action: rebuild, path: services/pron/src }
-        - { action: rebuild, path: packages/contracts/src }
+        - { action: rebuild, path: services/pron/pyproject.toml }
         - { action: rebuild, path: uv.lock }
 
   # ------------------------------------------------------------------ speech (Speaches)

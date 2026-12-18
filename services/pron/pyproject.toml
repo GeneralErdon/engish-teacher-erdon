@@ -11,14 +11,10 @@ dependencies = [
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.1",
     "uvicorn[standard]>=0.54.0",
-    "vt-contracts",
 ]
 
 [project.scripts]
 vt-pron = "vt_pron.__main__:main"
-
-[tool.uv.sources]
-vt-contracts = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14"]

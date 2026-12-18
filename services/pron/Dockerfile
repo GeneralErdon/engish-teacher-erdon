@@ -24,16 +24,12 @@ WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    --mount=type=bind,source=packages/contracts/pyproject.toml,target=packages/contracts/pyproject.toml \
-    --mount=type=bind,source=services/api/pyproject.toml,target=services/api/pyproject.toml \
     --mount=type=bind,source=services/pron/pyproject.toml,target=services/pron/pyproject.toml \
     uv sync --frozen --no-dev --no-install-workspace --package vt-pron
 
-# 2. Our code (vt-pron + vt-contracts), installed as regular (non-editable) packages.
+# 2. Our code (vt-pron), installed as a regular (non-editable) package.
 COPY pyproject.toml uv.lock ./
-COPY packages/contracts packages/contracts
 COPY services/pron services/pron
-COPY services/api/pyproject.toml services/api/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package vt-pron
 

@@ -18,7 +18,7 @@ Each phase ends with something usable and measured. Time boxes are deliberate: i
 - [x] `vt_contracts` WS protocol + generated TS types
 - [x] `api`: settings, container, ports, OpenAI-compatible adapters, health checks
 - [x] Chat model providers chosen from the UI: Ollama (local and cloud), OpenAI, Anthropic, Gemini, and any OpenAI- or Anthropic-compatible endpoint. API keys stay in the api and never come back to the UI (2026-10-21)
-- [x] Settings stored encrypted: SQLCipher database (SQLAlchemy + Alembic, ready for a Postgres engine), API keys sealed again with AES-256-GCM, master key in the OS keyring (2026-10-22)
+- [x] Settings stored encrypted: SQLCipher database (SQLAlchemy and its migrations, ready for a Postgres engine), API keys sealed again with AES-256-GCM, master key in the OS keyring (2026-10-22; the whole-file encryption went with [the api in Rust](#the-api-in-rust-2026-12), the sealed keys stayed)
 - [x] UI shell: responsive navigation, Home (welcome + status), Settings, light/dark theme, typed API client generated from the api's OpenAPI schema (2026-10-21)
 - [x] App (desktop, and Android next): configurable backend address in Settings → Backend, checked before it is used and saved on the device; the "disconnected" message says where to change it (2026-10-22)
 - [x] Text conversation over `/ws/session`: streamed replies, Tandem-style corrections in the learner's chosen language, interruptions, per-turn latency (2026-10-22)
@@ -69,6 +69,35 @@ Goal 10 of the [design](superpowers/specs/2026-12-03-desktop-all-in-one-design.m
 | Time from first launch to the first conversation | pending the maintainer's run | The maintainer's Fedora laptop (Intel Lunar Lake), `.rpm` and `.AppImage` |
 | Idle memory | pending the maintainer's run | The same laptop |
 | Voice-to-voice latency | pending the maintainer's run | The same laptop: `heard` + `first sound` under a reply |
+
+## The api in Rust (2026-12)
+The api, rewritten in Rust with the same behaviour wherever the app can see it ([ADR 17](architecture.md#architecture-decisions-summary), [design](superpowers/specs/2026-12-10-rust-api-design.md)), so it can go inside the Android app next. Done in five milestones on one branch:
+- [x] axum, tokio, reqwest on rustls with ring, SQLite through rusqlite: no C dependency but `ring` and SQLite's, held by `cargo deny` and a test
+- [x] Every route, event, error and file the UI or the learner sees, checked against recordings of the Python api; the UI's generated types unchanged
+- [x] The settings database: API keys sealed per column as before, the file no longer encrypted whole; 0.2's file is moved aside once ([the way back](configuration.md#encryption))
+- [x] The system's certificates and proxy (company proxies, antiviruses that inspect HTTPS)
+- [x] The all-in-one app ships one binary instead of a bundled CPython; the Docker image is a Debian slim with the binary, built for amd64 and arm64
+- [x] The Python api, its contracts, tests, recipes and CI jobs removed; `pron` stays Python
+
+| Measure | Python 0.2 | Rust | Where it comes from |
+|---|---|---|---|
+| The all-in-one app's backend (bundled) | 276 MiB | 15.5 MiB | `just bundle-local`'s `backend/` on Linux |
+| All-in-one `.deb` (local build, CPU whisper.cpp) | 185 MiB (with 0.2's earlier 355 MiB backend; not measured again) | 72.2 MiB | `just bundle-local` on Fedora |
+| The api's Docker image | 459 MB | 182 MB | `docker image ls` after `just test-image` |
+| Start (to `/healthz`) | 1203 ms | 11.1 ms | `just measure`: 10 starts each, medians |
+| Idle memory (RSS, 10 s after start) | 182.0 MiB | 13.9 MiB | the same run |
+| Memory during a conversation (peak RSS) | 184.5 MiB | 15.1 MiB | the same run, 3 conversations of 20 turns |
+| The learner's message to the chat request | 2.3 ms | 0.6 ms | the same run, 57 turns each, medians |
+| The reply's first sentence to its first audio frame | 1.7 ms | 0.6 ms | the same run |
+
+The measured turn latencies are the api's own share of a turn, against fake model servers: from the learner's message to the chat request, and from the reply's first sentence to its first audio frame. Measured on 2026-12-17 on the maintainer's laptop (Intel Core Ultra 7 258V, Fedora, kernel 7.3, on AC power, performance governor), the release build against the last Python api (commit `6f457fd`), alternating in three rounds; the harness's own floor was 0.003 ms.
+
+## Android app with the backend inside (project 2)
+The reason for the Rust api: the Android app runs the same api in-process, so a phone works with no computer.
+- [ ] Its own design, after the Rust api is merged
+- [ ] Merge the Tauri crate into the root Cargo workspace (kept apart for now: its `panic = "abort"` release profile and Tauri's system libraries in the api's CI), so the app links `vt-api` as a library
+- [ ] Start rustls' platform verifier from Java (JNI), so the phone's own certificate store replaces the bundled Mozilla roots
+- [ ] On the phone: Kokoro for the voice and a small speech recognizer; the conversation through an API key or another voice-tutor backend, never a model download by default
 
 ## Later / maybe
 - Python 3.15 once torch, onnxruntime and ctranslate2 publish cp315 wheels (one-line change: `.python-version` + `requires-python`)

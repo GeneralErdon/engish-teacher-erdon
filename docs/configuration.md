@@ -2,9 +2,9 @@
 
 All settings live in `.env` (start from [`.env.example`](../.env.example)). Docker Compose passes the file to `api` and `pron`; `just` loads it too.
 
-Variables use the `VT_` prefix and are validated at startup by `vt_api.config.Settings` (pydantic-settings): a wrong type, an out-of-range number or an unknown enum value stops the service with a clear message. An empty value (`VT_X=`) means "use the default".
+Variables use the `VT_` prefix and are validated at startup by the api's settings (`services/api/src/config.rs`), before it binds: a wrong type, an out-of-range number or an unknown enum value stops the service with a clear message. An empty value (`VT_X=`) means "use the default".
 
-## api (`vt_api.config.Settings`)
+## api (`services/api/src/config.rs`)
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
@@ -36,8 +36,8 @@ Variables use the `VT_` prefix and are validated at startup by `vt_api.config.Se
 | `VT_LEARNER_EXPLANATIONS` | `english \| native` | `native` | Language of correction explanations: English, or `VT_LEARNER_L1`. Changeable in the app |
 | `VT_NOTES_DIR` | path | `/data/notes` | The learning folder: each conversation's note, `progress.md`, exercises and guides, in plain Markdown (not encrypted). **Settings → Learning** can save another folder; this one stays the default and the fallback when the saved one cannot be written. `~` is the api user's home; `just dev-api` sets `data/notes` |
 | `TZ` | time zone | `UTC` (Docker) | The api's local time: the learning folder's note names and dates. Docker Compose passes it to the api (`TZ=Europe/Madrid` in `.env`) |
-| `VT_DATABASE_URL` | `sqlite:///` URL | `sqlite:////data/voice-tutor.db` | Settings saved from the UI (providers, API keys, learner profile), [encrypted](#encryption). Four slashes for an absolute path, three for a relative one. Only SQLite for now |
-| `VT_SECRET_KEY` | base64, 32 bytes | *(unset)* | Master key of the database. Unset: the key file, else the OS keyring, else a new key file ([encryption](#encryption)) |
+| `VT_DATABASE_URL` | `sqlite:///` URL | `sqlite:////data/voice-tutor.db` | Settings saved from the UI (providers, API keys, learner profile), the keys [sealed](#encryption). Four slashes for an absolute path, three for a relative one. Only SQLite for now |
+| `VT_SECRET_KEY` | base64, 32 bytes | *(unset)* | Master key of the saved API keys. Unset: the key file, else the OS keyring, else a new key file ([encryption](#encryption)) |
 | `VT_SECRET_KEY_FILE` | path | `/data/secret.key` | Where the key lives when there is no keyring (Docker), mode `0600` |
 | `VT_KEYRING` | bool | `true` | Keep the key in the OS keyring when there is one |
 | `VT_KEEP_AUDIO` | bool | `false` | Keep raw audio for debugging |
@@ -54,11 +54,11 @@ The browser shows **folder names only** (never files or their contents) for any 
 
 ### Encryption
 
-Everything saved from the app lives in one SQLite database, and nothing in it is readable without the master key:
+Everything saved from the app lives in one SQLite database. The API keys in it are unreadable without the master key:
 
-- **The whole file** is encrypted by [SQLCipher](https://www.zetetic.net/sqlcipher/) (AES-256 on every page, with an HMAC that detects tampering), through the self-contained `sqlcipher3` wheels: no system library to install. Without the key the file is noise, down to its header. It is created with mode `0600`, and deleted rows are overwritten (`secure_delete`).
-- **Each API key** is also sealed in its column with AES-256-GCM, bound to its provider and URL: copied to another row, it no longer decrypts. This layer does not depend on the engine, so keys stay encrypted when Postgres is supported.
-- Both keys are derived from one **master key** (HKDF-SHA256, a separate key per purpose). It is never stored in the database. The api looks for it in this order:
+- **Each API key** is sealed in its column with AES-256-GCM, bound to its provider and URL: copied to another row, it no longer decrypts.
+- **The file itself** is plain SQLite, created with mode `0600` (only its owner reads it), with deleted rows overwritten (`secure_delete`). Until 0.2 the whole file was also encrypted with SQLCipher; the Rust api dropped it (a C library with OpenSSL), and nothing else in the file is secret from the computer's own user.
+- The sealing key is derived from one **master key** (HKDF-SHA256, a separate key per purpose). It is never stored in the database. The api looks for it in this order:
   1. `VT_SECRET_KEY`: servers, Docker secrets, or one key shared by several installs.
   2. `VT_SECRET_KEY_FILE`, if the file exists.
   3. The **OS keyring** (GNOME Keyring or KWallet, Windows Credential Manager, macOS Keychain), as `voice-tutor` / `master-key`. Created on first start: on a desktop the key never touches the disk in the clear.
@@ -66,9 +66,20 @@ Everything saved from the app lives in one SQLite database, and nothing in it is
 
 The api logs where the key came from, never the key. With the wrong key, it refuses to start and says which key it tried.
 
-**Back up the key.** Without it the saved settings are lost: the fix is to move `voice-tutor.db` away and enter the API keys again. To read the key from the GNOME keyring: `secret-tool lookup service voice-tutor username master-key`.
+**Back up the key.** Without it the saved API keys are lost: the fix is to move `voice-tutor.db` away and enter them again. To read the key from the GNOME keyring: `secret-tool lookup service voice-tutor username master-key`.
 
-**One `./data` for Docker and `just dev-api`?** Docker has no keyring, so it would create its own key file. Put one key in `.env` for both: `VT_SECRET_KEY=$(uv run python -c "from vt_api.adapters.secret_key import generate; print(generate())")`.
+**One `./data` for Docker and `just dev-api`?** Docker has no keyring, so it would create its own key file. Put one key in `.env` for both: `VT_SECRET_KEY=$(cargo run -q -p vt-api --bin vt-api -- generate-key)`.
+
+**Upgrading from 0.2.** The 0.2 database (SQLCipher) cannot be read by this api. At its first start it moves the file aside, as `voice-tutor.db.sqlcipher-v0.2` beside it (`.1`, `.2`… if that name is taken), logs a warning, and makes a new database: the providers, keys, learner profile and voice choices saved in the app are entered again. The learning folder, the downloaded models and the master key are not touched. **The way back to 0.2:** close the app; delete `voice-tutor.db-wal` and `voice-tutor.db-shm` if they are there; copy `voice-tutor.db.sqlcipher-v0.2` over `voice-tutor.db` (and `voice-tutor.db.sqlcipher-v0.2-wal` and `-shm`, if present, to `voice-tutor.db-wal` and `-shm`); then reinstall 0.2 (it opens the old file with the same master key).
+
+### Network: certificates and proxies
+
+The api calls providers over HTTPS with the computer's own trust store, so a company proxy or an antivirus that inspects HTTPS works once its root certificate is installed in the system:
+
+- **Linux and Docker:** `SSL_CERT_FILE` (a PEM bundle) or `SSL_CERT_DIR` (a folder of certificates), else the system bundle (`/etc/pki/tls/certs`, `/etc/ssl/certs`; the Docker image has Debian's `ca-certificates`). A file that cannot be read is logged once, with its reason, when the api starts.
+- **Windows and macOS:** the system's certificate store (the Windows store, where antivirus and company roots go; the macOS keychain).
+
+Proxies: `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` (upper or lower case: `https_proxy`…), as most tools read them. On Windows, with none of them set, the system proxy of **Settings → Network → Proxy** (the user's Internet Settings) is used: one address for everything, or separate `http=` and `https=` entries. A SOCKS-only system proxy is not used.
 
 ### Voice setup
 
@@ -123,7 +134,7 @@ The `VT_LLM_*` variables describe one more provider, listed in the app as "<pres
 | `anthropic_compatible` | yours, without `/v1` | if the server asks | Any server that speaks the Anthropic Messages API |
 
 How the keys are handled:
-- They go from the UI to the api once, are stored [encrypted](#encryption) in the database (`./data` is gitignored) and never come back: the UI only learns *whether* a key is saved and its last four characters.
+- They go from the UI to the api once, are stored [sealed](#encryption) in the database (`./data` is gitignored) and never come back: the UI only learns *whether* a key is saved and its last four characters.
 - A saved key is only sent to the URL it was saved with, by the provider it was saved for. Change the URL and you type the key again.
 - A key a provider repeats in an error message is removed before the message is shown or logged.
 - The api never falls back to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or other credentials in its own environment.
@@ -163,7 +174,7 @@ Own prefix, `VT_PRON_`, so both services can share one `.env` without clashing (
 
 ## Docker Compose only
 
-Read by `compose.yaml` to configure third-party containers; the Python services ignore them.
+Read by `compose.yaml` to configure third-party containers; the api and `pron` ignore them.
 
 | Variable | Default | Description |
 |---|---|---|

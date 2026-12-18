@@ -1,0 +1,4606 @@
+{
+  "health": {
+    "status": 200,
+    "headers": {
+      "vary": "Origin",
+      "content-type": "application/json"
+    },
+    "json": {
+      "status": "ok",
+      "service": "api",
+      "version": "0.2.0"
+    }
+  },
+  "routing": [
+    {
+      "name": "an unknown path",
+      "method": "GET",
+      "path": "/nope",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "an unknown path under /v1",
+      "method": "POST",
+      "path": "/v1/nope",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "the root without a UI",
+      "method": "GET",
+      "path": "/",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "POST on a GET route",
+      "method": "POST",
+      "path": "/healthz",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "HEAD on a GET route",
+      "method": "HEAD",
+      "path": "/healthz",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "text": ""
+    },
+    {
+      "name": "OPTIONS without a preflight",
+      "method": "OPTIONS",
+      "path": "/healthz",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "PATCH on a GET and PUT route",
+      "method": "PATCH",
+      "path": "/v1/learner",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "DELETE on a GET and PUT route",
+      "method": "DELETE",
+      "path": "/v1/learner",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "GET on a POST route",
+      "method": "GET",
+      "path": "/v1/llm/providers",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "POST",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "POST on a GET and DELETE route",
+      "method": "POST",
+      "path": "/v1/llm/settings",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "GET on a PUT and DELETE route",
+      "method": "GET",
+      "path": "/v1/llm/providers/p1",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "PUT",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "POST on a GET route with a parameter",
+      "method": "POST",
+      "path": "/v1/llm/providers/p1/models",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "a trailing slash",
+      "method": "GET",
+      "path": "/healthz/",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/healthz"
+      },
+      "text": ""
+    },
+    {
+      "name": "two trailing slashes",
+      "method": "GET",
+      "path": "/healthz//",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/healthz"
+      },
+      "text": ""
+    },
+    {
+      "name": "a trailing slash and a query",
+      "method": "GET",
+      "path": "/healthz/?a=1&b=%20",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/healthz?a=1&b=%20"
+      },
+      "text": ""
+    },
+    {
+      "name": "a trailing slash on a GET and PUT route",
+      "method": "PUT",
+      "path": "/v1/learner/",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/v1/learner"
+      },
+      "text": ""
+    },
+    {
+      "name": "a trailing slash with the wrong method",
+      "method": "GET",
+      "path": "/v1/llm/providers/",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/v1/llm/providers"
+      },
+      "text": ""
+    },
+    {
+      "name": "a trailing slash after a parameter",
+      "method": "DELETE",
+      "path": "/v1/llm/providers/p1/",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/v1/llm/providers/p1"
+      },
+      "text": ""
+    },
+    {
+      "name": "a trailing slash on the document",
+      "method": "GET",
+      "path": "/openapi.json/",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/openapi.json"
+      },
+      "text": ""
+    },
+    {
+      "name": "a trailing slash on an unknown path",
+      "method": "GET",
+      "path": "/nope/",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "HEAD on the document",
+      "method": "HEAD",
+      "path": "/openapi.json",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "text": ""
+    },
+    {
+      "name": "POST on the document",
+      "method": "POST",
+      "path": "/openapi.json",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "PUT on the document",
+      "method": "PUT",
+      "path": "/openapi.json",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "DELETE on the document",
+      "method": "DELETE",
+      "path": "/openapi.json",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "PATCH on the document",
+      "method": "PATCH",
+      "path": "/openapi.json",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "OPTIONS on the document",
+      "method": "OPTIONS",
+      "path": "/openapi.json",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "a method HTTP does not define, on the document",
+      "method": "FOO",
+      "path": "/openapi.json",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "a query on a 405",
+      "method": "POST",
+      "path": "/healthz?x=1",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "a letter percent-encoded",
+      "method": "GET",
+      "path": "/h%65althz",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "a trailing slash percent-encoded",
+      "method": "GET",
+      "path": "/healthz%2F",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/healthz"
+      },
+      "text": ""
+    },
+    {
+      "name": "a query with UTF-8 on a 307",
+      "method": "GET",
+      "path": "/v1/learner/?q=%C3%A9&r=a%20b",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/v1/learner?q=%C3%A9&r=a%20b"
+      },
+      "text": ""
+    },
+    {
+      "name": "two slashes first",
+      "method": "GET",
+      "path": "//healthz",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "an empty parameter",
+      "method": "GET",
+      "path": "/v1/llm/providers//models",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a percent-encoded slash inside a parameter",
+      "method": "DELETE",
+      "path": "/v1/llm/providers/a%2Fb",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a percent-encoded slash that makes another route",
+      "method": "GET",
+      "path": "/v1/llm/providers/a%2Fmodels",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "No provider with id a."
+      }
+    },
+    {
+      "name": "a parameter in UTF-8",
+      "method": "DELETE",
+      "path": "/v1/llm/providers/%C3%A9",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "No provider with id é."
+      }
+    },
+    {
+      "name": "a parameter that is not UTF-8",
+      "method": "DELETE",
+      "path": "/v1/llm/providers/%FF",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "No provider with id �."
+      }
+    },
+    {
+      "name": "a parameter with a space",
+      "method": "PUT",
+      "path": "/v1/llm/providers/a%20b",
+      "request": {
+        "Content-Type": "application/json"
+      },
+      "request_body": "{\"name\": \"Home\", \"base_url\": \"http://home.example/v1\"}",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "No provider with id a b."
+      }
+    },
+    {
+      "name": "a method HTTP does not define",
+      "method": "FOO",
+      "path": "/healthz",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "a method HTTP does not define, on an unknown path",
+      "method": "FOO",
+      "path": "/nope",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    }
+  ],
+  "cors": {
+    "default": [
+      {
+        "name": "no origin",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {},
+        "status": 200,
+        "headers": {
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "the desktop app on Linux and macOS",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "tauri://localhost"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "the desktop app on Windows",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "http://tauri.localhost"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "http://tauri.localhost",
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "the Vite dev server",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "http://localhost:1420"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "http://localhost:1420",
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "another origin",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "https://evil.example"
+        },
+        "status": 200,
+        "headers": {
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "an origin in capitals",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "TAURI://LOCALHOST"
+        },
+        "status": 200,
+        "headers": {
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "the null origin",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "null"
+        },
+        "status": 200,
+        "headers": {
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "an allowed origin on a 404",
+        "method": "GET",
+        "path": "/nope",
+        "request": {
+          "Origin": "tauri://localhost"
+        },
+        "status": 404,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Not Found"
+        }
+      },
+      {
+        "name": "an allowed origin on a 405",
+        "method": "POST",
+        "path": "/healthz",
+        "request": {
+          "Origin": "tauri://localhost"
+        },
+        "status": 405,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "vary": "Origin",
+          "allow": "GET",
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Method Not Allowed"
+        }
+      },
+      {
+        "name": "an allowed origin on a 307",
+        "method": "GET",
+        "path": "/healthz/",
+        "request": {
+          "Origin": "tauri://localhost"
+        },
+        "status": 307,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "vary": "Origin",
+          "location": "{base}/healthz"
+        },
+        "text": ""
+      },
+      {
+        "name": "another origin on a 404",
+        "method": "GET",
+        "path": "/nope",
+        "request": {
+          "Origin": "https://evil.example"
+        },
+        "status": 404,
+        "headers": {
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Not Found"
+        }
+      },
+      {
+        "name": "OPTIONS with an origin and no requested method",
+        "method": "OPTIONS",
+        "path": "/healthz",
+        "request": {
+          "Origin": "tauri://localhost"
+        },
+        "status": 405,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "vary": "Origin",
+          "allow": "GET",
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Method Not Allowed"
+        }
+      },
+      {
+        "name": "a preflight",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PUT"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight on an unknown path",
+        "method": "OPTIONS",
+        "path": "/nope",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "GET"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight asking for Content-Type",
+        "method": "OPTIONS",
+        "path": "/v1/llm/providers",
+        "request": {
+          "Origin": "http://tauri.localhost",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "http://tauri.localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight asking for safelisted headers, spaced and in capitals",
+        "method": "OPTIONS",
+        "path": "/v1/llm/providers",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "Content-Type, ACCEPT ,accept-language"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight for each allowed method: DELETE",
+        "method": "OPTIONS",
+        "path": "/v1/llm/settings",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "DELETE"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight for PATCH, which no route serves",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PATCH"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight from another origin",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "https://evil.example",
+          "Access-Control-Request-Method": "PUT"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS origin"
+      },
+      {
+        "name": "a preflight for a method not allowed",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "TRACE"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS method"
+      },
+      {
+        "name": "a preflight for HEAD",
+        "method": "OPTIONS",
+        "path": "/healthz",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "HEAD"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS method"
+      },
+      {
+        "name": "a preflight for a method in lower case",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "put"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS method"
+      },
+      {
+        "name": "a preflight for a header not allowed",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PUT",
+          "Access-Control-Request-Headers": "content-type, x-api-key"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS headers"
+      },
+      {
+        "name": "a preflight for an empty header list",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PUT",
+          "Access-Control-Request-Headers": ""
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS headers"
+      },
+      {
+        "name": "a preflight for the private network",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PUT",
+          "Access-Control-Request-Private-Network": "true"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS private-network"
+      },
+      {
+        "name": "a preflight refused for every reason",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "https://evil.example",
+          "Access-Control-Request-Method": "TRACE",
+          "Access-Control-Request-Headers": "authorization",
+          "Access-Control-Request-Private-Network": "true"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS origin, method, headers, private-network"
+      },
+      {
+        "name": "a preflight for an empty method",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": ""
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS method"
+      },
+      {
+        "name": "a preflight for a header list with an empty name",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PUT",
+          "Access-Control-Request-Headers": "content-type,,accept"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS headers"
+      },
+      {
+        "name": "a preflight from an origin with a trailing slash",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost/",
+          "Access-Control-Request-Method": "PUT"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS origin"
+      },
+      {
+        "name": "a preflight from the null origin",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "null",
+          "Access-Control-Request-Method": "PUT"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS origin"
+      },
+      {
+        "name": "a preflight saying no to the private network",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost",
+          "Access-Control-Request-Method": "PUT",
+          "Access-Control-Request-Private-Network": "false"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS private-network"
+      },
+      {
+        "name": "a preflight without an origin",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Access-Control-Request-Method": "PUT"
+        },
+        "status": 405,
+        "headers": {
+          "vary": "Origin",
+          "allow": "GET",
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": "Method Not Allowed"
+        }
+      },
+      {
+        "name": "an allowed origin on a 422",
+        "method": "PUT",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "tauri://localhost"
+        },
+        "status": 422,
+        "headers": {
+          "access-control-allow-origin": "tauri://localhost",
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "detail": [
+            {
+              "loc": [
+                "body"
+              ],
+              "msg": "Field required",
+              "type": "missing"
+            }
+          ]
+        }
+      }
+    ],
+    "any_origin": [
+      {
+        "name": "no origin",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {},
+        "status": 200,
+        "headers": {
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "any origin",
+        "method": "GET",
+        "path": "/healthz",
+        "request": {
+          "Origin": "https://evil.example"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "vary": "Origin",
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": "ok",
+          "service": "api",
+          "version": "0.2.0"
+        }
+      },
+      {
+        "name": "a preflight from any origin",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "https://evil.example",
+          "Access-Control-Request-Method": "PUT"
+        },
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "OK"
+      },
+      {
+        "name": "a preflight for a method not allowed",
+        "method": "OPTIONS",
+        "path": "/v1/learner",
+        "request": {
+          "Origin": "https://evil.example",
+          "Access-Control-Request-Method": "TRACE"
+        },
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+          "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+          "access-control-max-age": "600",
+          "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+          "content-type": "text/plain; charset=utf-8"
+        },
+        "text": "Disallowed CORS method"
+      }
+    ]
+  },
+  "trusted_hosts": [
+    {
+      "name": "127.0.0.1 with a port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "127.0.0.1:8080"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "127.0.0.1 without a port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "127.0.0.1"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "localhost with a port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost:1420"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "localhost in capitals",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "LocalHost:8080"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "another name",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "evil.example"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "another name with a port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "evil.example:8080"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a name that resolves to 127.0.0.1",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "127.0.0.1.nip.io"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a name that starts with localhost",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost.evil.example"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "another loopback address",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "127.0.0.2:8080"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "the IPv6 loopback",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "[::1]:8080"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "an empty Host",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": ""
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "another name on an unknown path",
+      "method": "GET",
+      "path": "/nope",
+      "request": {
+        "Host": "evil.example"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "another name on a route that changes things",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "request": {
+        "Host": "evil.example"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "another name on a preflight from the desktop app",
+      "method": "OPTIONS",
+      "path": "/v1/learner",
+      "request": {
+        "Host": "evil.example",
+        "Origin": "tauri://localhost",
+        "Access-Control-Request-Method": "PUT"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "localhost in capitals without a port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "LOCALHOST"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "localhost with a trailing dot",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost."
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a port with leading zeros",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost:0080"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "a port out of range",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "127.0.0.1:99999"
+      },
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "an empty port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost:"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "two ports",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost:8080:1"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a port that is not digits",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "localhost:http"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "the IPv6 loopback without a port",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "[::1]"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a user before the name",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "user@localhost"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a percent-encoded name",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "%6cocalhost"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "a short form of 127.0.0.1",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "127.1"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "the unspecified address",
+      "method": "GET",
+      "path": "/healthz",
+      "request": {
+        "Host": "0.0.0.0:8080"
+      },
+      "status": 400,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Invalid host header"
+    },
+    {
+      "name": "localhost on a preflight from the desktop app",
+      "method": "OPTIONS",
+      "path": "/v1/learner",
+      "request": {
+        "Host": "localhost:8080",
+        "Origin": "tauri://localhost",
+        "Access-Control-Request-Method": "PUT"
+      },
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "tauri://localhost",
+        "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+        "access-control-allow-headers": "Accept, Accept-Language, Content-Language, Content-Type",
+        "access-control-max-age": "600",
+        "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "OK"
+    }
+  ],
+  "ui_files": {
+    "index.html": "<h1>voice-tutor</h1>",
+    "assets/app.js": "console.log('voice-tutor');",
+    "assets/style.css": "h1 { color: teal; }",
+    "sub/index.html": "<h1>sub</h1>",
+    "notes.txt": "plain text",
+    "assets/app.mjs": "export default 1;",
+    "assets/app.js.map": "{}",
+    "data.json": "{}",
+    "logo.svg": "<svg/>",
+    "icon.png": "png",
+    "icon.ico": "ico",
+    "font.woff2": "woff2",
+    "mod.wasm": "wasm",
+    "site.webmanifest": "{}",
+    "readme.md": "# read me",
+    "page.htm": "<p>htm</p>",
+    "UPPER.CSS": "p {}",
+    "file.unknownext": "?",
+    "models/vad.onnx": "onnx"
+  },
+  "ui_out_of_reach_file": "secret.txt",
+  "ui_links": {
+    "escape.txt": "../secret.txt",
+    "outside": "..",
+    "alias.html": "index.html",
+    "inner": "sub"
+  },
+  "ui": [
+    {
+      "name": "the root",
+      "method": "GET",
+      "path": "/",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>voice-tutor</h1>"
+    },
+    {
+      "name": "index.html by name",
+      "method": "GET",
+      "path": "/index.html",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>voice-tutor</h1>"
+    },
+    {
+      "name": "a script",
+      "method": "GET",
+      "path": "/assets/app.js",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/javascript; charset=utf-8"
+      },
+      "text": "console.log('voice-tutor');"
+    },
+    {
+      "name": "a stylesheet",
+      "method": "GET",
+      "path": "/assets/style.css",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/css; charset=utf-8"
+      },
+      "text": "h1 { color: teal; }"
+    },
+    {
+      "name": "a text file",
+      "method": "GET",
+      "path": "/notes.txt",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "plain text"
+    },
+    {
+      "name": "a folder without its slash",
+      "method": "GET",
+      "path": "/sub",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/sub/"
+      },
+      "text": ""
+    },
+    {
+      "name": "a folder",
+      "method": "GET",
+      "path": "/sub/",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>sub</h1>"
+    },
+    {
+      "name": "a folder without index.html",
+      "method": "GET",
+      "path": "/assets/",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a missing file",
+      "method": "GET",
+      "path": "/missing.js",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a path that escapes the folder",
+      "method": "GET",
+      "path": "/..%2fsecret.txt",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "POST on the root",
+      "method": "POST",
+      "path": "/",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "the API first",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "the document first",
+      "method": "GET",
+      "path": "/openapi.json",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json_keys": [
+        "components",
+        "info",
+        "openapi",
+        "paths"
+      ]
+    },
+    {
+      "name": "an API route that changes things",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "an API path with a trailing slash",
+      "method": "GET",
+      "path": "/healthz/",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "an API path with another method: GET",
+      "method": "GET",
+      "path": "/v1/llm/providers",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "an API path with another method: POST",
+      "method": "POST",
+      "path": "/healthz",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "HEAD on a file",
+      "method": "HEAD",
+      "path": "/index.html",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": ""
+    },
+    {
+      "name": "HEAD on a missing file",
+      "method": "HEAD",
+      "path": "/missing.js",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "text": ""
+    },
+    {
+      "name": "OPTIONS on a file",
+      "method": "OPTIONS",
+      "path": "/index.html",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "PUT on a file",
+      "method": "PUT",
+      "path": "/index.html",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "a folder without its slash, with a query",
+      "method": "GET",
+      "path": "/sub?a=1&b=%C3%A9",
+      "status": 307,
+      "headers": {
+        "vary": "Origin",
+        "location": "{base}/sub/?a=1&b=%C3%A9"
+      },
+      "text": ""
+    },
+    {
+      "name": "a NUL in the path",
+      "method": "GET",
+      "path": "/%00",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a link that leaves the folder",
+      "method": "GET",
+      "path": "/escape.txt",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a file through a linked folder outside",
+      "method": "GET",
+      "path": "/outside/secret.txt",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "a link inside the folder",
+      "method": "GET",
+      "path": "/alias.html",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>voice-tutor</h1>"
+    },
+    {
+      "name": "a linked folder inside",
+      "method": "GET",
+      "path": "/inner/",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>sub</h1>"
+    },
+    {
+      "name": "HEAD on the document",
+      "method": "HEAD",
+      "path": "/openapi.json",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "text": ""
+    },
+    {
+      "name": "HEAD on an API GET path",
+      "method": "HEAD",
+      "path": "/healthz",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "text": ""
+    },
+    {
+      "name": "a percent-encoded file name",
+      "method": "GET",
+      "path": "/n%6ftes.txt",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "plain text"
+    },
+    {
+      "name": "a parent segment inside",
+      "method": "GET",
+      "path": "/assets/..%2fnotes.txt",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "plain text"
+    },
+    {
+      "name": "a module script",
+      "method": "GET",
+      "path": "/assets/app.mjs",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/javascript; charset=utf-8"
+      },
+      "text": "export default 1;"
+    },
+    {
+      "name": "a source map",
+      "method": "GET",
+      "path": "/assets/app.js.map",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/octet-stream"
+      },
+      "text": "{}"
+    },
+    {
+      "name": "JSON",
+      "method": "GET",
+      "path": "/data.json",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {}
+    },
+    {
+      "name": "SVG",
+      "method": "GET",
+      "path": "/logo.svg",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "image/svg+xml"
+      },
+      "text": "<svg/>"
+    },
+    {
+      "name": "PNG",
+      "method": "GET",
+      "path": "/icon.png",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "image/png"
+      },
+      "text": "png"
+    },
+    {
+      "name": "an icon",
+      "method": "GET",
+      "path": "/icon.ico",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "image/vnd.microsoft.icon"
+      },
+      "text": "ico"
+    },
+    {
+      "name": "a font",
+      "method": "GET",
+      "path": "/font.woff2",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "font/woff2"
+      },
+      "text": "woff2"
+    },
+    {
+      "name": "WebAssembly",
+      "method": "GET",
+      "path": "/mod.wasm",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/wasm"
+      },
+      "text": "wasm"
+    },
+    {
+      "name": "a web manifest",
+      "method": "GET",
+      "path": "/site.webmanifest",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/manifest+json"
+      },
+      "text": "{}"
+    },
+    {
+      "name": "Markdown",
+      "method": "GET",
+      "path": "/readme.md",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/markdown; charset=utf-8"
+      },
+      "text": "# read me"
+    },
+    {
+      "name": "an .htm page",
+      "method": "GET",
+      "path": "/page.htm",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<p>htm</p>"
+    },
+    {
+      "name": "an extension in capitals",
+      "method": "GET",
+      "path": "/UPPER.CSS",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/css; charset=utf-8"
+      },
+      "text": "p {}"
+    },
+    {
+      "name": "an unknown extension",
+      "method": "GET",
+      "path": "/file.unknownext",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/octet-stream"
+      },
+      "text": "?"
+    },
+    {
+      "name": "an ONNX model, as the UI's build ships one",
+      "method": "GET",
+      "path": "/models/vad.onnx",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/octet-stream"
+      },
+      "text": "onnx"
+    }
+  ],
+  "ui_404_files": {
+    "index.html": "<h1>voice-tutor</h1>",
+    "404.html": "<h1>not here</h1>",
+    "empty/keep.txt": "a folder without index.html"
+  },
+  "ui_404_page": [
+    {
+      "name": "a missing file",
+      "method": "GET",
+      "path": "/missing",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>not here</h1>"
+    },
+    {
+      "name": "a folder without index.html",
+      "method": "GET",
+      "path": "/empty/",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>not here</h1>"
+    },
+    {
+      "name": "a folder without index.html nor its slash",
+      "method": "GET",
+      "path": "/empty",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>not here</h1>"
+    },
+    {
+      "name": "a path that escapes the folder",
+      "method": "GET",
+      "path": "/..%2fsecret.txt",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>not here</h1>"
+    },
+    {
+      "name": "a NUL in the path",
+      "method": "GET",
+      "path": "/%00",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Not Found"
+      }
+    },
+    {
+      "name": "HEAD on a missing file",
+      "method": "HEAD",
+      "path": "/missing",
+      "status": 404,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": ""
+    },
+    {
+      "name": "POST on a missing file",
+      "method": "POST",
+      "path": "/missing",
+      "status": 405,
+      "headers": {
+        "vary": "Origin",
+        "allow": "GET, HEAD",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "Method Not Allowed"
+      }
+    },
+    {
+      "name": "the root",
+      "method": "GET",
+      "path": "/",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "text/html; charset=utf-8"
+      },
+      "text": "<h1>voice-tutor</h1>"
+    },
+    {
+      "name": "the API first",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "status": "ok",
+        "service": "api",
+        "version": "0.2.0"
+      }
+    }
+  ],
+  "bodies": [
+    {
+      "name": "truncated JSON",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": ",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              10
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a trailing comma",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\",}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              41
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "single quotes",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{'level': 'C1'}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a bare word",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "nope",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              0
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a missing comma",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C1\" \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              15
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "accents before the error",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"Straße — ñandú 🦙\" \"explanations\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              29
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an error on the third line",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\n  \"level\": \"C1\",\n  \"explanations\": \n}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              38
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "data after the object",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"} x",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              43
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two objects",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              42
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unterminated string",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C1",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              10
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a control character in a string",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C\u00011\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              12
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a bad escape",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"\\q\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              11
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "only spaces",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "   ",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              3
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty body",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty body without a Content-Type",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": null,
+      "body": "",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "null",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "null",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a list",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "[\"C1\", \"english\"]",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a string",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "\"C1\"",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a number",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "42",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "true",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "true",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty object",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          },
+          {
+            "loc": [
+              "body",
+              "explanations"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a duplicate key: the last one counts",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\", \"level\": \"A2\"}",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "A2",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "JSON without a Content-Type",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": null,
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "broken JSON without a Content-Type",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": null,
+      "body": "{\"level\": ",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JSON with a charset",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "JSON in capitals",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "APPLICATION/JSON",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "a +json type",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/vnd.api+json",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "JSON sent as text",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "text/plain",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JSON sent as a form",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/x-www-form-urlencoded",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "JSON sent as another application type",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/xml",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a Content-Type that is not one",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "json",
+      "body": "{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bytes that are not UTF-8",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_hex": "7b226c6576656c223a2022ff227d",
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    },
+    {
+      "name": "a provider: truncated with its key",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"x\", \"kind\": \"openai\", \"api_key\": \"fakefakefake3456\"",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              61
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a provider: a missing comma after its key",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"api_key\": \"fakefakefake3456\" \"name\": \"x\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              31
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a provider: no body",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": null,
+      "body": "",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a provider: a list with its key",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "[\"fakefakefake3456\"]",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a provider: its key as text",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "text/plain",
+      "body": "\"fakefakefake3456\"",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an open list",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "[",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an open object",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a trailing comma in a list",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "[1,]",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              2
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a missing colon",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              8
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a missing value",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\":}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              9
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a missing comma in a list",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "[1 2]",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              3
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a list left open after a value",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "[1,2",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              4
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a key that is not a string",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{level: 1}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty key and a comma",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{,}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a word cut short",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "tru",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              0
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "null cut short",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "nul",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              0
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a minus sign alone",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "-",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              0
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a leading zero",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "01",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a number ending in a dot",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "1.",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an exponent without digits",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "1e",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              1
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a short \\u escape",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "\"\\u12\"",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              2
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a raw newline in a string",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "\"a\nb\"",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              2
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "accents, then a bare word in a list",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "[\"é\", \"ñ\", x]",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              11
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a comment",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "// a comment\n{}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              0
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "whitespace of every kind only",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": " \t\r\n",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              4
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "NaN for a level",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": NaN, \"explanations\": \"native\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+            "type": "literal_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Infinity for a level",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": Infinity, \"explanations\": \"native\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+            "type": "literal_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "-Infinity for a level",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": -Infinity, \"explanations\": \"native\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+            "type": "literal_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "-NaN",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": -NaN}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              10
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a number too large for a float",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "1e400",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"\\ud800\", \"explanations\": \"native\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a surrogate pair escaped",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": \"\\ud83e\\udd99\", \"explanations\": \"native\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+            "type": "literal_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a UTF-8 byte order mark",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "﻿{\"level\": \"C1\", \"explanations\": \"english\"}",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "a UTF-8 byte order mark alone",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "﻿",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              0
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a byte order mark, then broken JSON",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "﻿{\"level\": ",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              10
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a provider's name",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"\\ud800\", \"kind\": \"openai\", \"base_url\": \"http://x.example\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "name"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a provider's kind",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"x\", \"kind\": \"\\ud800\", \"base_url\": \"http://x.example\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "kind"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a provider's URL",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"x\", \"kind\": \"openai\", \"base_url\": \"http://x.example/\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "base_url"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a provider's key",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"x\", \"kind\": \"openai\", \"base_url\": \"http://x.example\", \"api_key\": \"a\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "api_key"
+            ],
+            "msg": "Value error, An API key has no spaces or special characters inside: paste it again.",
+            "type": "value_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a field that does not exist",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"x\", \"kind\": \"openai\", \"base_url\": \"http://x.example\", \"extra\": \"\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "extra"
+            ],
+            "msg": "Extra inputs are not permitted",
+            "type": "extra_forbidden"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a field's name",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"x\", \"kind\": \"openai\", \"base_url\": \"http://x.example\", \"\\ud800\": 1}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in every field",
+      "method": "POST",
+      "path": "/v1/llm/providers",
+      "content_type": "application/json",
+      "body": "{\"name\": \"\\ud800\", \"kind\": \"\\ud800\", \"base_url\": \"\\ud800\", \"api_key\": \"\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "name"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          },
+          {
+            "loc": [
+              "body",
+              "kind"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          },
+          {
+            "loc": [
+              "body",
+              "base_url"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          },
+          {
+            "loc": [
+              "body",
+              "api_key"
+            ],
+            "msg": "Value error, An API key has no spaces or special characters inside: paste it again.",
+            "type": "value_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in an update's name",
+      "method": "PUT",
+      "path": "/v1/llm/providers/p1",
+      "content_type": "application/json",
+      "body": "{\"name\": \"\\ud800\", \"base_url\": \"http://x.example\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "name"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a connection's provider id",
+      "method": "POST",
+      "path": "/v1/llm/models",
+      "content_type": "application/json",
+      "body": "{\"kind\": \"openai\", \"base_url\": \"http://x.example\", \"provider_id\": \"\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "provider_id"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a task's provider id",
+      "method": "PUT",
+      "path": "/v1/llm/tasks/corrections",
+      "content_type": "application/json",
+      "body": "{\"provider_id\": \"\\ud800\", \"model\": \"m\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "provider_id"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a task's model",
+      "method": "PUT",
+      "path": "/v1/llm/tasks/corrections",
+      "content_type": "application/json",
+      "body": "{\"provider_id\": \"p1\", \"model\": \"m\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "model"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a task's same_as_conversation",
+      "method": "PUT",
+      "path": "/v1/llm/tasks/corrections",
+      "content_type": "application/json",
+      "body": "{\"same_as_conversation\": \"\\ud800\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "same_as_conversation"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a test's provider id",
+      "method": "POST",
+      "path": "/v1/llm/test",
+      "content_type": "application/json",
+      "body": "{\"provider_id\": \"\\ud800\", \"model\": \"m\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "provider_id"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a list for a level",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "{\"level\": [\"\\ud800\"], \"explanations\": \"native\"}",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+            "type": "literal_error"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate escaped in a string for a body",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body": "\"\\ud800\"",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lists nested 1000 deep",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_spec": {
+        "nested": 1000
+      },
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lists nested 100000 deep",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_spec": {
+        "nested": 100000
+      },
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    },
+    {
+      "name": "a number of 4300 digits",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_spec": {
+        "digits": 4300,
+        "sign": ""
+      },
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a number of 4301 digits",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_spec": {
+        "digits": 4301,
+        "sign": ""
+      },
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    },
+    {
+      "name": "a negative number of 4300 digits",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_spec": {
+        "digits": 4300,
+        "sign": "-"
+      },
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body"
+            ],
+            "msg": "Input should be a valid dictionary or object to extract fields from",
+            "type": "model_attributes_type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a negative number of 4301 digits",
+      "method": "PUT",
+      "path": "/v1/learner",
+      "content_type": "application/json",
+      "body_spec": {
+        "digits": 4301,
+        "sign": "-"
+      },
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    }
+  ],
+  "internal": [
+    {
+      "name": "no origin",
+      "request": {},
+      "status": 500,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Internal Server Error"
+    },
+    {
+      "name": "an allowed origin",
+      "request": {
+        "Origin": "tauri://localhost"
+      },
+      "status": 500,
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "text": "Internal Server Error"
+    }
+  ],
+  "wide_bodies": [
+    {
+      "name": "UTF-16 with its mark",
+      "body_hex": "fffe7b0022006c006500760065006c0022003a00200022004300310022002c00200022006500780070006c0061006e006100740069006f006e00730022003a002000220065006e0067006c0069007300680022007d00",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "UTF-16LE",
+      "body_hex": "7b0022006c006500760065006c0022003a00200022004300310022002c00200022006500780070006c0061006e006100740069006f006e00730022003a002000220065006e0067006c0069007300680022007d00",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "UTF-16BE",
+      "body_hex": "007b0022006c006500760065006c0022003a00200022004300310022002c00200022006500780070006c0061006e006100740069006f006e00730022003a002000220065006e0067006c0069007300680022007d",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "UTF-32 with its mark",
+      "body_hex": "fffe00007b000000220000006c0000006500000076000000650000006c000000220000003a00000020000000220000004300000031000000220000002c00000020000000220000006500000078000000700000006c000000610000006e0000006100000074000000690000006f0000006e00000073000000220000003a0000002000000022000000650000006e000000670000006c000000690000007300000068000000220000007d000000",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "UTF-32LE",
+      "body_hex": "7b000000220000006c0000006500000076000000650000006c000000220000003a00000020000000220000004300000031000000220000002c00000020000000220000006500000078000000700000006c000000610000006e0000006100000074000000690000006f0000006e00000073000000220000003a0000002000000022000000650000006e000000670000006c000000690000007300000068000000220000007d000000",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "UTF-32BE",
+      "body_hex": "0000007b000000220000006c0000006500000076000000650000006c000000220000003a00000020000000220000004300000031000000220000002c00000020000000220000006500000078000000700000006c000000610000006e0000006100000074000000690000006f0000006e00000073000000220000003a0000002000000022000000650000006e000000670000006c000000690000007300000068000000220000007d",
+      "status": 200,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "level": "C1",
+        "explanations": "english",
+        "native_language": "es",
+        "source": "saved"
+      }
+    },
+    {
+      "name": "UTF-16 with its mark, cut to an odd length",
+      "body_hex": "fffe7b0022006c006500760065006c0022003a00200022004300310022002c00200022006500780070006c0061006e006100740069006f006e00730022003a002000220065006e0067006c0069007300680022007d",
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    },
+    {
+      "name": "UTF-16LE, cut to an odd length",
+      "body_hex": "7b0022006c006500760065006c0022003a00200022004300310022002c00200022006500780070006c0061006e006100740069006f006e00730022003a002000220065006e0067006c0069007300680022007d",
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    },
+    {
+      "name": "a lone surrogate raw in UTF-16LE",
+      "body_hex": "7b0022006c006500760065006c0022003a002000220000d822002c00200022006500780070006c0061006e006100740069006f006e00730022003a00200022006e006100740069007600650022007d00",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a lone surrogate raw in UTF-8",
+      "body_hex": "7b226c6576656c223a2022eda080222c20226578706c616e6174696f6e73223a20226e6174697665227d",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              "level"
+            ],
+            "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+            "type": "string_unicode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a UTF-32 unit past U+10FFFF",
+      "body_hex": "7b000000220000006c0000006500000076000000650000006c00000000001100220000003a00000020000000310000007d000000",
+      "status": 400,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": "There was an error parsing the body"
+      }
+    },
+    {
+      "name": "UTF-16 with its mark, broken JSON",
+      "body_hex": "fffe7b0022006c006500760065006c0022003a002000",
+      "status": 422,
+      "headers": {
+        "vary": "Origin",
+        "content-type": "application/json"
+      },
+      "json": {
+        "detail": [
+          {
+            "loc": [
+              "body",
+              10
+            ],
+            "msg": "JSON decode error",
+            "type": "json_invalid"
+          }
+        ]
+      }
+    }
+  ],
+  "document_head": {
+    "head_content_length": 58368,
+    "head_body_length": 0,
+    "get_length": 58368
+  }
+}

@@ -25,6 +25,10 @@ tauri_manifest := "apps/desktop/src-tauri/Cargo.toml"
 # Coverage floor for every language. Never lower it to make a build pass (docs/development.md#testing).
 COVERAGE_MIN := "97"
 
+# The Rust api's floor, in lines (docs/superpowers/specs/2026-12-10-rust-api-design.md): async I/O
+# error paths cost more to reach in Rust. Raise it once measured; never lower it.
+API_RS_COVERAGE_MIN := "95"
+
 # Rust files that need a real window, webview or process tree: excluded from coverage (see
 # src-tauri/src/shell.rs and src/local/mod.rs).
 rust_cov_ignore := "((main|shell)|local[/\\\\](mod|process))\\.rs$"
@@ -39,6 +43,7 @@ setup:
     uv sync --all-packages
     pnpm install
     cargo install --locked cargo-llvm-cov
+    cargo install --locked cargo-deny@0.20.2
     uv run pre-commit install
 
 # Format Python, TypeScript and Rust
@@ -48,21 +53,19 @@ fmt:
     uv run ruff format .
     pnpm --filter {{ desktop }} format
     cargo fmt --manifest-path {{ tauri_manifest }}
+    cargo fmt --all
 
 # Lint and type-check everything (what CI runs)
 [group('quality')]
-check: check-py check-ui check-rust
+check: check-py check-ui check-rust check-api-rs
 
-# ruff, mypy --strict (per workspace member), import-linter layering contracts
+# ruff, mypy --strict (pron, then the scripts)
 [group('quality')]
 check-py:
     uv run ruff check .
     uv run ruff format --check .
-    uv run mypy packages/contracts/src packages/contracts/tests
-    uv run mypy services/api/src services/api/tests
     uv run mypy services/pron/src services/pron/tests
     uv run mypy scripts
-    uv run lint-imports
 
 # ESLint (type-aware), tsc --noEmit, Prettier
 [group('quality')]
@@ -80,9 +83,9 @@ check-rust:
 
 # Run every test suite, each with its 97% coverage floor (what CI runs)
 [group('quality')]
-test: test-py test-ui test-rust
+test: test-py test-ui test-rust test-api-rs
 
-# pytest (unit + integration); fails under 97% coverage. Writes coverage.xml
+# pytest (pron and the scripts); fails under 97% coverage of pron. Writes coverage.xml
 [group('quality')]
 test-py:
     uv run pytest --cov --cov-report=term-missing:skip-covered --cov-report=xml
@@ -99,27 +102,67 @@ test-rust:
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --summary-only --fail-under-lines {{ COVERAGE_MIN }} --fail-under-functions {{ COVERAGE_MIN }} --fail-under-regions {{ COVERAGE_MIN }}
     cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --lcov --output-path apps/desktop/src-tauri/target/lcov.info
 
+# The Rust api and its contracts (the root workspace): cargo fmt + clippy with warnings as errors
+[group('quality')]
+check-api-rs:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# The Rust api's tests under cargo-llvm-cov; fails under 95% of lines. Writes target/lcov.info.
+# Then cargo-deny: no C build tool beyond ring and SQLite, for Linux, Windows and Android
+[group('quality')]
+test-api-rs:
+    cargo llvm-cov --workspace --locked --no-report
+    cargo llvm-cov report --summary-only --fail-under-lines {{ API_RS_COVERAGE_MIN }}
+    cargo llvm-cov report --lcov --output-path target/lcov.info
+    cargo deny --locked check bans
+
 # Integration tests against containers (testcontainers; needs Docker): a recording mock stands in
 # for the chat providers. Not part of `just test`.
 [group('quality')]
 test-containers:
-    uv run pytest -m "containers and not ollama"
+    cargo test -p vt-api --locked --test containers_task_routing --test containers_notebook_flow --test containers_library_check -- --ignored
+
+# The api's start time, memory and turn latencies against fake model servers, on the release build
+# (`--api "NAME=COMMAND"` adds another api, `--baseline FILE.json` an earlier run; on AC power,
+# with nothing else running). Not part of `just test`.
+[group('quality')]
+[positional-arguments]
+[unix]
+measure *args:
+    cargo build --release -p vt-api --locked
+    uv run scripts/measure_api.py --api "rust={target}/release/vt-api" "$@"
+
+# PowerShell takes no positional arguments: on Windows an `--api` command cannot hold a space
+[group('quality')]
+[windows]
+measure *args:
+    cargo build --release -p vt-api --locked
+    uv run scripts/measure_api.py --api "rust={target}/release/vt-api" {{ args }}
+
+# The api's Docker image, run (needs Docker): VT_TEST_IMAGE names one already built; without it,
+# services/api/Dockerfile is built as voice-tutor-api:test. Not part of `just test`.
+[group('quality')]
+test-image:
+    uv run pytest -m image scripts/tests/test_api_image.py
 
 # The api against the pinned llama.cpp and whisper.cpp engines (fetched first; downloads small
 # test models the first time). Not part of `just test`.
 [group('quality')]
 test-engines: engines
-    uv run pytest -m engines services/api/tests/engines
+    cargo test -p vt-api --locked --test engines_contract --test engines_lifetime --test engines_probe --test engines_local_api -- --ignored
 
 # The real Ollama round trip (needs Docker; downloads the smallest chat model the first time)
 [group('quality')]
 test-ollama:
-    uv run pytest -m ollama
+    cargo test -p vt-api --locked --test containers_ollama -- --ignored
 
-# Playwright end-to-end tests: the built UI served by the real api, providers mocked in a
-# container (needs Docker). Installs Chromium for Playwright the first time.
+# Playwright end-to-end tests: the built UI served by the real api (this repository's debug
+# vt-api, built first), providers mocked in a container (needs Docker). Installs Chromium for
+# Playwright the first time.
 [group('quality')]
 e2e:
+    cargo build -p vt-api --locked
     pnpm --filter {{ desktop }} build
     pnpm --filter {{ desktop }} exec playwright install chromium
     pnpm --filter {{ desktop }} e2e
@@ -128,6 +171,7 @@ e2e:
 # engines (just engines), models from a local Hugging Face mirror, Tauri stood in by a bridge
 [group('quality')]
 e2e-local: engines
+    cargo build -p vt-api --locked
     pnpm --filter {{ desktop }} build
     pnpm --filter {{ desktop }} exec playwright install chromium
     pnpm --filter {{ desktop }} e2e:local
@@ -138,6 +182,7 @@ test-fast:
     uv run pytest -q
     pnpm --filter {{ desktop }} test
     cargo test --manifest-path {{ tauri_manifest }} --all-features --locked
+    cargo test --workspace --locked
 
 # Known vulnerabilities in every lockfile, secrets and Dockerfile issues (needs Trivy installed)
 [group('quality')]
@@ -146,13 +191,13 @@ security:
     pnpm audit --audit-level high
     trivy fs --config trivy.yaml .
 
-# Regenerate the UI's API types: api OpenAPI schema -> apps/desktop/src/generated/api.d.ts
+# The committed OpenAPI document is the api's contract (`vt-api openapi` prints it byte for byte).
+# Regenerate the UI's API types from it: apps/desktop/openapi.json -> src/generated/api.d.ts
 [group('quality')]
 types:
-    uv run vt-api-openapi apps/desktop/openapi.json
     pnpm --filter {{ desktop }} types
 
-# Model services in Docker; api (auto-reload) and UI (Vite) locally, in the browser
+# Model services in Docker; the api and the UI (Vite) locally, in the browser
 [group('dev')]
 dev: models _serve
 
@@ -165,7 +210,7 @@ _serve: dev-api dev-ui
 models:
     docker compose --profile {{ PROFILE }} up -d --build --wait --scale api=0
 
-# api on :8080 with auto-reload, using the model services published on localhost. `just dev-api 0.0.0.0` also listens on your network, for the installed app on a phone (no login: trusted networks only)
+# api on :8080 (the debug vt-api; no auto-reload: restart it after a change), using the model services published on localhost. `just dev-api 0.0.0.0` also listens on your network, for the installed app on a phone (no login: trusted networks only)
 [env("VT_DATABASE_URL", "sqlite:///data/voice-tutor.db")]
 [env("VT_LLM_BASE_URL", LLM_DEV_URL)]
 [env("VT_NOTES_DIR", "data/notes")]
@@ -175,9 +220,10 @@ models:
 [env("VT_STT_BASE_URL", "http://localhost:8000/v1")]
 [env("VT_STT_GPU_BASE_URL", "http://localhost:8002/v1")]
 [env("VT_TTS_BASE_URL", "http://localhost:8000/v1")]
+[env("VT_PORT", "8080")]
 [group('dev')]
-dev-api host="127.0.0.1":
-    uv run uvicorn --factory vt_api.main:create_app --reload --reload-dir services/api/src --reload-dir packages/contracts/src --host {{ host }} --port 8080
+dev-api $VT_HOST="127.0.0.1":
+    cargo run -p vt-api --bin vt-api --locked
 
 # Speech on this machine: Speaches on :8000, waits until its models are downloaded (~700 MB the first time). `just voice gpu` also starts whisper.cpp on the GPU (:8002), Linux only, for AMD or Intel GPUs
 [group('dev')]
@@ -214,19 +260,31 @@ desktop:
 engines:
     uv run --no-project scripts/engines.py fetch --dest .engines
 
-# The all-in-one app in a Tauri dev window: it starts the api (`uv run vt-api`) and the pinned
-# engines itself, as the installed app does. Models download on its first run.
+# The listening check: Kokoro on the pinned llama-server, as the app asks it, says eight sentences
+# into <target>/voice-check (WAVs and compare.html). The argument is a folder of an earlier run's
+# WAVs to compare against, from the folder `just` is called in (exported as
+# VT_VOICE_CHECK_REFERENCE, so it reads the same on sh and PowerShell). It prints the total length
+# (Speaches said them in 40.3 s at speed 0.95).
+[group('dev')]
+voice-check reference="" $VT_VOICE_CHECK_REFERENCE=(if reference == "" { "" } else { join(invocation_directory(), reference) }): engines
+    cargo test -p vt-api --locked --test voice_check -- --ignored --nocapture
+
+# The all-in-one app in a Tauri dev window: it starts the api (this repository's debug vt-api,
+# built first and found through `cargo metadata`, as VT_DEV_API_BIN) and the pinned engines
+# itself, as the installed app does. Models download on its first run.
 [group('dev')]
 desktop-local: engines
-    pnpm --filter {{ desktop }} tauri dev --features local-backend
+    cargo build -p vt-api --locked
+    uv run --no-project python -c "import json, os, subprocess, sys; target = json.loads(subprocess.run(['cargo', 'metadata', '--no-deps', '--format-version', '1'], capture_output=True, text=True, check=True).stdout)['target_directory']; os.environ['VT_DEV_API_BIN'] = os.path.join(target, 'debug', 'vt-api.exe' if os.name == 'nt' else 'vt-api'); sys.exit(subprocess.run('pnpm --filter {{ desktop }} tauri dev --features local-backend', shell=True).returncode)"
 
 # Installers for the current OS (CI builds Windows, Linux and Android)
 [group('release')]
 bundle:
     pnpm --filter {{ desktop }} tauri build
 
-# The all-in-one installers for this OS: the api with its own Python, and the pinned engines
-# (spec: "Build, CI and development"). Models are not inside: the app downloads them.
+# The all-in-one installers for this OS: the Rust api (vt-api, built in release with its
+# third-party notices; no Python) and the pinned engines (spec: "Build, CI and development").
+# Models are not inside: the app downloads them.
 [group('release')]
 bundle-local: engines
     @echo "Note: just engines lays out whisper.cpp's CPU build; only CI builds it with Vulkan (apps.yml)."
@@ -244,6 +302,7 @@ bundle-client:
 bump version:
     uv run --no-project scripts/version.py bump {{ version }}
     uv lock
+    cargo update --workspace --offline
     cargo update --workspace --offline --manifest-path {{ tauri_manifest }}
 
 # Full stack in Docker: `just up` or `just up amd`

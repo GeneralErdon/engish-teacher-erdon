@@ -1,14 +1,14 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { createWriteStream, existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
 
 /**
- * The api the end-to-end tests run against: `global-setup.ts` starts the shared one, and a test
- * that needs its own database (the upgrade from a v0003 one) starts another with the same
- * helpers, on a free port.
+ * The api the end-to-end tests run against, the Rust binary: `global-setup.ts` starts the shared
+ * one, and a test that needs its own database (the upgrade from a v0.2 one) starts another with
+ * the same helpers, on a free port.
  *
  * The api runs from a temporary directory and gets none of the caller's `VT_*` variables, so the
  * developer's `.env` (which `just` also loads) never reaches it: no real key goes to the mock.
@@ -22,9 +22,11 @@ export const repoRoot = path.resolve(desktopDir, '..', '..')
 /** The UI `just e2e` builds. */
 export const distDir = path.join(desktopDir, 'dist')
 
+const DATABASE_URL_PREFIX = 'sqlite:///'
+
 /**
- * The api's whole environment: a new encrypted database in `workDir`, under a new master key
- * (`VT_SECRET_KEY`), with every model server at WireMock, serving the built UI from `uiDir`
+ * The api's whole environment: a new database in `workDir`, its API keys sealed under a new master
+ * key (`VT_SECRET_KEY`), with every model server at WireMock, serving the built UI from `uiDir`
  * (`process.env.VT_E2E_UI_DIR` in the tests: the run's copy). The environment's provider is
  * `<wiremock>/env/v1`, model `env-model`; speech is under `/stt/v1`, `/tts/v1` and
  * `/stt-gpu/v1`, pronunciation under `/pron`.
@@ -43,14 +45,13 @@ export function apiEnvironment({
   const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith('VT_'))
   return {
     ...Object.fromEntries(inherited),
-    // Never touch the developer's keyring, whatever VT_KEYRING says.
-    PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring',
     VT_HOST: '127.0.0.1',
     VT_PORT: String(port),
     VT_UI_DIR: uiDir,
-    VT_DATABASE_URL: `sqlite:///${path.join(workDir, 'e2e.db')}`,
+    VT_DATABASE_URL: `${DATABASE_URL_PREFIX}${path.join(workDir, 'e2e.db')}`,
     VT_SECRET_KEY: randomBytes(32).toString('base64'),
     VT_SECRET_KEY_FILE: path.join(workDir, 'secret.key'),
+    // Never touch the developer's keyring.
     VT_KEYRING: 'false',
     VT_NOTES_DIR: path.join(workDir, 'notes'),
     VT_LLM_PROVIDER: 'openai_compatible',
@@ -63,21 +64,57 @@ export function apiEnvironment({
   }
 }
 
-/** `uv run python -m vt_api` from `cwd`, its output in `logFile`. */
+let cargoTarget: string | undefined
+
+/**
+ * Cargo's target directory (`target_directory` of `cargo metadata`), so that a `CARGO_TARGET_DIR`
+ * works. Asked once per process.
+ */
+export function targetDirectory(): string {
+  cargoTarget ??= (
+    JSON.parse(
+      execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    ) as { target_directory: string }
+  ).target_directory
+  return cargoTarget
+}
+
+/**
+ * The api's binary: `VT_E2E_API_BIN` when it is set (a relative path is from the repository's
+ * root), else the debug build `cargo build -p vt-api` makes, `<target>/debug/vt-api`. The
+ * caller's `VT_*` variables never reach the api, so this one is read here, from the runner's own
+ * environment.
+ */
+export function apiBinary(): string {
+  const binary = process.env.VT_E2E_API_BIN
+  if (binary) return path.resolve(repoRoot, binary)
+  const exe = process.platform === 'win32' ? '.exe' : ''
+  return path.join(targetDirectory(), 'debug', `vt-api${exe}`)
+}
+
+/** The api ({@link apiBinary}) from `cwd`, with no arguments, its output in `logFile`. */
 export async function startApi(
   env: NodeJS.ProcessEnv,
   cwd: string,
   logFile: string,
 ): Promise<ChildProcess> {
+  const binary = apiBinary()
+  if (!existsSync(binary)) {
+    throw new Error(`The api's binary ${binary} is missing: run \`just e2e\`, which builds it.`)
+  }
   const log = createWriteStream(logFile)
-  const api = spawn('uv', ['run', '--project', repoRoot, 'python', '-m', 'vt_api'], {
+  const api = spawn(binary, [], {
     cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   api.stdout.pipe(log)
   api.stderr.pipe(log)
-  // Fails here when `uv` cannot be run at all, e.g. when it is not on PATH.
+  // Fails here when the binary cannot be run at all (not a program, say).
   await new Promise((resolve, reject) => {
     api.once('spawn', resolve)
     api.once('error', reject)
@@ -115,7 +152,8 @@ export async function stopProcess(child: ChildProcess): Promise<void> {
       resolve()
     })
   })
-  child.kill('SIGTERM') // `uv run` passes it on to the api, which shuts down cleanly
+  // The api shuts down cleanly on it.
+  child.kill('SIGTERM')
   const timer = setTimeout(() => {
     child.kill('SIGKILL')
   }, API_STOP_TIMEOUT_MS)
@@ -137,45 +175,26 @@ export function freePort(): Promise<number> {
   })
 }
 
-/** One `llm_providers` row of revision 0003, as `services/api/tests/v0003_db.py` reads it. */
-export interface V0003Provider {
-  kind: string
-  base_url: string
-  model: string
-  api_key?: string
+/** The settings database's file, from `env.VT_DATABASE_URL` ({@link apiEnvironment}'s). */
+export function databasePath(env: NodeJS.ProcessEnv): string {
+  const url = env.VT_DATABASE_URL ?? ''
+  if (!url.startsWith(DATABASE_URL_PREFIX)) {
+    throw new Error(`VT_DATABASE_URL is not a ${DATABASE_URL_PREFIX}<file> URL: ${url}`)
+  }
+  return url.slice(DATABASE_URL_PREFIX.length)
 }
 
 /**
- * Builds the database at `env.VT_DATABASE_URL`, under `env.VT_SECRET_KEY`, as the api left it at
- * revision 0003, before the provider registry: `active` is the provider saved from the UI. Pass
- * the environment the api will start with, so it opens (and migrates) this database. The rows go
- * on stdin, so no key is ever on a command line.
+ * A stand-in for voice-tutor 0.2's settings database, encrypted whole with SQLCipher: 8192
+ * random bytes at `env.VT_DATABASE_URL`'s file, returned. Pass the environment the api will start
+ * with, so it finds this file.
  */
-export async function seedV0003Database(
-  env: NodeJS.ProcessEnv,
-  cwd: string,
-  rows: { active?: string; providers: V0003Provider[] },
-): Promise<void> {
-  const script = path.join(repoRoot, 'services', 'api', 'tests', 'v0003_db.py')
-  const builder = spawn('uv', ['run', '--project', repoRoot, 'python', script], {
-    cwd,
-    env,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  const output: Buffer[] = []
-  builder.stdout.on('data', (chunk: Buffer) => output.push(chunk))
-  builder.stderr.on('data', (chunk: Buffer) => output.push(chunk))
-  const exited = new Promise<number | null>((resolve, reject) => {
-    builder.once('error', reject)
-    builder.once('close', resolve)
-  })
-  builder.stdin.end(JSON.stringify(rows))
-  const code = await exited
-  if (code !== 0) {
-    throw new Error(
-      `v0003_db.py exited with ${String(code)}:\n${Buffer.concat(output).toString('utf8')}`,
-    )
-  }
+export async function seedV02Database(env: NodeJS.ProcessEnv): Promise<Buffer> {
+  const file = databasePath(env)
+  const bytes = randomBytes(8192)
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, bytes)
+  return bytes
 }
 
 export async function tail(file: string, lines = 40): Promise<string> {

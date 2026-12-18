@@ -31,6 +31,8 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1024]
       - id: detect-private-key
+        # The throwaway test CA's server key (services/api/tests/http_trust.rs).
+        exclude: ^services/api/tests/fixtures/tls/server-key\.pem$
       - id: no-commit-to-branch
         args: [--branch, master, --branch, develop]
 
@@ -78,6 +80,12 @@ repos:
         language: system
         files: ^apps/desktop/src-tauri/.*\.rs$
         pass_filenames: false
+      - id: cargo-fmt-api
+        name: cargo fmt (api)
+        entry: cargo fmt --all --check
+        language: system
+        files: ^(services/api|packages)/.*\.rs$
+        pass_filenames: false
 
       # ---------------------------------------------------------------- commit-msg
       - id: commitlint
@@ -89,14 +97,7 @@ repos:
       # ---------------------------------------------------------------- pre-push
       - id: mypy
         name: mypy --strict
-        entry: uv run mypy packages/contracts/src services/api/src services/pron/src
-        language: system
-        types: [python]
-        pass_filenames: false
-        stages: [pre-push]
-      - id: import-linter
-        name: import-linter (layering contracts)
-        entry: uv run lint-imports
+        entry: uv run mypy services/pron/src scripts
         language: system
         types: [python]
         pass_filenames: false
@@ -105,7 +106,7 @@ repos:
         name: pytest
         entry: uv run pytest -q
         language: system
-        files: ^(packages|services)/
+        files: ^(services/pron|scripts)/
         types: [python]
         pass_filenames: false
         stages: [pre-push]
@@ -135,5 +136,19 @@ repos:
         entry: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
         language: system
         files: ^apps/desktop/src-tauri/
+        pass_filenames: false
+        stages: [pre-push]
+      - id: clippy-api
+        name: cargo clippy (api)
+        entry: cargo clippy --workspace --all-targets --locked -- -D warnings
+        language: system
+        files: ^(Cargo\.(toml|lock)|services/api/.*\.(rs|toml|sql)|packages/.*\.(rs|toml)|apps/desktop/openapi\.json)$
+        pass_filenames: false
+        stages: [pre-push]
+      - id: cargo-test-api
+        name: cargo test (api)
+        entry: cargo test --workspace --locked
+        language: system
+        files: ^(Cargo\.(toml|lock)|services/api/|packages/|apps/desktop/openapi\.json)
         pass_filenames: false
         stages: [pre-push]

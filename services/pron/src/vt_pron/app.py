@@ -2,8 +2,8 @@
 
 from fastapi import FastAPI
 
-from vt_contracts.health import HealthResponse
 from vt_pron import __version__
+from vt_pron.health import HealthResponse
 
 
 def create_app() -> FastAPI:

@@ -1,0 +1,1212 @@
+{
+  "sqlite_path": [
+    {
+      "name": "relative",
+      "url": "sqlite:///data/x.db",
+      "path": "data/x.db"
+    },
+    {
+      "name": "the default of a source checkout",
+      "url": "sqlite:///data/voice-tutor.db",
+      "path": "data/voice-tutor.db"
+    },
+    {
+      "name": "absolute",
+      "url": "sqlite:////abs/x.db",
+      "path": "/abs/x.db"
+    },
+    {
+      "name": "the Docker default",
+      "url": "sqlite:////data/voice-tutor.db",
+      "path": "/data/voice-tutor.db"
+    },
+    {
+      "name": "absolute, with spaces and accents",
+      "url": "sqlite:////home/usuario/Inglés/voice tutor.db",
+      "path": "/home/usuario/Inglés/voice tutor.db"
+    },
+    {
+      "name": "relative, with spaces and accents",
+      "url": "sqlite:///mi carpeta/configuración ñ.db",
+      "path": "mi carpeta/configuración ñ.db"
+    },
+    {
+      "name": "an emoji",
+      "url": "sqlite:///data/🔑.db",
+      "path": "data/🔑.db"
+    },
+    {
+      "name": "a bare percent sign",
+      "url": "sqlite:///data/100%.db",
+      "path": "data/100%.db"
+    },
+    {
+      "name": "a percent-encoded percent sign",
+      "url": "sqlite:///data/100%25.db",
+      "path": "data/100%.db"
+    },
+    {
+      "name": "a percent-encoded space",
+      "url": "sqlite:///data/a%20b.db",
+      "path": "data/a b.db"
+    },
+    {
+      "name": "a percent sign that encodes nothing",
+      "url": "sqlite:///data/%zz.db",
+      "path": "data/%zz.db"
+    },
+    {
+      "name": "percent-encoded UTF-8",
+      "url": "sqlite:///data/ingl%C3%A9s.db",
+      "path": "data/inglés.db"
+    },
+    {
+      "name": "a query string",
+      "url": "sqlite:///data/x.db?mode=ro",
+      "path": "data/x.db"
+    },
+    {
+      "name": "a hash",
+      "url": "sqlite:///data/x.db#frag",
+      "path": "data/x.db#frag"
+    },
+    {
+      "name": "an at sign in the path",
+      "url": "sqlite:///data/a@b.db",
+      "path": "data/a@b.db"
+    },
+    {
+      "name": "a trailing space",
+      "url": "sqlite:///x.db ",
+      "path": "x.db "
+    },
+    {
+      "name": "a leading dot folder",
+      "url": "sqlite:///./x.db",
+      "path": "x.db"
+    },
+    {
+      "name": "a parent folder",
+      "url": "sqlite:///../x.db",
+      "path": "../x.db"
+    },
+    {
+      "name": "a doubled slash inside",
+      "url": "sqlite:///data//x.db",
+      "path": "data/x.db"
+    },
+    {
+      "name": "an absolute file named :memory:",
+      "url": "sqlite:////:memory:",
+      "path": "/:memory:"
+    },
+    {
+      "name": "the SQLCipher driver",
+      "url": "sqlite+pysqlcipher:///x.db",
+      "path": "x.db"
+    },
+    {
+      "name": "the pysqlite driver",
+      "url": "sqlite+pysqlite:///x.db",
+      "path": "x.db"
+    },
+    {
+      "name": "a host, ignored",
+      "url": "sqlite://host/x.db",
+      "path": "x.db"
+    },
+    {
+      "name": "no database",
+      "url": "sqlite://",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got sqlite://)"
+    },
+    {
+      "name": "an empty database",
+      "url": "sqlite:///",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got sqlite:///)"
+    },
+    {
+      "name": "in memory",
+      "url": "sqlite:///:memory:",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got sqlite:///%3Amemory%3A)"
+    },
+    {
+      "name": "in memory, with a query string",
+      "url": "sqlite:///:memory:?cache=shared",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got sqlite:///%3Amemory%3A?cache=shared)"
+    },
+    {
+      "name": "Postgres",
+      "url": "postgresql://db/voice",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/voice)"
+    },
+    {
+      "name": "Postgres with a password, hidden",
+      "url": "postgresql://vt:pw@db/voice",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://vt:***@db/voice)"
+    },
+    {
+      "name": "Postgres with a port, accents and a query",
+      "url": "postgresql://vt@db:5432/voix é?b=2 3&a=1",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://vt@db:5432/voix %C3%A9?a=1&b=2+3)"
+    },
+    {
+      "name": "Postgres on IPv6",
+      "url": "postgresql://[::1]:5432/voice",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://[::1]:5432/voice)"
+    },
+    {
+      "name": "MySQL",
+      "url": "mysql:///x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got mysql:///x)"
+    },
+    {
+      "name": "SQLite in capitals",
+      "url": "SQLITE:///x.db",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got SQLITE:///x.db)"
+    },
+    {
+      "name": "a file URL",
+      "url": "file:///x.db",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got file:///x.db)"
+    },
+    {
+      "name": "a password up to the first at sign",
+      "url": "postgresql://a:b@c@d/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://a:***@c@d/x)"
+    },
+    {
+      "name": "an at sign in the username",
+      "url": "postgresql://a@b@c/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://a%40b@c/x)"
+    },
+    {
+      "name": "a colon in the password",
+      "url": "postgresql://a:b:c@d/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://a:***@d/x)"
+    },
+    {
+      "name": "an empty password, hidden",
+      "url": "postgresql://u:@db/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://u:***@db/x)"
+    },
+    {
+      "name": "an empty username",
+      "url": "postgresql://@db/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://@db/x)"
+    },
+    {
+      "name": "a percent-encoded at sign in the username",
+      "url": "postgresql://u%40x:p@db/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://u%40x:***@db/x)"
+    },
+    {
+      "name": "a percent-encoded space in the username",
+      "url": "postgresql://u%20x@db/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://u x@db/x)"
+    },
+    {
+      "name": "a non-ASCII username",
+      "url": "postgresql://ü@db/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://%C3%BC@db/x)"
+    },
+    {
+      "name": "IPv6 without its closing bracket",
+      "url": "postgresql://[::1/x",
+      "exception": "ValueError",
+      "error": "invalid literal for int() with base 10: ':1'"
+    },
+    {
+      "name": "empty brackets",
+      "url": "postgresql://[]/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://[]/x)"
+    },
+    {
+      "name": "a bracket inside brackets",
+      "url": "postgresql://[a]b]/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://a]b/x)"
+    },
+    {
+      "name": "IPv6 with a zone",
+      "url": "postgresql://[fe80::1%25eth0]:5432/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://[fe80::1%25eth0]:5432/x)"
+    },
+    {
+      "name": "IPv6 followed by text",
+      "url": "postgresql://[::1]x/db",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://[::1])"
+    },
+    {
+      "name": "every part at once",
+      "url": "postgresql://a:b@[::1]:5/x?k=v",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://a:***@[::1]:5/x?k=v)"
+    },
+    {
+      "name": "a port that is not a number",
+      "url": "postgresql://db:abc/x",
+      "exception": "ValueError",
+      "error": "invalid literal for int() with base 10: 'abc'"
+    },
+    {
+      "name": "an empty port",
+      "url": "postgresql://db:/x",
+      "exception": "ValueError",
+      "error": "invalid literal for int() with base 10: ''"
+    },
+    {
+      "name": "a port with a plus sign",
+      "url": "postgresql://db:+5432/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db:5432/x)"
+    },
+    {
+      "name": "a port with a leading zero",
+      "url": "postgresql://db:05432/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db:5432/x)"
+    },
+    {
+      "name": "a negative port",
+      "url": "postgresql://db:-1/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db:-1/x)"
+    },
+    {
+      "name": "a port with an underscore",
+      "url": "postgresql://db:1_000/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db:1000/x)"
+    },
+    {
+      "name": "a port after a space",
+      "url": "postgresql://db: 5/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db:5/x)"
+    },
+    {
+      "name": "a port beyond 64 bits",
+      "url": "postgresql://db:99999999999999999999/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db:99999999999999999999/x)"
+    },
+    {
+      "name": "repeated query keys and a plus sign",
+      "url": "postgresql://db/x?b=2&a=1&b=1+2&c=%2B",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x?a=1&b=2&b=1+2&c=%2B)"
+    },
+    {
+      "name": "a query value with a bad escape",
+      "url": "postgresql://db/x?a=%zz",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x?a=%25zz)"
+    },
+    {
+      "name": "a semicolon in the query",
+      "url": "postgresql://db/x?a=1;b=2",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x?a=1%3Bb%3D2)"
+    },
+    {
+      "name": "an empty query key",
+      "url": "postgresql://db/x?=1",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x?=1)"
+    },
+    {
+      "name": "an empty query value",
+      "url": "postgresql://db/x?a=",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x)"
+    },
+    {
+      "name": "an empty query",
+      "url": "postgresql://db/x?",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x)"
+    },
+    {
+      "name": "a query without a database",
+      "url": "postgresql://db?x=1",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db?x=1)"
+    },
+    {
+      "name": "a newline in the query",
+      "url": "postgresql://db/x?a=1\nb=2",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/x?a=1)"
+    },
+    {
+      "name": "a non-ASCII database and query",
+      "url": "postgresql://db/é?ü=ö",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/%C3%A9?%C3%BC=%C3%B6)"
+    },
+    {
+      "name": "a percent-encoded question mark and ampersand",
+      "url": "postgresql://db/%3F?q=%26",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got postgresql://db/%3F?q=%26)"
+    },
+    {
+      "name": "a query key without a value",
+      "url": "sqlite:///x.db?a",
+      "path": "x.db"
+    },
+    {
+      "name": "a newline in a SQLite query",
+      "url": "sqlite:///x.db?a=1\nb=2",
+      "path": "x.db"
+    },
+    {
+      "name": "a percent-encoded plus sign",
+      "url": "sqlite:///%2B.db",
+      "path": "+.db"
+    },
+    {
+      "name": "a percent-encoded :memory:",
+      "url": "sqlite:///%3Amemory%3A",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got sqlite:///%3Amemory%3A)"
+    },
+    {
+      "name": ":MEMORY: in capitals, a file",
+      "url": "sqlite:///:MEMORY:",
+      "path": ":MEMORY:"
+    },
+    {
+      "name": "a newline in the path",
+      "url": "sqlite:///x\n.db",
+      "path": "x\n.db"
+    },
+    {
+      "name": "a trailing newline",
+      "url": "sqlite:///x.db\n",
+      "path": "x.db\n"
+    },
+    {
+      "name": "a truncated UTF-8 escape",
+      "url": "sqlite:///data/%E2%82.db",
+      "path": "data/�.db"
+    },
+    {
+      "name": "a UTF-8 lead byte before an accent",
+      "url": "sqlite:///data/%C3é.db",
+      "path": "data/�é.db"
+    },
+    {
+      "name": "a host and a port, ignored",
+      "url": "sqlite://host:1/x.db",
+      "path": "x.db"
+    },
+    {
+      "name": "a user and a password, ignored",
+      "url": "sqlite://u:p@/x.db",
+      "path": "x.db"
+    },
+    {
+      "name": "a non-ASCII drivername",
+      "url": "pöstgres://db/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got pöstgres://db/x)"
+    },
+    {
+      "name": "SQLite with a non-ASCII letter",
+      "url": "sqlïte:///x.db",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got sqlïte:///x.db)"
+    },
+    {
+      "name": "a drivername with digits and an underscore",
+      "url": "my_db2+drv://h/x",
+      "exception": "ValueError",
+      "error": "VT_DATABASE_URL must point to a SQLite file, e.g. sqlite:///data/voice-tutor.db (got my_db2+drv://h/x)"
+    },
+    {
+      "name": "not a URL",
+      "url": "not a url",
+      "exception": "ArgumentError",
+      "error": "Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "name": "empty",
+      "url": "",
+      "exception": "ArgumentError",
+      "error": "Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "name": "only the scheme",
+      "url": "sqlite:",
+      "exception": "ArgumentError",
+      "error": "Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "name": "one slash",
+      "url": "sqlite:/x.db",
+      "exception": "ArgumentError",
+      "error": "Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "name": "no scheme",
+      "url": "://x",
+      "exception": "ArgumentError",
+      "error": "Could not parse SQLAlchemy URL from given URL string"
+    },
+    {
+      "name": "a leading space",
+      "url": " sqlite:///x.db",
+      "exception": "ArgumentError",
+      "error": "Could not parse SQLAlchemy URL from given URL string"
+    }
+  ],
+  "key_context": [
+    {
+      "provider_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "base_url": "http://proxy.example:8080/v1",
+      "context": "llm_providers.api_key|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|http://proxy.example:8080/v1"
+    },
+    {
+      "provider_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_url": "https://api.anthropic.com",
+      "context": "llm_providers.api_key|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|https://api.anthropic.com"
+    },
+    {
+      "provider_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_url": "https://api.anthropic.com/",
+      "context": "llm_providers.api_key|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|https://api.anthropic.com/"
+    },
+    {
+      "provider_id": "environment",
+      "base_url": "",
+      "context": "llm_providers.api_key|environment|"
+    },
+    {
+      "provider_id": "",
+      "base_url": "",
+      "context": "llm_providers.api_key||"
+    },
+    {
+      "provider_id": "a|b",
+      "base_url": "https://llm.example/ñandú/🔑?x=1",
+      "context": "llm_providers.api_key|a|b|https://llm.example/ñandú/🔑?x=1"
+    }
+  ],
+  "schema": {
+    "tables": {
+      "learner_profile": {
+        "table_list": [
+          "table",
+          4,
+          0,
+          0
+        ],
+        "table_info": [
+          [
+            0,
+            "id",
+            "INTEGER",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "level",
+            "VARCHAR(2)",
+            1,
+            null,
+            0
+          ],
+          [
+            2,
+            "explanations",
+            "VARCHAR(10)",
+            1,
+            null,
+            0
+          ],
+          [
+            3,
+            "updated_at",
+            "DATETIME",
+            1,
+            "CURRENT_TIMESTAMP",
+            0
+          ]
+        ],
+        "constraints": [
+          [
+            "pk_learner_profile",
+            "PRIMARY KEY",
+            "(id)"
+          ],
+          [
+            "ck_learner_profile_single_row",
+            "CHECK",
+            "(id=1)"
+          ]
+        ],
+        "index_list": [],
+        "foreign_key_list": []
+      },
+      "llm_providers": {
+        "table_list": [
+          "table",
+          7,
+          0,
+          0
+        ],
+        "table_info": [
+          [
+            0,
+            "id",
+            "VARCHAR(40)",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "position",
+            "INTEGER",
+            1,
+            null,
+            0
+          ],
+          [
+            2,
+            "name",
+            "VARCHAR(60)",
+            1,
+            null,
+            0
+          ],
+          [
+            3,
+            "kind",
+            "VARCHAR(40)",
+            1,
+            null,
+            0
+          ],
+          [
+            4,
+            "base_url",
+            "VARCHAR(2048)",
+            1,
+            null,
+            0
+          ],
+          [
+            5,
+            "api_key",
+            "BLOB",
+            0,
+            null,
+            0
+          ],
+          [
+            6,
+            "updated_at",
+            "DATETIME",
+            1,
+            "CURRENT_TIMESTAMP",
+            0
+          ]
+        ],
+        "constraints": [
+          [
+            "pk_llm_providers",
+            "PRIMARY KEY",
+            "(id)"
+          ]
+        ],
+        "index_list": [
+          [
+            "sqlite_autoindex_llm_providers_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "foreign_key_list": []
+      },
+      "llm_tasks": {
+        "table_list": [
+          "table",
+          4,
+          0,
+          0
+        ],
+        "table_info": [
+          [
+            0,
+            "task",
+            "VARCHAR(20)",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "provider_id",
+            "VARCHAR(40)",
+            1,
+            null,
+            0
+          ],
+          [
+            2,
+            "model",
+            "VARCHAR(200)",
+            1,
+            null,
+            0
+          ],
+          [
+            3,
+            "updated_at",
+            "DATETIME",
+            1,
+            "CURRENT_TIMESTAMP",
+            0
+          ]
+        ],
+        "constraints": [
+          [
+            "pk_llm_tasks",
+            "PRIMARY KEY",
+            "(task)"
+          ]
+        ],
+        "index_list": [
+          [
+            "sqlite_autoindex_llm_tasks_1",
+            1,
+            "pk",
+            0
+          ]
+        ],
+        "foreign_key_list": []
+      },
+      "notebook_settings": {
+        "table_list": [
+          "table",
+          4,
+          0,
+          0
+        ],
+        "table_info": [
+          [
+            0,
+            "id",
+            "INTEGER",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "folder",
+            "VARCHAR(1024)",
+            0,
+            null,
+            0
+          ],
+          [
+            2,
+            "auto_material",
+            "BOOLEAN",
+            1,
+            "0",
+            0
+          ],
+          [
+            3,
+            "updated_at",
+            "DATETIME",
+            1,
+            "CURRENT_TIMESTAMP",
+            0
+          ]
+        ],
+        "constraints": [
+          [
+            "pk_notebook_settings",
+            "PRIMARY KEY",
+            "(id)"
+          ],
+          [
+            "ck_notebook_settings_single_row",
+            "CHECK",
+            "(id=1)"
+          ]
+        ],
+        "index_list": [],
+        "foreign_key_list": []
+      },
+      "speech_settings": {
+        "table_list": [
+          "table",
+          9,
+          0,
+          0
+        ],
+        "table_info": [
+          [
+            0,
+            "id",
+            "INTEGER",
+            1,
+            null,
+            1
+          ],
+          [
+            1,
+            "stt_model",
+            "VARCHAR(200)",
+            1,
+            null,
+            0
+          ],
+          [
+            2,
+            "tts_model",
+            "VARCHAR(200)",
+            1,
+            null,
+            0
+          ],
+          [
+            3,
+            "tts_voice",
+            "VARCHAR(100)",
+            1,
+            null,
+            0
+          ],
+          [
+            4,
+            "tts_speed",
+            "FLOAT",
+            1,
+            null,
+            0
+          ],
+          [
+            5,
+            "max_turn_s",
+            "INTEGER",
+            1,
+            null,
+            0
+          ],
+          [
+            6,
+            "updated_at",
+            "DATETIME",
+            1,
+            "CURRENT_TIMESTAMP",
+            0
+          ],
+          [
+            7,
+            "stt_engine",
+            "VARCHAR(20)",
+            1,
+            "'openai'",
+            0
+          ],
+          [
+            8,
+            "stt_gpu_model",
+            "VARCHAR(200)",
+            1,
+            "''",
+            0
+          ]
+        ],
+        "constraints": [
+          [
+            "pk_speech_settings",
+            "PRIMARY KEY",
+            "(id)"
+          ],
+          [
+            "ck_speech_settings_single_row",
+            "CHECK",
+            "(id=1)"
+          ]
+        ],
+        "index_list": [],
+        "foreign_key_list": []
+      }
+    },
+    "objects": [
+      [
+        "index",
+        "sqlite_autoindex_llm_providers_1",
+        "llm_providers"
+      ],
+      [
+        "index",
+        "sqlite_autoindex_llm_tasks_1",
+        "llm_tasks"
+      ]
+    ]
+  },
+  "rows": {
+    "master_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "providers": [
+      {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "Work proxy",
+        "kind": "openai_compatible",
+        "base_url": "http://proxy.example:8080/v1",
+        "plaintext": "",
+        "context": "llm_providers.api_key|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|http://proxy.example:8080/v1"
+      },
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Anthropic",
+        "kind": "anthropic",
+        "base_url": "https://api.anthropic.com",
+        "plaintext": "sk-test-0000-0000",
+        "context": "llm_providers.api_key|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|https://api.anthropic.com"
+      },
+      {
+        "id": "cccccccccccccccccccccccccccccccc",
+        "name": "Ollama en casa ñ",
+        "kind": "ollama",
+        "base_url": "http://localhost:11434",
+        "plaintext": "",
+        "context": "llm_providers.api_key|cccccccccccccccccccccccccccccccc|http://localhost:11434"
+      },
+      {
+        "id": "dddddddddddddddddddddddddddddddd",
+        "name": "Clé 🔑 OpenAI",
+        "kind": "openai",
+        "base_url": "https://api.openai.com/v1",
+        "plaintext": "sk-test-1111-ñ",
+        "context": "llm_providers.api_key|dddddddddddddddddddddddddddddddd|https://api.openai.com/v1"
+      }
+    ],
+    "tasks": [
+      {
+        "task": "conversation",
+        "provider_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "model": "claude-sonnet-4-5"
+      },
+      {
+        "task": "corrections",
+        "provider_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "model": "gemma-3-4b-it-q4"
+      },
+      {
+        "task": "notes",
+        "provider_id": "environment",
+        "model": "gemma-3-12b-it"
+      },
+      {
+        "task": "material",
+        "provider_id": "dddddddddddddddddddddddddddddddd",
+        "model": "gpt-5-mini"
+      }
+    ],
+    "learner": {
+      "level": "C1",
+      "explanations": "native"
+    },
+    "tables": {
+      "llm_providers": [
+        [
+          [
+            "id",
+            "text",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          [
+            "position",
+            "integer",
+            0
+          ],
+          [
+            "name",
+            "text",
+            "Work proxy"
+          ],
+          [
+            "kind",
+            "text",
+            "openai_compatible"
+          ],
+          [
+            "base_url",
+            "text",
+            "http://proxy.example:8080/v1"
+          ],
+          [
+            "api_key",
+            "null",
+            null
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ],
+        [
+          [
+            "id",
+            "text",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "position",
+            "integer",
+            1
+          ],
+          [
+            "name",
+            "text",
+            "Anthropic"
+          ],
+          [
+            "kind",
+            "text",
+            "anthropic"
+          ],
+          [
+            "base_url",
+            "text",
+            "https://api.anthropic.com"
+          ],
+          [
+            "api_key",
+            "blob",
+            "015dc9258aa1c8dda18cf668541d1ae0d35c2ee0e53144b8baf6cef8fa58661e3e25dd20fed2bd5a06a0e6fde90d"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ],
+        [
+          [
+            "id",
+            "text",
+            "cccccccccccccccccccccccccccccccc"
+          ],
+          [
+            "position",
+            "integer",
+            2
+          ],
+          [
+            "name",
+            "text",
+            "Ollama en casa ñ"
+          ],
+          [
+            "kind",
+            "text",
+            "ollama"
+          ],
+          [
+            "base_url",
+            "text",
+            "http://localhost:11434"
+          ],
+          [
+            "api_key",
+            "null",
+            null
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ],
+        [
+          [
+            "id",
+            "text",
+            "dddddddddddddddddddddddddddddddd"
+          ],
+          [
+            "position",
+            "integer",
+            3
+          ],
+          [
+            "name",
+            "text",
+            "Clé 🔑 OpenAI"
+          ],
+          [
+            "kind",
+            "text",
+            "openai"
+          ],
+          [
+            "base_url",
+            "text",
+            "https://api.openai.com/v1"
+          ],
+          [
+            "api_key",
+            "blob",
+            "015e76b6c1e078f59b08b1d5b074cff1204b37b16d7f74747081136ad6095c7877e7444688090a26103ef657"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ]
+      ],
+      "llm_tasks": [
+        [
+          [
+            "task",
+            "text",
+            "conversation"
+          ],
+          [
+            "provider_id",
+            "text",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          [
+            "model",
+            "text",
+            "claude-sonnet-4-5"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ],
+        [
+          [
+            "task",
+            "text",
+            "corrections"
+          ],
+          [
+            "provider_id",
+            "text",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          [
+            "model",
+            "text",
+            "gemma-3-4b-it-q4"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ],
+        [
+          [
+            "task",
+            "text",
+            "material"
+          ],
+          [
+            "provider_id",
+            "text",
+            "dddddddddddddddddddddddddddddddd"
+          ],
+          [
+            "model",
+            "text",
+            "gpt-5-mini"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ],
+        [
+          [
+            "task",
+            "text",
+            "notes"
+          ],
+          [
+            "provider_id",
+            "text",
+            "environment"
+          ],
+          [
+            "model",
+            "text",
+            "gemma-3-12b-it"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ]
+      ],
+      "learner_profile": [
+        [
+          [
+            "id",
+            "integer",
+            1
+          ],
+          [
+            "level",
+            "text",
+            "C1"
+          ],
+          [
+            "explanations",
+            "text",
+            "native"
+          ],
+          [
+            "updated_at",
+            "text",
+            null
+          ]
+        ]
+      ]
+    }
+  }
+}

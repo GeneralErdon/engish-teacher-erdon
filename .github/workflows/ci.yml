@@ -55,7 +55,7 @@ jobs:
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
   python:
-    name: Python · ruff, mypy, import-linter, pytest ≥97%
+    name: Python (pron, scripts) · ruff, mypy, pytest ≥97%
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,7 +88,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-node
-      - uses: $/.github/actions/setup-python
       - run: just check-ui
       - if: ${{ !cancelled() }}
         run: just test-ui
@@ -145,26 +144,123 @@ jobs:
           flags: rust
           fail_ci_if_error: false
 
+  # The Rust api (the root workspace: services/api and packages/contracts). cargo-deny keeps C out
+  # of its graph beyond ring and SQLite, so the library builds for Android with the NDK the runner
+  # image ships. The real Ollama round trip downloads a model: release pull requests and pushes.
+  api-rs:
+    name: API (Rust) · ${{ matrix.os }} · fmt, clippy, cargo test ≥95%, deny, Android build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'master') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write # Codecov upload over OIDC (no token stored)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-just
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: api-rs
+          workspaces: .
+          tauri-libraries: "false"
+      - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          tool: cargo-llvm-cov@0.9.1,cargo-deny@0.20.2
+      - run: just check-api-rs
+      - if: ${{ !cancelled() }}
+        run: just test-api-rs
+      - name: Each task's provider and model, and the learning folder, against a recording mock (testcontainers)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test -p vt-api --locked --test containers_task_routing --test containers_notebook_flow --test containers_library_check -- --ignored
+      - name: The registry's proxy (changes the runner's Internet Settings, put back after)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: cargo test -p vt-api --locked --test http_trust -- --ignored
+      - name: The real Ollama round trip (testcontainers)
+        if: ${{ !cancelled() && runner.os == 'Linux' && (github.event_name != 'pull_request' || github.base_ref == 'master') }}
+        run: cargo test -p vt-api --locked --test containers_ollama -- --ignored
+      - name: The library for Android
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          cargo build --locked -p vt-api --lib --target aarch64-linux-android
+      - name: Upload coverage
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: target/lcov.info
+          flags: api-rs
+          fail_ci_if_error: false
+
+  # Release pull requests and pushes: the api image as release.yml publishes it (both platforms;
+  # vt-api is cross-compiled, only arm64's runtime stage runs under QEMU), arm64's binary run
+  # under QEMU, and the amd64 image's tests (`just test-image`). The three builds share one cache.
   docker:
-    name: ${{ (github.event_name != 'pull_request' || github.base_ref == 'master') && 'Docker · compose config, build api and pron' || 'Docker · compose config' }}
+    name: ${{ (github.event_name != 'pull_request' || github.base_ref == 'master') && 'Docker · compose config, the api image (both platforms, tested) and pron' || 'Docker · compose config' }}
     runs-on: ubuntu-latest
+    # Two cross-compiled LTO builds of vt-api on a cold cache, then the image's tests.
+    timeout-minutes: 60
+    env:
+      RELEASE: ${{ github.event_name != 'pull_request' || github.base_ref == 'master' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: compose.yaml is valid for every profile
         run: docker compose --profile "*" config --quiet
-      - if: github.event_name != 'pull_request' || github.base_ref == 'master'
+      - if: env.RELEASE == 'true'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - if: env.RELEASE == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: github.event_name != 'pull_request' || github.base_ref == 'master'
+      - name: The api image, both platforms
+        if: env.RELEASE == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: services/api/Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
-      - if: github.event_name != 'pull_request' || github.base_ref == 'master'
+      - name: The arm64 api image, loaded
+        if: env.RELEASE == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/api/Dockerfile
+          platforms: linux/arm64
+          load: true
+          tags: voice-tutor-api:ci-arm64
+          cache-from: type=gha,scope=api
+      - name: The arm64 vt-api runs (under QEMU)
+        if: env.RELEASE == 'true'
+        run: docker run --rm --platform linux/arm64 voice-tutor-api:ci-arm64 vt-api openapi /dev/null
+      - name: The amd64 api image, loaded
+        if: env.RELEASE == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/api/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: voice-tutor-api:ci
+          cache-from: type=gha,scope=api
+      - if: env.RELEASE == 'true'
+        uses: $/.github/actions/setup-python
+      - name: The api image's tests
+        if: env.RELEASE == 'true'
+        run: just test-image
+        env:
+          VT_TEST_IMAGE: voice-tutor-api:ci
+      - if: env.RELEASE == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -173,19 +269,6 @@ jobs:
           cache-from: type=gha,scope=pron
           cache-to: type=gha,mode=max,scope=pron
       # TODO(Phase 2): fail if the README results block is out of date with eval/results/latest.json.
-
-  # Integration tests against containers (testcontainers): a recording WireMock stands in for the
-  # chat providers, so each task is proven to reach its own provider and model, and each key only
-  # its own URL. Docker is on every Ubuntu runner.
-  containers:
-    name: Containers · per-task routing (testcontainers)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup-python
-      - run: just test-containers
 
   # The key flows in a real browser: the built UI served by the real api, providers mocked in a
   # container. Browsers are installed each run (no cache a release build could inherit).
@@ -197,7 +280,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-node
-      - uses: $/.github/actions/setup-python
+      - uses: $/.github/actions/setup-just
+      # `just e2e` builds the debug vt-api the flows start.
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: e2e
+          workspaces: .
+          tauri-libraries: "false"
       - name: Chromium and the system libraries it needs
         run: pnpm --filter @voice-tutor/desktop exec playwright install --with-deps chromium
       - run: just e2e
@@ -222,7 +311,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-node
-      - uses: $/.github/actions/setup-python
+      - uses: $/.github/actions/setup-just
+      # `just engines` runs scripts/engines.py with `uv run --no-project`: setup-python's uv.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: 0.13.4 # keep in sync with .github/actions/setup-python
+      # `just e2e-local` builds the debug vt-api and vt-fake-engine the flows start.
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: e2e-local
+          workspaces: .
+          tauri-libraries: "false"
       # Its own key (it holds fewer files than the engines job's), starting from that cache.
       - name: The pinned engines and the test models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -245,22 +344,10 @@ jobs:
             apps/desktop/test-results/local
           retention-days: 7
 
-  # A real Ollama with the smallest chat model: one round trip over the Ollama protocol. It
-  # downloads a large image and a model, so it runs where the slow jobs run.
-  ollama:
-    name: Containers · real Ollama
-    if: github.event_name != 'pull_request' || github.base_ref == 'master'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup-python
-      - run: just test-ollama
-
-  # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models:
-  # the router serves Kokoro and a chat model behind its key, whisper.cpp transcribes, a killed
-  # engine comes back, and no engine outlives the api. Engines and models are cached by their pins.
+  # Local mode (the all-in-one app) against the pinned engines (engines.toml) and small models,
+  # for the api: the router serves Kokoro and a chat model behind its key,
+  # whisper.cpp transcribes, a killed engine comes back, and no engine outlives the api. Engines
+  # and models are cached by their pins.
   engines:
     name: Engines · real llama.cpp and whisper.cpp
     runs-on: ubuntu-latest
@@ -275,7 +362,12 @@ jobs:
           path: |
             .engines
             ~/.cache/voice-tutor-test-models
-          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines_support/mod.rs') }}
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: engines-rs
+          workspaces: .
+          tauri-libraries: "false"
       - run: just test-engines
 
   # Windows ends engines through a job object, not a death signal: the process-lifetime tests run
@@ -294,10 +386,15 @@ jobs:
           path: |
             .engines
             ~/.cache/voice-tutor-test-models
-          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines/conftest.py') }}
+          key: engines-${{ runner.os }}-${{ hashFiles('engines.toml', 'services/api/tests/engines_support/mod.rs') }}
       - run: uv run python scripts/engines.py fetch --dest .engines
-      - run: uv run pytest -m engines -k lifetime services/api/tests/engines
-      - run: uv run pytest services/api/tests/unit/test_local_processes.py
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache-key: engines-rs
+          workspaces: .
+          tauri-libraries: "false"
+      - name: The api's launcher and engine lifetimes
+        run: cargo test -p vt-api --locked --test local_processes --test engines_lifetime -- --include-ignored
 
   # The security check that is about the pull request itself; the repository-wide scans
   # (security.yml, codeql.yml) run on release pull requests, pushes to master and weekly.
@@ -331,13 +428,12 @@ jobs:
         python,
         ui,
         desktop,
+        api-rs,
         docker,
-        containers,
         e2e,
         e2e-local,
         engines,
         engines-windows,
-        ollama,
         dependencies,
       ]
     runs-on: ubuntu-latest

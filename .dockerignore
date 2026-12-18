@@ -18,5 +18,9 @@ eval
 **/dist
 **/coverage
 apps/desktop/src-tauri
+# Cargo's builds and the desktop's engines: the image compiles vt-api itself.
+target
+**/target
+.engines
 # The UI's type check reads the Tauri permissions (src/lib/capabilities.test.ts).
 !apps/desktop/src-tauri/capabilities
