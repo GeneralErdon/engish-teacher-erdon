@@ -46,14 +46,14 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             installers: |
-              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
-              apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
-              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              target/release/bundle/deb/*.deb
+              target/release/bundle/rpm/*.rpm
+              target/release/bundle/appimage/*.AppImage
           - os: windows-latest
             platform: windows
             installers: |
-              apps/desktop/src-tauri/target/release/bundle/msi/*.msi
-              apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+              target/release/bundle/msi/*.msi
+              target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,14 +196,14 @@ jobs:
           - os: ubuntu-22.04
             platform: linux
             installers: |
-              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
-              apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
-              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              target/release/bundle/deb/*.deb
+              target/release/bundle/rpm/*.rpm
+              target/release/bundle/appimage/*.AppImage
           - os: windows-latest
             platform: windows
             installers: |
-              apps/desktop/src-tauri/target/release/bundle/msi/*.msi
-              apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+              target/release/bundle/msi/*.msi
+              target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -219,10 +219,8 @@ jobs:
         with:
           cache-key: apps-local
           cache: ${{ !inputs.release }}
-          # The desktop shell's workspace, and the root one the api is built in.
-          workspaces: |
-            apps/desktop/src-tauri
-            .
+          # One workspace: the desktop shell and the api it bundles.
+          workspaces: .
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           version: 0.13.4 # keep in sync with .github/actions/setup-python
@@ -247,7 +245,7 @@ jobs:
       - name: The Linux packages carry the api and the engines, and no Python
         if: runner.os == 'Linux'
         run: |
-          contents=$(dpkg-deb --contents apps/desktop/src-tauri/target/release/bundle/deb/*.deb)
+          contents=$(dpkg-deb --contents target/release/bundle/deb/*.deb)
           for file in backend/vt-api backend/THIRD-PARTY-NOTICES.txt engines/whisper/whisper-server engines/llama/llama-server; do
             grep -q "$file\$" <<< "$contents" || { echo "::error::the .deb has no $file"; exit 1; }
           done
@@ -261,7 +259,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           root="$RUNNER_TEMP/deb"
-          dpkg-deb -x apps/desktop/src-tauri/target/release/bundle/deb/*.deb "$root"
+          dpkg-deb -x target/release/bundle/deb/*.deb "$root"
           api=$(find "$root" -path '*/backend/vt-api' -print -quit)
           engines=$(dirname "$(dirname "$api")")/engines
           test -x "$api" || { echo "::error::$api is not executable"; exit 1; }
@@ -314,7 +312,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           $target = Join-Path $env:RUNNER_TEMP 'installed'
           Start-Process -FilePath $setup.FullName -Wait -ArgumentList '/S', "/D=$target"
           foreach ($file in 'backend\vt-api.exe', 'backend\THIRD-PARTY-NOTICES.txt', 'engines\whisper\whisper-server.exe', 'engines\llama\llama-server.exe') {

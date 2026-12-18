@@ -31,7 +31,7 @@ updates:
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
   - package-ecosystem: cargo
-    directories: [/, /apps/desktop/src-tauri]
+    directories: [/] # one workspace: the api and the desktop shell
     target-branch: develop
     schedule: { interval: weekly }
     cooldown: { default-days: 7 } # let a release age a week before adopting it

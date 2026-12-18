@@ -7,7 +7,7 @@ Versions were verified on **2026-10-20** (Phase -1). Bump them on purpose, never
 | Concern | Rust api (`services/api`, `packages/*`) | Python (`services/pron`, `scripts`) | Web + desktop (`apps/desktop`) |
 |---|---|---|---|
 | Runtime | **Rust 1.99.1** (`rust-toolchain.toml`), edition 2024 | **Python 3.14** (`.python-version`). Rule: the latest stable Python **for which torch, onnxruntime and ctranslate2 publish wheels**. Python 3.15.0 is out (2026-10-09), but torch 2.14, onnxruntime 1.31 and ctranslate2 4.8 ship wheels only up to cp314, so we stay on 3.14 until they catch up. | **Node 24 LTS** (`.nvmrc`); Node 26 becomes LTS on 2026-10-28. Rust 1.99.1 for Tauri |
-| Packages | **Cargo** workspace at the root: one `Cargo.lock`, every direct dependency pinned exactly (`=x.y.z`). No C dependency but `ring` and SQLite's (`deny.toml`, `tests/c_dependencies.rs`) | [**uv**](https://docs.astral.sh/uv/) workspace: one `uv.lock`, `uv add`, `uv run`. No pip, Poetry or `requirements.txt` | **pnpm 12** workspace (`pnpm-workspace.yaml`, version pinned in `package.json#packageManager`): one `pnpm-lock.yaml`. The Tauri crate is its own Cargo workspace (`apps/desktop/src-tauri/Cargo.lock`) |
+| Packages | **Cargo** workspace at the root: one `Cargo.lock`, every direct dependency pinned exactly (`=x.y.z`). No C dependency but `ring` and SQLite's (`deny.toml`, `tests/c_dependencies.rs`) | [**uv**](https://docs.astral.sh/uv/) workspace: one `uv.lock`, `uv add`, `uv run`. No pip, Poetry or `requirements.txt` | **pnpm 12** workspace (`pnpm-workspace.yaml`, version pinned in `package.json#packageManager`): one `pnpm-lock.yaml`. The Tauri crate is a member of the root Cargo workspace (`-p voice-tutor-desktop`); the api's own command set is `--workspace --exclude voice-tutor-desktop` |
 | Framework | axum, tokio, reqwest (rustls + ring), rusqlite | FastAPI, Pydantic v2, pydantic-settings, uvicorn | React 19, Vite 8, Tauri 2 |
 | Lint + format | `cargo fmt` + `cargo clippy -D warnings` (pedantic); `unsafe` forbidden in `vt-api` | **ruff** (`ruff check`, `ruff format`) | ESLint 10 (flat config, `typescript-eslint` strict type-checked) + Prettier; `cargo fmt` + `cargo clippy -D warnings` (pedantic) |
 | Types | The compiler; the OpenAPI document is the contract the api's tests hold it to | **mypy `--strict`** + pydantic plugin | TypeScript **6.0** strict (`tsc -b`); see the note below |
@@ -108,7 +108,7 @@ cargo add -p vt-api tokio-util@=0.7.18         # the api: always an exact pin
 uv add --package vt-pron numpy                 # runtime dependency of pron
 uv add --dev pytest-xdist                      # dev tool for the whole workspace ([dependency-groups])
 pnpm --filter @voice-tutor/desktop add zod     # UI dependency
-cargo add --manifest-path apps/desktop/src-tauri/Cargo.toml cpal
+cargo add -p voice-tutor-desktop cpal
 ```
 
 Commit `uv.lock`, `pnpm-lock.yaml` and the `Cargo.lock` files together with the change. **A new dependency, or a new version, is at least two weeks old**, so a compromised release has time to be found and yanked first; Dependabot keeps to the same rule. A crate that brings C code fails `cargo deny check bans` and `tests/c_dependencies.rs`.

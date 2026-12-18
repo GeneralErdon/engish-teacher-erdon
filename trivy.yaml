@@ -26,7 +26,6 @@ scan:
     - apps/desktop/node_modules
     - apps/desktop/dist
     - apps/desktop/coverage
-    - apps/desktop/src-tauri/target
     - target
     - data
 

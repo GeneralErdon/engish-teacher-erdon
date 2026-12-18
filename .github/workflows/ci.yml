@@ -140,7 +140,7 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
-          files: apps/desktop/src-tauri/target/lcov.info
+          files: target/lcov-desktop.info
           flags: rust
           fail_ci_if_error: false
 
@@ -196,7 +196,7 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
-          files: target/lcov.info
+          files: target/lcov-api.info
           flags: api-rs
           fail_ci_if_error: false
 
