@@ -75,10 +75,33 @@ const BASE: &str = "VT_HTTP_TRUST_BASE";
 const EXPECTED: &str = "VT_HTTP_TRUST_EXPECTED";
 /// The model list fails with `connection_failed`.
 const REFUSED: &str = "connection_failed";
-/// The `use_proxy` values the child builds every builder with, comma-separated.
-const USE_PROXY: &str = "VT_HTTP_TRUST_USE_PROXY";
+/// The `use_proxy` values the child builds every builder with, comma-separated. Its name must not
+/// end in `_proxy`: that would make it a proxy variable ([`no_variable_of_the_child_is_a_proxy`]).
+const USE_PROXIES: &str = "VT_HTTP_TRUST_USE_PROXIES";
 /// The folder the child's `api.log` is written in ([`child_logs_the_store_once`]).
 const LOG_DIR: &str = "VT_HTTP_TRUST_LOG_DIR";
+
+/// The variables the tests set to tell a child what to do.
+const CONTROL: [&str; 5] = [CHILD, BASE, EXPECTED, USE_PROXIES, LOG_DIR];
+
+/// A proxy variable as the api reads one on Windows, like urllib's `getproxies`: any name that
+/// ends in `_proxy`, in any letter case. One that is set (not empty) keeps the registry's proxy
+/// from being read.
+fn is_proxy_variable(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with("_proxy")
+}
+
+/// The tests' own variables are not proxy variables: one that were would keep every child from
+/// reading the registry's proxy, and the registry's cases would test nothing (they failed on
+/// Windows while `USE_PROXIES` was `VT_HTTP_TRUST_USE_PROXY`).
+#[test]
+fn no_variable_of_the_child_is_a_proxy() {
+    let proxies: Vec<&str> = CONTROL
+        .into_iter()
+        .filter(|name| is_proxy_variable(name))
+        .collect();
+    assert_eq!(proxies, [] as [&str; 0]);
+}
 
 /// Variables of this process that would change what a child trusts or where it connects.
 const INHERITED: [&str; 12] = [
@@ -105,12 +128,17 @@ fn var(name: &str) -> String {
 }
 
 /// Runs the ignored test `test` of this binary in a child process, with `variables` set and none
-/// of [`INHERITED`] but these. It must run and pass.
+/// of [`INHERITED`] nor any other proxy variable of this process but these. It must run and pass.
 fn in_child(test: &str, variables: &[(&str, &OsStr)]) {
     let mut command = Command::new(std::env::current_exe().expect("the test binary"));
     command.args([test, "--exact", "--ignored", "--test-threads=1"]);
     for name in INHERITED {
         command.env_remove(name);
+    }
+    for (name, _) in std::env::vars_os() {
+        if is_proxy_variable(&name.to_string_lossy()) {
+            command.env_remove(name);
+        }
     }
     command.env(CHILD, "1").envs(variables.iter().copied());
 
@@ -148,7 +176,7 @@ fn clients(use_proxy: &[bool]) -> Vec<(String, reqwest::Client)> {
         .collect()
 }
 
-/// In a child: the model list at [`BASE`] through every builder of [`USE_PROXY`]; each gives
+/// In a child: the model list at [`BASE`] through every builder of [`USE_PROXIES`]; each gives
 /// [`EXPECTED`].
 async fn list_through_every_client() {
     let base = var(BASE);
@@ -156,7 +184,7 @@ async fn list_through_every_client() {
         REFUSED => Err(connection_failed(&base)),
         model => Ok(vec![model.to_owned()]),
     };
-    let use_proxy: Vec<bool> = var(USE_PROXY)
+    let use_proxy: Vec<bool> = var(USE_PROXIES)
         .split(',')
         .map(|value| value.parse().expect("true or false"))
         .collect();
@@ -363,7 +391,7 @@ fn a_private_ca_is_refused_without_ssl_cert_file() {
         &[
             (BASE, OsStr::new(&server.base_url())),
             (EXPECTED, OsStr::new(REFUSED)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -385,7 +413,7 @@ fn a_private_ca_in_ssl_cert_file_is_trusted() {
             ("SSL_CERT_FILE", fixture("ca.pem").as_os_str()),
             (BASE, OsStr::new(&server.base_url())),
             (EXPECTED, OsStr::new(PRIVATE_MODEL)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -403,7 +431,7 @@ fn a_private_ca_in_ssl_cert_dir_is_trusted() {
             ("SSL_CERT_DIR", fixture("hashed").as_os_str()),
             (BASE, OsStr::new(&server.base_url())),
             (EXPECTED, OsStr::new(PRIVATE_MODEL)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -423,7 +451,7 @@ fn a_private_ca_in_ssl_cert_file_is_refused_on_windows() {
             ("SSL_CERT_FILE", fixture("ca.pem").as_os_str()),
             (BASE, OsStr::new(&server.base_url())),
             (EXPECTED, OsStr::new(REFUSED)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -456,7 +484,7 @@ fn an_unreadable_ssl_cert_file_is_logged_once() {
             (BASE, OsStr::new(&server.base_url())),
             // An empty store trusts nothing; building a client still never panics.
             (EXPECTED, OsStr::new(REFUSED)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -512,7 +540,7 @@ fn an_unreadable_ssl_cert_file_beside_a_readable_ssl_cert_dir_is_logged_once() {
             (LOG_DIR, folder.path().as_os_str()),
             (BASE, OsStr::new(&server.base_url())),
             (EXPECTED, OsStr::new(PRIVATE_MODEL)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -536,7 +564,7 @@ fn an_unreadable_ssl_cert_dir_beside_a_readable_ssl_cert_file_is_logged_once() {
             (LOG_DIR, folder.path().as_os_str()),
             (BASE, OsStr::new(&server.base_url())),
             (EXPECTED, OsStr::new(PRIVATE_MODEL)),
-            (USE_PROXY, OsStr::new("true,false")),
+            (USE_PROXIES, OsStr::new("true,false")),
         ],
     );
 
@@ -702,7 +730,7 @@ fn the_registry_proxy_is_used_when_no_variable_is_set() {
         &[
             (BASE, OsStr::new(REMOTE_BASE)),
             (EXPECTED, OsStr::new(REGISTRY_MODEL)),
-            (USE_PROXY, OsStr::new("true")),
+            (USE_PROXIES, OsStr::new("true")),
         ],
     );
 
@@ -728,7 +756,7 @@ fn a_proxy_variable_wins_over_the_registry() {
             ("HTTP_PROXY", OsStr::new(&variable)),
             (BASE, OsStr::new(&direct.base_url())),
             (EXPECTED, OsStr::new(VARIABLE_MODEL)),
-            (USE_PROXY, OsStr::new("true")),
+            (USE_PROXIES, OsStr::new("true")),
         ],
     );
 
@@ -758,7 +786,7 @@ fn all_proxy_wins_over_the_registry() {
             ("ALL_PROXY", OsStr::new(&variable)),
             (BASE, OsStr::new(&direct.base_url())),
             (EXPECTED, OsStr::new(VARIABLE_MODEL)),
-            (USE_PROXY, OsStr::new("true")),
+            (USE_PROXIES, OsStr::new("true")),
         ],
     );
 
@@ -788,7 +816,7 @@ fn the_registry_proxy_per_protocol_is_used() {
         &[
             (BASE, OsStr::new(REMOTE_BASE)),
             (EXPECTED, OsStr::new(REGISTRY_MODEL)),
-            (USE_PROXY, OsStr::new("true")),
+            (USE_PROXIES, OsStr::new("true")),
         ],
     );
 
@@ -812,7 +840,7 @@ fn a_client_without_proxy_ignores_the_registry() {
         &[
             (BASE, OsStr::new(&direct.base_url())),
             (EXPECTED, OsStr::new(DIRECT_MODEL)),
-            (USE_PROXY, OsStr::new("false")),
+            (USE_PROXIES, OsStr::new("false")),
         ],
     );
 
@@ -839,7 +867,7 @@ fn a_loopback_provider_bypasses_the_registry_proxy() {
             &[
                 (BASE, OsStr::new(&base)),
                 (EXPECTED, OsStr::new(DIRECT_MODEL)),
-                (USE_PROXY, OsStr::new("true")),
+                (USE_PROXIES, OsStr::new("true")),
             ],
         );
     }

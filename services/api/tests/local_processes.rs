@@ -790,7 +790,24 @@ async fn start_passes_a_clean_environment() {
         "the rest is the api's own"
     );
     if let Ok(path) = std::env::var("PATH") {
-        assert_eq!(environment["PATH"], path);
+        assert_eq!(*os_variable(&environment, "PATH"), path);
+    }
+}
+
+/// A variable the OS names, as the engine logged it. On Windows a name's letter case is the
+/// OS's (`Path`, not `PATH`) and is not part of it: any case matches, but only one may.
+fn os_variable<'a>(environment: &'a serde_json::Map<String, Value>, name: &str) -> &'a Value {
+    if !cfg!(windows) {
+        return &environment[name];
+    }
+    let found: Vec<&Value> = environment
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value)
+        .collect();
+    match found.as_slice() {
+        [value] => value,
+        _ => panic!("{name} once in the engine's environment, in any case: {found:?}"),
     }
 }
 
