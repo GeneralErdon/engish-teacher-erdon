@@ -3,6 +3,9 @@
 //! Models do not always follow the format: code fences, text around the JSON, unknown kinds or
 //! "corrections" that change nothing. Parse leniently, validate strictly, and fail loudly
 //! (`CorrectionParseError`) when nothing usable is left.
+//!
+//! Small models also invent mistakes: an item whose `original` quotes words the learner never
+//! wrote. Such an answer is not trusted at all (not Python's: added 2026-12-18).
 
 use vt_contracts::python::{PyValue, text_of};
 use vt_contracts::validate::Literal as _;
@@ -84,7 +87,24 @@ fn raw_item(value: &PyValue) -> Result<RawItem, CorrectionParseError> {
     })
 }
 
+/// [`normalise`], with the curly apostrophes `‘` and `’` read as `'`: phone keyboards type them,
+/// models quote with `'`. For the grounding check only; [`normalise`] stays Python's.
+fn grounding_words(text: &str) -> String {
+    normalise(&text.replace(['\u{2018}', '\u{2019}'], "'"))
+}
+
+/// Whether `quote` is whole words of the message, ignoring case, punctuation and the kind of
+/// apostrophe. `message` is the message's [`grounding_words`] with a space on each side.
+fn is_grounded(quote: &str, message: &str) -> bool {
+    let quote = grounding_words(quote);
+    !quote.is_empty() && message.contains(&format!(" {quote} "))
+}
+
 /// `(corrected, items)` for `original`. No items means nothing to fix.
+///
+/// Items that change nothing are dropped. If any item left quotes words that are not in
+/// `original` (whole words, ignoring case, punctuation and curly or straight apostrophes), the
+/// whole answer is discarded: `original`, no items.
 ///
 /// # Errors
 /// [`CorrectionParseError`]: no JSON object, or one that is not a correction.
@@ -112,6 +132,14 @@ pub fn parse_correction(
             explanation: strip(&item.explanation).to_owned(),
         })
         .collect();
+    let message = format!(" {} ", grounding_words(original));
+    if !items
+        .iter()
+        .all(|item| is_grounded(&item.original, &message))
+    {
+        tracing::warn!("Discarded a correction quoting words not in the message");
+        return Ok((original.to_owned(), Vec::new()));
+    }
     let corrected = strip(&corrected);
     if items.is_empty() || normalise(corrected) == normalise(original) {
         return Ok((original.to_owned(), Vec::new()));

@@ -1,5 +1,6 @@
 //! Prompt templates (`string.Template`: `$name` placeholders, so JSON braces need no escaping),
-//! copied word for word from the Python api's `teacher/prompts.py`.
+//! copied word for word from the Python api's `teacher/prompts.py`, except `CORRECTIONS`: since
+//! 2026-12-18 it differs deliberately, with rules that keep small models to the learner's words.
 //!
 //! Changing a prompt changes the tutor: keep edits deliberate and reviewed like code.
 
@@ -22,6 +23,9 @@ Rules:\n\
 - Only flag real mistakes: grammar, a wrong word or word form, spelling$naturalness.\n\
 - Ignore capitalisation and punctuation: spoken messages are transcribed without them.\n\
 - Keep the learner's meaning and style; change as little as possible.\n\
+- Copy each \"original\" exactly from the message, word for word; never quote words the learner did not write.\n\
+- Never change who does what: keep the subject, the object and the pronouns the learner used.\n\
+- A correct message stays as it is: return it unchanged, with no items.\n\
 - Write each explanation in $language, in one short sentence a $level learner understands.\n\
 \n\
 Reply with JSON only, no other text, in exactly this shape:\n\

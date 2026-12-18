@@ -548,10 +548,15 @@ async fn conversation_to_note(
         body.matches(&format!("**Tutor:** {reply}\n")).count(),
         TURNS.len()
     );
+    // The stub's one correction quotes "have went": only the turns that hold it keep it, the
+    // others' are discarded as quoting words the learner never wrote (grounding, 2026-12-18).
+    let quoted = text(&correction()["items"][0]["original"]).to_owned();
+    let grounded_turns = TURNS.iter().filter(|said| said.contains(&quoted)).count();
+    assert_eq!(grounded_turns, 1);
     assert_eq!(
         body.matches(&format!("> **Correction:** {}\n", text(&corrected)))
             .count(),
-        TURNS.len()
+        grounded_turns
     );
 
     // progress.md: created on first use, with the pass's goal, focus and advice.

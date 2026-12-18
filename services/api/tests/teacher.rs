@@ -25,7 +25,13 @@
 //!   [`LONG_REPLY_GROWTH`] times from their first eighth to the whole (Python takes about 3 s
 //!   for the slowest; an absolute budget failed under coverage and on slow runners).
 //!
-//! Four rulings are pinned here, not Python's behaviour:
+//! Five rulings are pinned here, not Python's behaviour:
+//! - Corrections are grounded in the learner's words (2026-12-18, for small local models that
+//!   invent the mistakes they correct): `CORRECTIONS` has three more rules, right after "Keep the
+//!   learner's meaning and style", and an answer with an item whose `original` is not, as whole
+//!   words, in the message is discarded whole, as if there was nothing to fix (for that check
+//!   only, ’ and ‘ count as '). The golden stays as Python recorded it; the tests change its
+//!   expectation (`grounding_support`).
 //! - Where `Template.substitute` raises (a name with no value, a `$` that starts no placeholder),
 //!   `substitute` keeps the text as `Template.safe_substitute` does. The prompts hold neither.
 //! - A JSON escape that leaves a lone surrogate (`"\ud800"`) gives U+FFFD in its place, as
@@ -38,10 +44,12 @@
 //! - Nesting deeper than milestone 1's 1000 levels but within Python's stack is left out: Python
 //!   3.14 parses it (its limit is the stack left, not a count), milestone 1's reader does not.
 
+mod grounding_support;
 mod scaling_support;
 
 use std::collections::HashMap;
 
+use grounding_support::{GROUNDING_RULES, KEEP_THE_MEANING, grounded, with_grounding_rules};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vt_api::domain::llm::{ChatMessage, Role};
@@ -621,6 +629,199 @@ fn normalise_ignores_case_and_punctuation() {
     assert_eq!(normalise("  I'm FINE, thanks!! "), "i'm fine thanks");
 }
 
+// ---------------------------------------------------------------- grounding (not Python's)
+
+#[test]
+fn a_correction_quoting_words_the_learner_never_wrote_is_discarded() {
+    // Gemma 3 "corrected" a correct message and quoted a mistake that is not in it.
+    let said = "yes I would like you to help me in english, how can you help me?";
+    let raw = answer(
+        "Yes, I would like to help you in English, how can you help me?",
+        &[json!({
+            "original": "yes I would like you in english",
+            "suggestion": "Yes, I would like to help you in English",
+            "kind": "grammar",
+            "explanation": "The word 'in' is unnecessary here to connect the helping.",
+        })],
+    );
+
+    assert_eq!(parsed(&raw, said), Ok((said.to_owned(), Vec::new())));
+}
+
+#[test]
+fn one_invented_quote_discards_the_whole_answer() {
+    let raw = answer(
+        "Yesterday I went to the park",
+        &[
+            item(&[]),
+            item(&[
+                ("original", "to the park"),
+                ("suggestion", "to the beach"),
+                ("kind", "vocabulary"),
+            ]),
+        ],
+    );
+
+    assert_eq!(
+        parsed(&raw, ORIGINAL),
+        Ok((ORIGINAL.to_owned(), Vec::new()))
+    );
+}
+
+#[test]
+fn a_quote_differing_only_in_case_and_punctuation_is_grounded() {
+    let raw = answer(
+        "I went to the store.",
+        &[item(&[("original", " Goed, "), ("suggestion", "went")])],
+    );
+
+    assert_eq!(
+        parsed(&raw, "I goed to the store."),
+        Ok((
+            "I went to the store.".to_owned(),
+            vec![CorrectionItem {
+                original: "Goed,".to_owned(),
+                suggestion: "went".to_owned(),
+                kind: CorrectionKind::Grammar,
+                explanation: "Pasado simple.".to_owned(),
+            }]
+        ))
+    );
+}
+
+#[test]
+fn a_quote_must_match_whole_words() {
+    // "go" is inside "goed", but the learner never wrote the word "go".
+    let raw = answer(
+        "I went home",
+        &[item(&[("original", "go"), ("suggestion", "went")])],
+    );
+
+    assert_eq!(
+        parsed(&raw, "I goed home"),
+        Ok(("I goed home".to_owned(), Vec::new()))
+    );
+}
+
+#[test]
+fn a_quote_of_no_words_is_discarded() {
+    let raw = answer(
+        "Yesterday I went to the beach",
+        &[
+            item(&[]),
+            item(&[("original", "..."), ("suggestion", "the")]),
+        ],
+    );
+
+    assert_eq!(
+        parsed(&raw, ORIGINAL),
+        Ok((ORIGINAL.to_owned(), Vec::new()))
+    );
+}
+
+#[test]
+fn a_quote_of_several_words_may_differ_in_punctuation_between_them() {
+    let raw = answer(
+        "Yesterday I went to the beach",
+        &[item(&[("original", "goed, to"), ("suggestion", "went to")])],
+    );
+
+    let (corrected, items) =
+        parse_correction(&raw, "Yesterday I goed to the beach").expect("a correction");
+
+    assert_eq!(corrected, "Yesterday I went to the beach");
+    let quoted: Vec<&str> = items.iter().map(|item| item.original.as_str()).collect();
+    assert_eq!(quoted, ["goed, to"]);
+}
+
+#[test]
+fn an_apostrophe_keeps_a_word_whole() {
+    let said = "I don't likes the sea";
+    let fixed = answer(
+        "I don't like the sea",
+        &[item(&[
+            ("original", "don't likes"),
+            ("suggestion", "don't like"),
+        ])],
+    );
+    // "don" is not a word the learner wrote: "don't" is.
+    let half = answer(
+        "I do not like the sea",
+        &[item(&[("original", "don"), ("suggestion", "do not")])],
+    );
+
+    let (_, items) = parse_correction(&fixed, said).expect("a correction");
+    assert_eq!(items.len(), 1);
+    assert_eq!(parsed(&half, said), Ok((said.to_owned(), Vec::new())));
+}
+
+/// The items `parse_correction` keeps of a model quoting `quote` (to be `don't like`) in `said`.
+fn kept_quotes(said: &str, quote: &str) -> Vec<String> {
+    let raw = answer(
+        "I don't like it",
+        &[item(&[("original", quote), ("suggestion", "don't like")])],
+    );
+    let (_, items) = parse_correction(&raw, said).expect("a correction");
+    items.into_iter().map(|item| item.original).collect()
+}
+
+#[test]
+fn a_learner_s_curly_apostrophe_grounds_a_straight_quote() {
+    // Phone keyboards type ’ by default; models usually quote with '.
+    assert_eq!(
+        kept_quotes("I don\u{2019}t likes it", "don't likes"),
+        ["don't likes"]
+    );
+}
+
+#[test]
+fn a_curly_apostrophe_in_the_quote_grounds_it_in_a_straight_message() {
+    assert_eq!(
+        kept_quotes("I don't likes it", "don\u{2019}t likes"),
+        ["don\u{2019}t likes"]
+    );
+}
+
+#[test]
+fn a_left_single_quote_counts_as_an_apostrophe_too() {
+    assert_eq!(
+        kept_quotes("I don\u{2018}t likes it", "don't likes"),
+        ["don't likes"]
+    );
+}
+
+#[test]
+fn no_op_items_are_dropped_before_the_grounding_check() {
+    // "The sea." is not in the message, but it changes nothing: dropped, not ungrounded.
+    let raw = answer(
+        "Yesterday I went to the beach",
+        &[
+            item(&[("original", "The sea."), ("suggestion", "the sea")]),
+            item(&[]),
+        ],
+    );
+
+    let (corrected, items) = parse_correction(&raw, ORIGINAL).expect("a correction");
+
+    assert_eq!(corrected, "Yesterday I went to the beach");
+    let quoted: Vec<&str> = items.iter().map(|item| item.original.as_str()).collect();
+    assert_eq!(quoted, ["have went"]);
+}
+
+#[test]
+fn the_correction_prompt_grounds_items_in_the_message() {
+    // Right after keeping the meaning, before the explanations' language.
+    let rules = format!(
+        "{KEEP_THE_MEANING}{GROUNDING_RULES}- Write each explanation in $language, in one short \
+         sentence a $level learner understands.\n"
+    );
+
+    assert!(
+        CORRECTIONS.contains(&rules),
+        "{rules:?} in the prompt:\n{CORRECTIONS}"
+    );
+}
+
 // ---------------------------------------------------------------- test_sentences.py
 
 #[test]
@@ -762,7 +963,7 @@ fn prompts_are_python_s_word_for_word() {
 
     assert_eq!(CONVERSATION, constants.conversation);
     assert_eq!(TOPIC, constants.topic);
-    assert_eq!(CORRECTIONS, constants.corrections);
+    assert_eq!(CORRECTIONS, with_grounding_rules(&constants.corrections));
     assert_eq!(NATURALNESS, constants.naturalness);
 }
 
@@ -887,14 +1088,22 @@ fn correction_messages_follow_python() {
 
     for case in cases {
         let messages = correction_messages(&case.text, &case.profile, &case.native);
+        // Python's system prompt, with the grounding rules (2026-12-18).
+        let expected: Vec<ChatMessage> = messages_of(&case.messages)
+            .into_iter()
+            .map(|message| match message.role {
+                Role::System => ChatMessage {
+                    content: with_grounding_rules(&message.content),
+                    ..message
+                },
+                _ => message,
+            })
+            .collect();
 
         assert_eq!(
-            messages,
-            messages_of(&case.messages),
+            messages, expected,
             "{:?}, native {:?}, text {:?}",
-            case.profile,
-            case.native,
-            case.text
+            case.profile, case.native, case.text
         );
     }
 }
@@ -908,6 +1117,16 @@ fn parse_correction_follows_python() {
 
     for case in cases {
         let expected = match (case.result, case.error) {
+            // The grounding ruling (2026-12-18): Python kept items quoting words the learner
+            // never wrote; one of them now discards the whole answer.
+            (Some(outcome), None)
+                if !outcome
+                    .items
+                    .iter()
+                    .all(|item| grounded(&item.original, &case.original)) =>
+            {
+                Ok((case.original.clone(), Vec::new()))
+            }
             (Some(outcome), None) => Ok((outcome.corrected, outcome.items)),
             (None, Some(error)) => Err(error),
             _ => panic!("{:?}: a result or an error", case.raw),
