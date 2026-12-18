@@ -182,10 +182,16 @@ impl Process {
                 tokio::select! {
                     ended = exited(child.as_mut()) => {
                         published.send_replace(Some(ended.map_or(-1, return_code)));
-                        return;
+                        break;
                     }
                     Some(how) = asked.recv() => stop(child.as_mut(), how),
                 }
+            }
+            // The child is kept until the handle goes: dropping it closes its job on Windows,
+            // which ends what the engine started and left running (a router's model instances).
+            // Terminate and kill still reach them meanwhile.
+            while let Some(how) = asked.recv().await {
+                stop(child.as_mut(), how);
             }
         });
         Self {
