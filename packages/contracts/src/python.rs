@@ -20,6 +20,25 @@ pub enum PyValue {
     Dict(Vec<(Vec<u32>, PyValue)>),
 }
 
+/// Takes the lists and dicts apart in a loop: the default drop would recurse once per level, and
+/// a body nested 1000 deep would take that much of a worker thread's stack.
+impl Drop for PyValue {
+    fn drop(&mut self) {
+        fn take_children(value: &mut PyValue, into: &mut Vec<PyValue>) {
+            match value {
+                PyValue::List(items) => into.append(items),
+                PyValue::Dict(entries) => into.extend(entries.drain(..).map(|(_, value)| value)),
+                _ => {}
+            }
+        }
+        let mut nested = Vec::new();
+        take_children(self, &mut nested);
+        while let Some(mut value) = nested.pop() {
+            take_children(&mut value, &mut nested);
+        }
+    }
+}
+
 impl PyValue {
     /// A string's code points.
     #[must_use]
@@ -74,35 +93,57 @@ pub fn repr(value: &PyValue) -> String {
     shown
 }
 
+/// In a loop over what is left to print, not by recursion: a value nested 1000 deep takes no
+/// more of the thread's stack than a flat one.
 fn write_repr(shown: &mut String, value: &PyValue) {
-    match value {
-        PyValue::None => shown.push_str("None"),
-        PyValue::Bool(true) => shown.push_str("True"),
-        PyValue::Bool(false) => shown.push_str("False"),
-        PyValue::Int(digits) => shown.push_str(digits),
-        PyValue::Float(float) => shown.push_str(&float_repr(*float)),
-        PyValue::Str(points) => write_string_repr(shown, points),
-        PyValue::List(items) => {
-            shown.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    shown.push_str(", ");
-                }
-                write_repr(shown, item);
-            }
-            shown.push(']');
-        }
-        PyValue::Dict(entries) => {
-            shown.push('{');
-            for (index, (key, value)) in entries.iter().enumerate() {
-                if index > 0 {
-                    shown.push_str(", ");
-                }
+    enum Step<'a> {
+        Value(&'a PyValue),
+        Key(&'a [u32]),
+        Text(&'static str),
+    }
+    let mut steps = vec![Step::Value(value)];
+    while let Some(step) = steps.pop() {
+        let value = match step {
+            Step::Value(value) => value,
+            Step::Key(key) => {
                 write_string_repr(shown, key);
-                shown.push_str(": ");
-                write_repr(shown, value);
+                continue;
             }
-            shown.push('}');
+            Step::Text(text) => {
+                shown.push_str(text);
+                continue;
+            }
+        };
+        match value {
+            PyValue::None => shown.push_str("None"),
+            PyValue::Bool(true) => shown.push_str("True"),
+            PyValue::Bool(false) => shown.push_str("False"),
+            PyValue::Int(digits) => shown.push_str(digits),
+            PyValue::Float(float) => shown.push_str(&float_repr(*float)),
+            PyValue::Str(points) => write_string_repr(shown, points),
+            // Pushed last to first, so that they are printed first to last.
+            PyValue::List(items) => {
+                shown.push('[');
+                steps.push(Step::Text("]"));
+                for (index, item) in items.iter().enumerate().rev() {
+                    steps.push(Step::Value(item));
+                    if index > 0 {
+                        steps.push(Step::Text(", "));
+                    }
+                }
+            }
+            PyValue::Dict(entries) => {
+                shown.push('{');
+                steps.push(Step::Text("}"));
+                for (index, (key, item)) in entries.iter().enumerate().rev() {
+                    steps.push(Step::Value(item));
+                    steps.push(Step::Text(": "));
+                    steps.push(Step::Key(key));
+                    if index > 0 {
+                        steps.push(Step::Text(", "));
+                    }
+                }
+            }
         }
     }
 }

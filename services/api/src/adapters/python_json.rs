@@ -43,7 +43,6 @@ pub(crate) fn parse(text: &str) -> Result<PyValue, Failure> {
     let mut parser = Parser {
         chars: &chars,
         at: 0,
-        depth: 0,
     };
     parser.whitespace();
     let value = parser.value()?;
@@ -61,26 +60,114 @@ pub(crate) fn parse(text: &str) -> Result<PyValue, Failure> {
 /// The value as `serde_json` holds it, for the request validators: an integer too large for 64
 /// bits becomes a float, a non-finite float `null`, a lone surrogate U+FFFD.
 pub(crate) fn to_serde(value: &PyValue) -> serde_json::Value {
-    use serde_json::{Number, Value};
-    match value {
-        PyValue::None => Value::Null,
-        PyValue::Bool(flag) => Value::Bool(*flag),
-        PyValue::Int(digits) => digits
-            .parse::<i64>()
-            .map(Number::from)
-            .or_else(|_| digits.parse::<u64>().map(Number::from))
-            .ok()
-            .or_else(|| digits.parse::<f64>().ok().and_then(Number::from_f64))
-            .map_or(Value::Null, Value::Number),
-        PyValue::Float(float) => Number::from_f64(*float).map_or(Value::Null, Value::Number),
-        PyValue::Str(points) => Value::String(text_of(points)),
-        PyValue::List(items) => Value::Array(items.iter().map(to_serde).collect()),
-        PyValue::Dict(entries) => Value::Object(
-            entries
-                .iter()
-                .map(|(key, value)| (text_of(key), to_serde(value)))
-                .collect(),
+    to_serde_with(value, |points, _| {
+        serde_json::Value::String(text_of(points))
+    })
+}
+
+/// Drops `value` in a loop: `serde_json`'s own drop recurses once per level, and a body nested
+/// 1000 deep would take that much of a worker thread's stack.
+pub(crate) fn drop_flat(value: serde_json::Value) {
+    use serde_json::Value;
+    let mut nested = vec![value];
+    while let Some(value) = nested.pop() {
+        match value {
+            Value::Array(items) => nested.extend(items),
+            Value::Object(entries) => nested.extend(entries.into_iter().map(|(_, item)| item)),
+            _ => {}
+        }
+    }
+}
+
+/// Where a value sits below the top: a list's index or a dict's key.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Index(usize),
+    Key(String),
+}
+
+/// [`to_serde`], each string made by `string` from its code points and where it sits (nowhere
+/// at the top). In a loop, not by recursion: a value nested 1000 deep takes no more of the
+/// thread's stack than a flat one.
+pub(crate) fn to_serde_with(
+    value: &PyValue,
+    mut string: impl FnMut(&[u32], &[Step]) -> serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::{Map, Number, Value};
+
+    /// A list or dict being converted, with its items or entries still to go.
+    enum Open<'a> {
+        List(std::slice::Iter<'a, PyValue>, Vec<Value>),
+        Dict(
+            std::slice::Iter<'a, (Vec<u32>, PyValue)>,
+            Map<String, Value>,
         ),
+    }
+
+    let mut open: Vec<Open<'_>> = Vec::new();
+    // Where `next` sits: one step per open list or dict.
+    let mut path: Vec<Step> = Vec::new();
+    let mut next = value;
+    loop {
+        let mut done = match next {
+            PyValue::None => Some(Value::Null),
+            PyValue::Bool(flag) => Some(Value::Bool(*flag)),
+            PyValue::Int(digits) => Some(
+                digits
+                    .parse::<i64>()
+                    .map(Number::from)
+                    .or_else(|_| digits.parse::<u64>().map(Number::from))
+                    .ok()
+                    .or_else(|| digits.parse::<f64>().ok().and_then(Number::from_f64))
+                    .map_or(Value::Null, Value::Number),
+            ),
+            PyValue::Float(float) => {
+                Some(Number::from_f64(*float).map_or(Value::Null, Value::Number))
+            }
+            PyValue::Str(points) => Some(string(points, &path)),
+            PyValue::List(items) => {
+                open.push(Open::List(items.iter(), Vec::with_capacity(items.len())));
+                None
+            }
+            PyValue::Dict(entries) => {
+                open.push(Open::Dict(entries.iter(), Map::new()));
+                None
+            }
+        };
+        // `done` goes into the innermost open list or dict, which then gives its next value, or
+        // closes and is done in turn.
+        loop {
+            let Some(innermost) = open.last_mut() else {
+                return done.unwrap_or(Value::Null);
+            };
+            if let Some(value) = done.take() {
+                match (innermost, path.pop()) {
+                    (Open::List(_, items), _) => items.push(value),
+                    (Open::Dict(_, entries), Some(Step::Key(key))) => {
+                        entries.insert(key, value);
+                    }
+                    (Open::Dict(..), _) => unreachable!("a dict's value sits at its key"),
+                }
+            }
+            let following = match open.last_mut() {
+                Some(Open::List(items, built)) => {
+                    items.next().map(|item| (Step::Index(built.len()), item))
+                }
+                Some(Open::Dict(entries, _)) => entries
+                    .next()
+                    .map(|(key, item)| (Step::Key(text_of(key)), item)),
+                None => unreachable!("the innermost open value was just filled"),
+            };
+            if let Some((step, item)) = following {
+                path.push(step);
+                next = item;
+                break;
+            }
+            done = open.pop().map(|closed| match closed {
+                Open::List(_, items) => Value::Array(items),
+                Open::Dict(_, entries) => Value::Object(entries),
+            });
+        }
     }
 }
 
@@ -103,8 +190,6 @@ const fn invalid_u_escape(at: usize) -> Failure {
 struct Parser<'a> {
     chars: &'a [char],
     at: usize,
-    /// How many lists and dicts are open.
-    depth: usize,
 }
 
 type Parsed<T> = Result<T, Failure>;
@@ -131,13 +216,68 @@ impl Parser<'_> {
     }
 
     /// `scan_once`: a value starting here, or `StopIteration` at its start ("Expecting value").
+    /// The lists and dicts it holds are read in a loop, not by recursion.
     fn value(&mut self) -> Parsed<PyValue> {
+        let mut open: Vec<Open> = Vec::new();
+        loop {
+            let Some(mut done) = self.start(&mut open)? else {
+                continue;
+            };
+            // `done` goes into the innermost open list or dict, which may close in turn.
+            loop {
+                match open.last_mut() {
+                    None => return Ok(done),
+                    Some(Open::List(items)) => {
+                        items.push(done);
+                        if self.next_or_close(']')?.is_none() {
+                            break;
+                        }
+                    }
+                    Some(Open::Dict {
+                        entries,
+                        places,
+                        key,
+                    }) => {
+                        match places.entry(std::mem::take(key)) {
+                            Entry::Occupied(place) => entries[*place.get()].1 = done,
+                            Entry::Vacant(place) => {
+                                entries.push((place.key().clone(), done));
+                                place.insert(entries.len() - 1);
+                            }
+                        }
+                        if self.next_or_close('}')?.is_none() {
+                            *key = self.key()?;
+                            break;
+                        }
+                    }
+                }
+                done = match open.pop() {
+                    Some(Open::List(items)) => PyValue::List(items),
+                    Some(Open::Dict { entries, .. }) => PyValue::Dict(entries),
+                    None => unreachable!("the innermost open value was just read"),
+                };
+            }
+        }
+    }
+
+    /// A value starting here: a scalar or an empty list or dict (`Some`), or a list or dict
+    /// opened on `open` (`None`).
+    fn start(&mut self, open: &mut Vec<Open>) -> Parsed<Option<PyValue>> {
         let start = self.at;
         match self.peek() {
             None => Err(expecting_value(start)),
-            Some('"') => self.string().map(PyValue::Str),
-            Some('{') => self.object(),
-            Some('[') => self.array(),
+            Some('"') => self.string().map(|points| Some(PyValue::Str(points))),
+            Some('{') => self.open(open, '}'),
+            Some('[') => self.open(open, ']'),
+            _ => self.scalar().map(Some),
+        }
+    }
+
+    /// `null`, `true`, `false`, the non-finite floats or a number, starting here.
+    fn scalar(&mut self) -> Parsed<PyValue> {
+        let start = self.at;
+        match self.peek() {
+            None => Err(expecting_value(start)),
             Some('n') if self.literal("null") => Ok(PyValue::None),
             Some('t') if self.literal("true") => Ok(PyValue::Bool(true)),
             Some('f') if self.literal("false") => Ok(PyValue::Bool(false)),
@@ -306,124 +446,99 @@ impl Parser<'_> {
         }
     }
 
-    /// One more list or dict open, if within [`MAX_DEPTH`].
-    fn nested(&mut self) -> Parsed<()> {
-        if self.depth >= MAX_DEPTH {
+    /// A list or dict opening here, if within [`MAX_DEPTH`]: an empty one is a value at once,
+    /// any other is pushed on `open`, to be filled by the values that follow.
+    fn open(&mut self, open: &mut Vec<Open>, closing: char) -> Parsed<Option<PyValue>> {
+        if open.len() >= MAX_DEPTH {
             return Err(Failure::Other);
         }
-        self.depth += 1;
-        Ok(())
-    }
-
-    fn object(&mut self) -> Parsed<PyValue> {
-        self.nested()?;
-        let value = self.object_entries();
-        self.depth -= 1;
-        value
-    }
-
-    fn array(&mut self) -> Parsed<PyValue> {
-        self.nested()?;
-        let value = self.array_items();
-        self.depth -= 1;
-        value
-    }
-
-    fn object_entries(&mut self) -> Parsed<PyValue> {
         self.at += 1;
-        let mut entries: Vec<(Vec<u32>, PyValue)> = Vec::new();
-        // Where each key sits in `entries`: a repeated key keeps its first place and takes the
-        // last value (a dict's order), found in constant time.
-        let mut places: HashMap<Vec<u32>, usize> = HashMap::new();
         self.whitespace();
-        if self.peek() == Some('}') {
+        if self.peek() == Some(closing) {
             self.at += 1;
-            return Ok(PyValue::Dict(entries));
+            return Ok(Some(if closing == ']' {
+                PyValue::List(Vec::new())
+            } else {
+                PyValue::Dict(Vec::new())
+            }));
         }
-        loop {
-            if self.peek() != Some('"') {
+        open.push(if closing == ']' {
+            Open::List(Vec::new())
+        } else {
+            Open::Dict {
+                entries: Vec::new(),
+                places: HashMap::new(),
+                key: self.key()?,
+            }
+        });
+        Ok(None)
+    }
+
+    /// A dict's key and its `:`, up to the start of its value.
+    fn key(&mut self) -> Parsed<Vec<u32>> {
+        if self.peek() != Some('"') {
+            return Err(Failure::At {
+                at: self.at,
+                msg: "Expecting property name enclosed in double quotes",
+            });
+        }
+        let key = self.string()?;
+        self.whitespace();
+        if self.peek() != Some(':') {
+            return Err(Failure::At {
+                at: self.at,
+                msg: "Expecting ':' delimiter",
+            });
+        }
+        self.at += 1;
+        self.whitespace();
+        Ok(key)
+    }
+
+    /// After a list's item or a dict's value: `,` and the start of the next one (`None`), or
+    /// the closing bracket (`Some(())`).
+    fn next_or_close(&mut self, closing: char) -> Parsed<Option<()>> {
+        self.whitespace();
+        match self.peek() {
+            Some(c) if c == closing => {
+                self.at += 1;
+                return Ok(Some(()));
+            }
+            Some(',') => {}
+            _ => {
                 return Err(Failure::At {
                     at: self.at,
-                    msg: "Expecting property name enclosed in double quotes",
-                });
-            }
-            let key = self.string()?;
-            self.whitespace();
-            if self.peek() != Some(':') {
-                return Err(Failure::At {
-                    at: self.at,
-                    msg: "Expecting ':' delimiter",
-                });
-            }
-            self.at += 1;
-            self.whitespace();
-            let value = self.value()?;
-            match places.entry(key) {
-                Entry::Occupied(place) => entries[*place.get()].1 = value,
-                Entry::Vacant(place) => {
-                    entries.push((place.key().clone(), value));
-                    place.insert(entries.len() - 1);
-                }
-            }
-            self.whitespace();
-            match self.peek() {
-                Some('}') => {
-                    self.at += 1;
-                    return Ok(PyValue::Dict(entries));
-                }
-                Some(',') => {}
-                _ => {
-                    return Err(Failure::At {
-                        at: self.at,
-                        msg: "Expecting ',' delimiter",
-                    });
-                }
-            }
-            let comma = self.at;
-            self.at += 1;
-            self.whitespace();
-            if self.peek() == Some('}') {
-                return Err(Failure::At {
-                    at: comma,
-                    msg: "Illegal trailing comma before end of object",
+                    msg: "Expecting ',' delimiter",
                 });
             }
         }
-    }
-
-    fn array_items(&mut self) -> Parsed<PyValue> {
+        let comma = self.at;
         self.at += 1;
-        let mut items = Vec::new();
         self.whitespace();
-        if self.peek() == Some(']') {
-            self.at += 1;
-            return Ok(PyValue::List(items));
+        if self.peek() == Some(closing) {
+            return Err(Failure::At {
+                at: comma,
+                msg: if closing == ']' {
+                    "Illegal trailing comma before end of array"
+                } else {
+                    "Illegal trailing comma before end of object"
+                },
+            });
         }
-        loop {
-            items.push(self.value()?);
-            self.whitespace();
-            match self.peek() {
-                Some(']') => {
-                    self.at += 1;
-                    return Ok(PyValue::List(items));
-                }
-                Some(',') => {}
-                _ => {
-                    return Err(Failure::At {
-                        at: self.at,
-                        msg: "Expecting ',' delimiter",
-                    });
-                }
-            }
-            let comma = self.at;
-            self.at += 1;
-            self.whitespace();
-            if self.peek() == Some(']') {
-                return Err(Failure::At {
-                    at: comma,
-                    msg: "Illegal trailing comma before end of array",
-                });
-            }
-        }
+        Ok(None)
     }
+}
+
+/// A list or dict being read, outermost first: the reader keeps them here rather than on the
+/// call stack, so that 1000 levels take no more of a thread's stack than one.
+enum Open {
+    List(Vec<PyValue>),
+    Dict {
+        entries: Vec<(Vec<u32>, PyValue)>,
+        /// Where each key sits in `entries`: a repeated key keeps its first place and takes
+        /// the last value (a dict's order), found in constant time.
+        places: HashMap<Vec<u32>, usize>,
+        /// The key whose value is being read.
+        key: Vec<u32>,
+    },
 }

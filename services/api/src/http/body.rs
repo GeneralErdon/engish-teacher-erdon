@@ -8,7 +8,7 @@ use http::request::Parts;
 use vt_contracts::validate::{FromJson, Issue, Literal, Loc, literal_issue};
 
 use super::errors::ApiError;
-use crate::adapters::python_json::{self, Failure, PyValue};
+use crate::adapters::python_json::{self, Failure, PyValue, Step};
 
 /// The names of the routes' path parameters.
 const PARAM_NAMES: [&str; 4] = ["provider_id", "task", "key", "request_id"];
@@ -91,7 +91,7 @@ pub(crate) async fn read_body(request: Request) -> Result<BodyInput, ApiError> {
             let unreadable_key = matches!(&value, PyValue::Dict(entries)
                 if entries.iter().any(|(key, _)| lone_surrogate(key)));
             let mut unreadable = Vec::new();
-            let value = for_validators(&value, &mut Vec::new(), &mut unreadable);
+            let value = for_validators(&value, &mut unreadable);
             Ok(BodyInput::Json(Parsed {
                 value,
                 unreadable,
@@ -177,44 +177,24 @@ fn lone_surrogate(points: &[u32]) -> bool {
 /// The value as the validators read it, noting in `unreadable` where a string below the top
 /// level holds a lone surrogate (it becomes `{}`), but in the fields of [`READ_BY_PYTHON`]. At
 /// the top level such a string is any string: not an object.
-fn for_validators(
-    value: &PyValue,
-    loc: &mut Vec<Loc>,
-    unreadable: &mut Vec<Vec<Loc>>,
-) -> serde_json::Value {
-    let read_by_python = matches!(loc.as_slice(),
-        [Loc::Key(field)] if READ_BY_PYTHON.contains(&field.as_str()));
-    match value {
-        PyValue::Str(points) if !loc.is_empty() && !read_by_python && lone_surrogate(points) => {
-            unreadable.push(loc.clone());
+fn for_validators(value: &PyValue, unreadable: &mut Vec<Vec<Loc>>) -> serde_json::Value {
+    python_json::to_serde_with(value, |points, path| {
+        let read_by_python = matches!(path,
+            [Step::Key(field)] if READ_BY_PYTHON.contains(&field.as_str()));
+        if !path.is_empty() && !read_by_python && lone_surrogate(points) {
+            unreadable.push(
+                path.iter()
+                    .map(|step| match step {
+                        Step::Index(index) => Loc::Index(*index),
+                        Step::Key(key) => Loc::Key(key.clone()),
+                    })
+                    .collect(),
+            );
             serde_json::Value::Object(serde_json::Map::new())
+        } else {
+            serde_json::Value::String(python_json::text_of(points))
         }
-        PyValue::List(items) => serde_json::Value::Array(
-            items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    loc.push(Loc::Index(index));
-                    let item = for_validators(item, loc, unreadable);
-                    loc.pop();
-                    item
-                })
-                .collect(),
-        ),
-        PyValue::Dict(entries) => serde_json::Value::Object(
-            entries
-                .iter()
-                .map(|(key, item)| {
-                    let key = python_json::text_of(key);
-                    loc.push(Loc::Key(key.clone()));
-                    let item = for_validators(item, loc, unreadable);
-                    loc.pop();
-                    (key, item)
-                })
-                .collect(),
-        ),
-        other => python_json::to_serde(other),
-    }
+    })
 }
 
 fn unicode_issue(loc: Vec<Loc>) -> Issue {
@@ -238,15 +218,22 @@ pub(crate) fn validate_body<T: FromJson>(input: BodyInput) -> Result<T, Vec<Issu
             )]);
         }
         BodyInput::Json(Parsed {
-            unreadable_key: true,
-            ..
-        }) => return Err(vec![unicode_issue(vec![Loc::from("body")])]),
-        BodyInput::Json(Parsed {
-            value, unreadable, ..
-        }) => (value, unreadable),
+            value,
+            unreadable,
+            unreadable_key,
+        }) => {
+            if unreadable_key {
+                python_json::drop_flat(value);
+                return Err(vec![unicode_issue(vec![Loc::from("body")])]);
+            }
+            (value, unreadable)
+        }
         BodyInput::NotJson => (serde_json::Value::Null, Vec::new()),
     };
-    T::from_json(&value).map_err(|issues| {
+    let validated = T::from_json(&value);
+    // However deep the body is, it goes without taking the stack per level.
+    python_json::drop_flat(value);
+    validated.map_err(|issues| {
         issues
             .into_iter()
             .map(|issue| {
