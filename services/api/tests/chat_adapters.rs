@@ -2054,6 +2054,17 @@ const PROXY_VARIABLES: [&str; 8] = [
     "no_proxy",
 ];
 
+/// A child's threads' stacks, as `RUST_MIN_STACK` sets them, smaller than the 2 MiB that tokio's
+/// workers and libtest's threads have. Windows' debug legs (measured by `llvm-cov`) overflowed
+/// 2 MiB reading 1000 levels where Linux fit in 2 MiB but not in 1: what is read must not take
+/// the stack per level. Off Windows, a quarter of a mebibyte: 1000 levels must fit beside what
+/// the rest of a test takes (about 160 KiB in a debug build on Linux). On Windows, whose debug
+/// frames are bigger, half the default: the rest must fit there too.
+const SMALL_STACK: (&str, &str) = (
+    "RUST_MIN_STACK",
+    if cfg!(windows) { "1048576" } else { "262144" },
+);
+
 fn is_child() -> bool {
     std::env::var_os(CHILD).is_some()
 }
@@ -2063,7 +2074,8 @@ fn is_child() -> bool {
 fn in_child(test: &str, variables: &[(&str, &str)]) {
     let mut command = Command::new(std::env::current_exe().expect("the test binary"));
     command.args([test, "--exact", "--ignored", "--test-threads=1"]);
-    // The child's stacks are the default ones, whatever this process was given.
+    // The child's stacks are the default ones, whatever this process was given, unless
+    // `variables` set them ([`SMALL_STACK`]).
     command.env_remove("RUST_MIN_STACK");
     for name in PROXY_VARIABLES {
         command.env_remove(name);
@@ -2609,8 +2621,16 @@ fn nested_bodies_are_read_as_python_reads_them() {
     in_child("child_nested_bodies", &[]);
 }
 
+#[test]
+fn nested_bodies_fit_in_a_small_stack() {
+    // The same 1000 levels, read and printed on a small stack (256 KiB off Windows): the reader,
+    // the printer and what drops the values must not take the stack per level.
+    in_child("child_nested_bodies", &[SMALL_STACK]);
+}
+
 #[tokio::test]
-#[ignore = "run by nested_bodies_are_read_as_python_reads_them, in a child process"]
+#[ignore = "run by nested_bodies_are_read_as_python_reads_them and \
+            nested_bodies_fit_in_a_small_stack, in a child process"]
 async fn child_nested_bodies() {
     if !is_child() {
         return;
@@ -2626,8 +2646,16 @@ fn deeply_nested_bodies_do_not_crash() {
     in_child("child_deeply_nested_bodies", &[]);
 }
 
+#[test]
+fn deeply_nested_bodies_fit_in_a_small_stack() {
+    // The same 100 000 levels on a small stack: the reader goes 1000 levels down before it gives
+    // up, and that must not take the stack per level either.
+    in_child("child_deeply_nested_bodies", &[SMALL_STACK]);
+}
+
 #[tokio::test]
-#[ignore = "run by deeply_nested_bodies_do_not_crash, in a child process"]
+#[ignore = "run by deeply_nested_bodies_do_not_crash and \
+            deeply_nested_bodies_fit_in_a_small_stack, in a child process"]
 async fn child_deeply_nested_bodies() {
     if !is_child() {
         return;

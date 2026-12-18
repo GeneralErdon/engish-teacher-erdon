@@ -211,9 +211,19 @@ pub fn serve(app: axum::Router) -> TestApp {
 
 /// Serves `app` on a runtime of `workers` worker threads (and the blocking ones).
 pub fn serve_on(app: axum::Router, workers: usize) -> TestApp {
+    serve_on_stacks(app, workers, None)
+}
+
+/// Serves `app` as [`serve_on`] does, every thread of its runtime on a stack of `stack_size`
+/// bytes, if given (else tokio's default, 2 MiB, as the api's own runtime).
+pub fn serve_on_stacks(app: axum::Router, workers: usize, stack_size: Option<usize>) -> TestApp {
     let logs = Logs::default();
     let dispatch = dispatch_into(&logs);
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    if let Some(stack_size) = stack_size {
+        builder.thread_stack_size(stack_size);
+    }
+    let runtime = builder
         .worker_threads(workers)
         .enable_all()
         .on_thread_start(move || {

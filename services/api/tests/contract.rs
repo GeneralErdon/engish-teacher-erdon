@@ -42,7 +42,7 @@ use std::time::Duration;
 
 use http_support::{
     FakeContainer, KOKORO, OPENAPI, Recorded, Reply, TestApp, contract_violations, fake_container,
-    serve, spawn_app, spawn_app_with, speech_app, speech_defaults,
+    serve, serve_on_stacks, spawn_app, spawn_app_with, speech_app, speech_defaults,
 };
 use local_api_support::LocalWorld;
 use local_services_support::chat;
@@ -1271,12 +1271,17 @@ fn differs(case: &Value, reply: &Reply) -> Option<String> {
 /// Replays the golden cases `select` picks; returns how the answers differ.
 async fn replay_bodies(select: impl Fn(&Value) -> bool) -> Vec<String> {
     let (app, _fake) = default_app();
+    replay_bodies_to(&app, select).await
+}
+
+/// Replays the golden cases `select` picks to `app`; returns how the answers differ.
+async fn replay_bodies_to(app: &TestApp, select: impl Fn(&Value) -> bool) -> Vec<String> {
     let mut found = Vec::new();
     let mut replayed = 0;
     for case in golden_bodies().iter().filter(|case| select(case)) {
         replayed += 1;
         // A 400 is not in the document: FastAPI's answer to a body it cannot parse at all.
-        let reply = send_body(&app, case, case["status"] != 400).await;
+        let reply = send_body(app, case, case["status"] != 400).await;
         found.extend(differs(case, &reply));
     }
     assert!(replayed > 0, "no case selected");
@@ -1313,6 +1318,67 @@ async fn an_empty_body_is_a_422() {
 async fn request_bodies_are_read_as_fastapi_reads_them() {
     // Every recorded body, the JSON that is not an object and the `Content-Type`s included.
     let found = replay_bodies(|case| case.get("body_hex").is_none()).await;
+
+    assert_eq!(found, Vec::<String>::new());
+}
+
+/// The stacks of the threads that serve [`child_request_bodies_nested_1000_deep`], smaller than
+/// the 2 MiB of the api's own runtime (tokio's default). Windows' debug legs (measured by
+/// `llvm-cov`) overflowed 2 MiB reading a provider's body 1000 levels deep where Linux fit in
+/// 2 MiB but not in 1: what is read must not take the stack per level. Off Windows, a quarter of
+/// a mebibyte (a shallow body takes between 192 and 256 KiB in a debug build on Linux: 1000
+/// levels must take next to nothing more); on Windows, whose debug frames are bigger, half the
+/// default.
+const SMALL_STACK: usize = if cfg!(windows) { 1 << 20 } else { 1 << 18 };
+
+/// Set in a child: its `child_*` test runs.
+const CHILD: &str = "VT_CONTRACT_CHILD";
+
+#[test]
+fn request_bodies_nested_1000_deep_fit_in_a_small_stack() {
+    // In a child process: a stack that overflows aborts the process, and would take every other
+    // test of this binary down with it.
+    let test = "child_request_bodies_nested_1000_deep";
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .env(CHILD, "1")
+        .output()
+        .expect("the test binary runs");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{test} failed in a child process:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "{test} did not run in the child process:\n{stdout}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "run by request_bodies_nested_1000_deep_fit_in_a_small_stack, in a child process"]
+async fn child_request_bodies_nested_1000_deep() {
+    // Lists 1000 levels deep (a 422: not an object) and 100 000 deep (a 400: the reader gives up
+    // 1000 levels down), answered as FastAPI answered them by an app whose threads have a small
+    // stack: reading the body, handing it to the validators and dropping it must not take the
+    // stack per level.
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let fake = fake_container();
+    let app = serve_on_stacks(
+        vt_api::app::router(&Settings::defaults(), fake.container.clone(), None),
+        2,
+        Some(SMALL_STACK),
+    );
+
+    let found = replay_bodies_to(&app, |case| {
+        case.get("body_spec")
+            .is_some_and(|spec| spec.get("nested").is_some())
+    })
+    .await;
 
     assert_eq!(found, Vec::<String>::new());
 }
