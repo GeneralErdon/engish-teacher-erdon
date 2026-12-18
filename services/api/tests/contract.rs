@@ -1395,6 +1395,166 @@ async fn escaped_lone_surrogates_are_refused_as_pydantic_refuses_them() {
     assert_eq!(found, Vec::<String>::new());
 }
 
+/// Where `json.loads` put an error that comes right after a list or dict closes, inside one, or
+/// 1000 levels down: the reader keeps its open lists and dicts on a stack of its own, and must
+/// answer at Python's offset. The texts and offsets are Python 3.14's.
+const JSON_ERRORS_AROUND_NESTING: [(&str, usize); 25] = [
+    ("[[1]x]", 4),
+    (r#"{"a": {"b": 1}x}"#, 14),
+    ("[[1],]", 4),
+    (r#"{"a": {"b": 1},}"#, 14),
+    ("[[1]", 4),
+    (r#"{"a": [1]"#, 9),
+    (r#"[{"a": 1,}]"#, 8),
+    (r#"{"a": [[1,]]}"#, 9),
+    ("[[], {} x]", 8),
+    (r#"[{"a": 1} {"b": 2}]"#, 10),
+    (r#"{"a": {"b" 1}}"#, 11),
+    (r#"{"a": {1: 2}}"#, 7),
+    (r#"{"a": {"b": 1, }}"#, 13),
+    ("[[[]]]]", 6),
+    (r#"{"a": [}"#, 7),
+    (r#"{"a": {"b": }}"#, 12),
+    ("[[1] , [2] ,]", 11),
+    ("[{}, ]", 3),
+    (r#"{"a": [] , }"#, 9),
+    ("[[]", 3),
+    (r#"{"a": {}"#, 8),
+    (r#"[{"a": [1, {"b": [2,]}]}]"#, 19),
+    (r#"{"a": {"b": {"c": 1} , "d": [] ,}}"#, 31),
+    ("[[] [] ]", 4),
+    (r#"{"a": 1, "a": {"b": 1,}}"#, 21),
+];
+
+/// Sends `body` as JSON to `PUT /v1/learner`.
+async fn put_learner(app: &TestApp, body: String) -> (u16, Value) {
+    let request = app
+        .client
+        .put(app.url("/v1/learner"))
+        .header("content-type", "application/json")
+        .body(body);
+    app.send_unrecorded(request).await.status_and_json()
+}
+
+fn json_invalid_at(offset: usize) -> Value {
+    json!({"detail": [{
+        "loc": ["body", offset],
+        "msg": "JSON decode error",
+        "type": "json_invalid",
+    }]})
+}
+
+fn not_an_object() -> Value {
+    json!({"detail": [{
+        "loc": ["body"],
+        "msg": "Input should be a valid dictionary or object to extract fields from",
+        "type": "model_attributes_type",
+    }]})
+}
+
+fn too_deep() -> Value {
+    json!({"detail": "There was an error parsing the body"})
+}
+
+#[tokio::test]
+async fn json_errors_around_nested_lists_and_dicts_are_at_pythons_offset() {
+    let (app, _fake) = default_app();
+    let deep = [
+        (format!("{}1,]{}", "[".repeat(1000), "]".repeat(999)), 1001),
+        (format!("{}x", "[".repeat(1000)), 1000),
+        (
+            format!(
+                r#"{}{{"b": 1,}}{}"#,
+                r#"{"a": "#.repeat(999),
+                "}".repeat(999)
+            ),
+            6001,
+        ),
+        (format!("{}[1]x{}", "[".repeat(999), "]".repeat(998)), 1002),
+        (format!("{}{}x", "[".repeat(1000), "]".repeat(1000)), 2000),
+    ];
+    let cases = JSON_ERRORS_AROUND_NESTING
+        .iter()
+        .map(|&(text, offset)| (text.to_owned(), offset))
+        .chain(deep);
+
+    let mut wrong = Vec::new();
+    for (text, offset) in cases {
+        let answer = put_learner(&app, text.clone()).await;
+        if answer != (422, json_invalid_at(offset)) {
+            let shown: String = text.chars().take(60).collect();
+            wrong.push(format!(
+                "{shown:?}: {answer:?}, where Python's offset is {offset}"
+            ));
+        }
+    }
+
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn json_1000_levels_deep_is_read_and_1001_is_not() {
+    // 1000 lists or dicts open at once are read (then refused: not an object), whether the
+    // innermost is empty or not; one more is too deep (a 400), before any error after it.
+    let (app, _fake) = default_app();
+    let lists =
+        |depth: usize, inner: &str| format!("{}{inner}{}", "[".repeat(depth), "]".repeat(depth));
+    // A list around `depth - 1` dicts.
+    let dicts = |depth: usize, inner: &str| {
+        format!(
+            "[{}{inner}{}]",
+            r#"{"a": "#.repeat(depth - 2),
+            "}".repeat(depth - 2)
+        )
+    };
+    let cases = [
+        (lists(1000, ""), (422, not_an_object())),
+        (lists(1000, "1"), (422, not_an_object())),
+        (dicts(1000, "{}"), (422, not_an_object())),
+        (dicts(1000, r#"{"b": 1}"#), (422, not_an_object())),
+        (lists(1001, ""), (400, too_deep())),
+        (lists(1001, "1"), (400, too_deep())),
+        (dicts(1001, "{}"), (400, too_deep())),
+        (dicts(1001, r#"{"b": 1}"#), (400, too_deep())),
+        (format!("{}x", "[".repeat(1001)), (400, too_deep())),
+        (format!("{}1,]", "[".repeat(1001)), (400, too_deep())),
+    ];
+
+    for (text, expected) in cases {
+        let shown: String = text.chars().take(40).collect();
+        assert_eq!(put_learner(&app, text).await, expected, "{shown:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_lone_surrogate_after_nested_values_is_found_where_it_is() {
+    // Where a lone surrogate sits is kept as the body is read, past lists and dicts that open and
+    // close before it: the field after them is refused for it, the field before them is not.
+    let (app, _fake) = default_app();
+    let unreadable = json!({
+        "loc": ["body", "explanations"],
+        "msg": "Input should be a valid string, unable to parse raw data as a unicode string",
+        "type": "string_unicode",
+    });
+    let level = json!({
+        "loc": ["body", "level"],
+        "msg": "Input should be 'A1', 'A2', 'B1', 'B2', 'C1' or 'C2'",
+        "type": "literal_error",
+    });
+    for body in [
+        r#"{"level": [["x"], {"k": ["y"]}], "explanations": "\ud800"}"#,
+        r#"{"level": [[], [[["\ud800"]]], {"k": {"\ud800": "\ud800"}}], "explanations": "\ud800"}"#,
+        r#"{"explanations": "\ud800", "level": {"k": [1, {"j": "\ud800"}]}}"#,
+    ] {
+        let answer = put_learner(&app, body.to_owned()).await;
+        assert_eq!(
+            answer,
+            (422, json!({"detail": [level, unreadable]})),
+            "{body}"
+        );
+    }
+}
+
 /// Bodies Python read, ruled a 400 here: a lone surrogate encoded raw. `json.loads` decodes with
 /// `surrogatepass`, so pydantic saw the surrogate (422 `string_unicode`); no client sends one.
 const RULED_UNDECODABLE: [&str; 2] = [

@@ -266,10 +266,12 @@ fn child_of_its_own(arguments: &[OsString]) {
     let _ = child.wait();
 }
 
-/// Writes `path` so that a reader never sees half of it: beside it, then renamed.
+/// Writes `path` so that a reader never sees half of it: beside it, then renamed. The file beside
+/// it is this process's own: two fakes writing the same file at once (two probes at once) would
+/// otherwise share it, and the second rename would find it gone.
 fn write_whole(path: &Path, bytes: &[u8]) {
     let mut partial = path.as_os_str().to_owned();
-    partial.push(".partial");
+    partial.push(format!(".{}.partial", std::process::id()));
     std::fs::write(&partial, bytes).expect("the file beside it");
     std::fs::rename(&partial, path).expect("the file in place");
 }

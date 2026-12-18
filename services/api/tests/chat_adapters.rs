@@ -2584,6 +2584,69 @@ async fn python_prints_the_error_body() {
     assert_all_outcomes(&names).await;
 }
 
+#[test]
+fn lists_and_dicts_print_in_order_as_python_prints_them() {
+    // The printer keeps what is left to print on a stack of its own: items and entries come out
+    // first to last, each dict's key before its value, with Python's separators, however the
+    // lists and dicts nest. The first text is Python 3.14's `repr()`; each level around it is
+    // `{'k': [inner, inner], 'z': 0}`.
+    use vt_contracts::python::{PyValue, points, repr};
+    let int = |digits: &str| PyValue::Int(digits.to_owned());
+    let dict = |entries: Vec<(&str, PyValue)>| {
+        PyValue::Dict(
+            entries
+                .into_iter()
+                .map(|(key, value)| (points(key), value))
+                .collect(),
+        )
+    };
+    let mut value = dict(vec![
+        (
+            "a",
+            PyValue::List(vec![
+                int("1"),
+                PyValue::List(vec![int("2"), int("3")]),
+                dict(vec![
+                    ("b", PyValue::text("x")),
+                    ("c", PyValue::List(vec![PyValue::None, PyValue::Bool(true)])),
+                ]),
+            ]),
+        ),
+        ("d", dict(vec![])),
+        (
+            "e",
+            PyValue::List(vec![
+                PyValue::List(vec![]),
+                PyValue::List(vec![PyValue::List(vec![])]),
+                dict(vec![(
+                    "f",
+                    dict(vec![
+                        ("g", PyValue::Float(1.5)),
+                        ("h", PyValue::Bool(false)),
+                    ]),
+                )]),
+            ]),
+        ),
+        ("i", PyValue::text("it's")),
+    ]);
+    let mut expected = concat!(
+        "{'a': [1, [2, 3], {'b': 'x', 'c': [None, True]}], 'd': {}, ",
+        "'e': [[], [[]], {'f': {'g': 1.5, 'h': False}}], 'i': \"it's\"}"
+    )
+    .to_owned();
+    assert_eq!(repr(&value), expected);
+
+    for _ in 0..3 {
+        let inner = value.clone();
+        value = dict(vec![
+            ("k", PyValue::List(vec![inner, value])),
+            ("z", int("0")),
+        ]);
+        expected = format!("{{'k': [{expected}, {expected}], 'z': 0}}");
+        assert_eq!(repr(&value), expected);
+    }
+}
+
 #[tokio::test]
 async fn unassigned_code_points_are_escaped_as_python_escapes_them() {
     // Milestone 1 ruled that the Rust api printed them raw, having no Unicode tables; the

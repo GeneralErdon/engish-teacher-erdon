@@ -822,6 +822,207 @@ fn a_state_file_python_could_not_read_is_rebuilt() {
     assert!(parse_state(&text).is_err());
 }
 
+/// `json.loads`'s message where an error comes right after a list or dict closes, inside one, or
+/// 1000 levels down: the reader keeps its open lists and dicts on a stack of its own, and must
+/// say what Python's recursive scanner said. The texts and messages are Python 3.14's.
+const JSON_ERRORS_AROUND_NESTING: [(&str, &str); 25] = [
+    ("[[1]x]", "Expecting ',' delimiter"),
+    (r#"{"a": {"b": 1}x}"#, "Expecting ',' delimiter"),
+    ("[[1],]", "Illegal trailing comma before end of array"),
+    (
+        r#"{"a": {"b": 1},}"#,
+        "Illegal trailing comma before end of object",
+    ),
+    ("[[1]", "Expecting ',' delimiter"),
+    (r#"{"a": [1]"#, "Expecting ',' delimiter"),
+    (
+        r#"[{"a": 1,}]"#,
+        "Illegal trailing comma before end of object",
+    ),
+    (
+        r#"{"a": [[1,]]}"#,
+        "Illegal trailing comma before end of array",
+    ),
+    ("[[], {} x]", "Expecting ',' delimiter"),
+    (r#"[{"a": 1} {"b": 2}]"#, "Expecting ',' delimiter"),
+    (r#"{"a": {"b" 1}}"#, "Expecting ':' delimiter"),
+    (
+        r#"{"a": {1: 2}}"#,
+        "Expecting property name enclosed in double quotes",
+    ),
+    (
+        r#"{"a": {"b": 1, }}"#,
+        "Illegal trailing comma before end of object",
+    ),
+    ("[[[]]]]", "Extra data"),
+    (r#"{"a": [}"#, "Expecting value"),
+    (r#"{"a": {"b": }}"#, "Expecting value"),
+    (
+        "[[1] , [2] ,]",
+        "Illegal trailing comma before end of array",
+    ),
+    ("[{}, ]", "Illegal trailing comma before end of array"),
+    (
+        r#"{"a": [] , }"#,
+        "Illegal trailing comma before end of object",
+    ),
+    ("[[]", "Expecting ',' delimiter"),
+    (r#"{"a": {}"#, "Expecting ',' delimiter"),
+    (
+        r#"[{"a": [1, {"b": [2,]}]}]"#,
+        "Illegal trailing comma before end of array",
+    ),
+    (
+        r#"{"a": {"b": {"c": 1} , "d": [] ,}}"#,
+        "Illegal trailing comma before end of object",
+    ),
+    ("[[] [] ]", "Expecting ',' delimiter"),
+    (
+        r#"{"a": 1, "a": {"b": 1,}}"#,
+        "Illegal trailing comma before end of object",
+    ),
+];
+
+/// Texts 1000 levels deep with an error at the bottom or just after, and Python 3.14's message.
+fn deep_json_errors() -> [(String, &'static str); 5] {
+    [
+        (
+            format!("{}1,]{}", "[".repeat(1000), "]".repeat(999)),
+            "Illegal trailing comma before end of array",
+        ),
+        (format!("{}x", "[".repeat(1000)), "Expecting value"),
+        (
+            format!(
+                r#"{}{{"b": 1,}}{}"#,
+                r#"{"a": "#.repeat(999),
+                "}".repeat(999)
+            ),
+            "Illegal trailing comma before end of object",
+        ),
+        (
+            format!("{}[1]x{}", "[".repeat(999), "]".repeat(998)),
+            "Expecting ',' delimiter",
+        ),
+        (
+            format!("{}{}x", "[".repeat(1000), "]".repeat(1000)),
+            "Extra data",
+        ),
+    ]
+}
+
+#[test]
+fn json_errors_around_nested_lists_and_dicts_read_as_python() {
+    let deep = deep_json_errors();
+    let cases = JSON_ERRORS_AROUND_NESTING
+        .into_iter()
+        .chain(deep.iter().map(|(text, msg)| (text.as_str(), *msg)));
+    let mut wrong = Vec::new();
+    for (text, msg) in cases {
+        let expected = format!("state.json is not valid JSON: {msg}");
+        match parse_state(text) {
+            Ok(_) => wrong.push(format!("{:?}: read", short(text))),
+            Err(error) if error.to_string() != expected => wrong.push(format!(
+                "{:?}: {:?} where Python says {msg:?}",
+                short(text),
+                error.to_string()
+            )),
+            Err(_) => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// More than 1000 lists or dicts open at once is too deep, whether the innermost is empty or not,
+/// and before whatever error follows it.
+#[test]
+fn json_1001_levels_deep_is_too_deep_to_read() {
+    let too_deep = "state.json is too large or too deeply nested to read.";
+    for text in [
+        format!("{}{}", "[".repeat(1001), "]".repeat(1001)),
+        format!("{}1{}", "[".repeat(1001), "]".repeat(1001)),
+        format!("{}x", "[".repeat(1001)),
+        format!("{}1,]", "[".repeat(1001)),
+        format!("{}{{}}{}", r#"{"a": "#.repeat(1000), "}".repeat(1000)),
+        format!(
+            r#"{}{{"b": 1}}{}"#,
+            r#"{"a": "#.repeat(1000),
+            "}".repeat(1000)
+        ),
+        format!(r#"{}{{"b": 1,}}"#, r#"{"a": "#.repeat(1000)),
+    ] {
+        let error = parse_state(&text).map(|_| ()).expect_err("too deep");
+        assert_eq!(error.to_string(), too_deep, "{:?}", short(&text));
+    }
+}
+
+/// Set in a child: its `child_*` test runs.
+const CHILD: &str = "VT_NOTEBOOK_STATE_CHILD";
+
+/// The stacks of [`child_state_and_answers_1000_deep`]'s threads, as `RUST_MIN_STACK` sets them:
+/// smaller than the 2 MiB of tokio's workers, which read the models' answers and `state.json`.
+/// Windows' debug legs (measured by `llvm-cov`) take several times Linux's stack per call; a text
+/// 1000 levels deep took more than 1 MiB here on Linux. Off Windows, a quarter of a mebibyte; on
+/// Windows, whose debug frames are bigger, half the default.
+const SMALL_STACK: &str = if cfg!(windows) { "1048576" } else { "262144" };
+
+#[test]
+fn state_and_answers_1000_deep_fit_in_a_small_stack() {
+    // In a child process: a stack that overflows aborts the process.
+    let test = "child_state_and_answers_1000_deep";
+    let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([test, "--exact", "--ignored", "--test-threads=1"])
+        .env(CHILD, "1")
+        .env("RUST_MIN_STACK", SMALL_STACK)
+        .output()
+        .expect("the test binary runs");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{test} failed in a child process:\n{stdout}\n{stderr}"
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "{test} did not run in the child process:\n{stdout}"
+    );
+}
+
+#[test]
+#[ignore = "run by state_and_answers_1000_deep_fit_in_a_small_stack, in a child process"]
+fn child_state_and_answers_1000_deep() {
+    // JSON 1000 levels deep is read (1001 is not): what is made of it for the models
+    // (`pyyaml::Value`), their lax validation and what drops it must not take the stack per
+    // level, in a field the model reads and in one it ignores.
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+
+    let state = parse_state(&format!(r#"{{"created": {}}}"#, deep(999)))
+        .map(|_| ())
+        .expect_err("not a date");
+    assert_eq!(
+        state.to_string(),
+        "state.json does not match its schema (1 problems)."
+    );
+
+    let read = read_answer(
+        &format!(r#"{{"title": "T", "count": 2, "extra": {}}}"#, deep(999)),
+        answer,
+    );
+    assert_eq!(read, Ok(json!({"title": "T", "count": 2, "items": []})));
+
+    let refused = failure(
+        &format!(r#"{{"title": "T", "count": 2, "items": {}}}"#, deep(999)),
+        answer,
+    );
+    assert_eq!(
+        refused.0,
+        "items.0: Input should be a valid dictionary or instance of _Item"
+    );
+}
+
 // ---------------------------------------------------------------- the golden
 
 #[derive(Deserialize)]
