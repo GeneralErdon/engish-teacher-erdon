@@ -5,6 +5,7 @@ use std::path::Path;
 
 use vt_api::secret::Secret;
 
+use crate::backend::database_url;
 use crate::embedded::settings::embedded_settings;
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -16,6 +17,26 @@ fn under(path: &Path, data_dir: &Path, what: &str) {
         "{what} is under the data folder: {}",
         path.display()
     );
+}
+
+/// An absolute path in the URL, as the api reads it: `sqlite:////home/…` on POSIX, and
+/// `sqlite:///C:/Users/…` with forward slashes on Windows.
+fn assert_absolute_url(url: &str) {
+    assert!(url.ends_with("/voice-tutor.db"), "{url}");
+    #[cfg(unix)]
+    assert!(url.starts_with("sqlite:////"), "four slashes: {url}");
+    #[cfg(windows)]
+    {
+        let path = url
+            .strip_prefix("sqlite:///")
+            .unwrap_or_else(|| panic!("{url}"));
+        assert!(
+            path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && path.get(1..3) == Some(":/"),
+            "a drive letter, then the path: {url}"
+        );
+        assert!(!url.contains('\\'), "forward slashes only: {url}");
+    }
 }
 
 #[test]
@@ -31,15 +52,8 @@ fn the_settings_put_everything_under_the_data_dir() {
 
     // Every path the api writes.
     assert_eq!(settings.notes_dir, data_dir.join("notes"));
-    assert_eq!(
-        settings.database_url,
-        format!("sqlite:///{}", data_dir.join("voice-tutor.db").display())
-    );
-    assert!(
-        settings.database_url.starts_with("sqlite:////"),
-        "an absolute path, four slashes: {}",
-        settings.database_url
-    );
+    assert_eq!(settings.database_url, database_url(&data_dir));
+    assert_absolute_url(&settings.database_url);
     assert_eq!(
         settings.log_dir.as_deref(),
         Some(data_dir.join("logs").as_path())
@@ -69,9 +83,9 @@ fn the_settings_put_everything_under_the_data_dir() {
 }
 
 #[test]
-fn a_data_dir_with_spaces_and_accents_stays_whole() {
+fn a_data_dir_with_spaces_accents_and_percents_stays_whole() {
     let folder = tempfile::TempDir::new().expect("a temporary folder");
-    let data_dir = folder.path().join("José Pérez").join("files");
+    let data_dir = folder.path().join("José Pérez 50%off").join("files");
 
     let settings = embedded_settings(
         &data_dir,
@@ -79,9 +93,14 @@ fn a_data_dir_with_spaces_and_accents_stays_whole() {
         Secret::new(TOKEN.to_owned()),
     );
 
-    assert_eq!(
-        settings.database_url,
-        format!("sqlite:///{}", data_dir.join("voice-tutor.db").display())
+    assert_eq!(settings.database_url, database_url(&data_dir));
+    assert_absolute_url(&settings.database_url);
+    assert!(
+        settings
+            .database_url
+            .contains("José Pérez 50%25off/files/voice-tutor.db"),
+        "spaces and accents kept, `%` escaped (the api decodes it): {}",
+        settings.database_url
     );
     assert_eq!(settings.notes_dir, data_dir.join("notes"));
 }

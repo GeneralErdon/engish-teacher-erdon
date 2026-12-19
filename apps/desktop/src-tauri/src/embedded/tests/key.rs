@@ -313,3 +313,107 @@ fn tokens_are_long_and_never_repeat() {
     let distinct: BTreeSet<&String> = tokens.iter().collect();
     assert_eq!(distinct.len(), tokens.len(), "no token repeats");
 }
+
+#[test]
+fn a_key_file_that_cannot_be_read_is_an_error_and_moves_nothing() {
+    // Not "missing" (that makes a new key) and not "does not unwrap" (that replaces it): the
+    // file is there but cannot be read, so nothing may be replaced or moved.
+    let folder = data_dir_with_a_database(b"");
+    let dir = folder.path();
+    fs::remove_file(dir.join(KEY_FILE)).expect("removes the key file");
+    fs::create_dir(dir.join(KEY_FILE)).expect("a folder where the key file should be");
+
+    let opened = master_key(dir, &XorVault);
+
+    assert!(
+        opened.is_err(),
+        "a key file that cannot be read is an error"
+    );
+    assert!(dir.join(KEY_FILE).is_dir(), "left as it was");
+    assert_eq!(
+        fs::read(dir.join("voice-tutor.db")).expect("the database is not moved"),
+        b"SQLite format 3\0 the old rows"
+    );
+}
+
+#[test]
+fn a_key_that_cannot_be_written_is_an_error_and_leaves_nothing() {
+    let folder = tempfile::TempDir::new().expect("a temporary folder");
+    // The data folder is missing (the manager makes it first; here nobody did).
+    let dir = folder.path().join("missing");
+
+    let made = master_key(&dir, &XorVault);
+
+    assert!(made.is_err(), "a key that cannot be saved is no key");
+    assert!(!dir.exists());
+    assert_eq!(entries(folder.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_database_that_cannot_be_moved_aside_keeps_the_old_key() {
+    // Something is already where the database would go (a folder with the stamp the move would
+    // use, for every second this test can run in): the move fails, so no new key may be written,
+    // or the next start would open the old database with a key that is not its own.
+    let folder = data_dir_with_a_database(b"wrapped by a Keystore key that is gone");
+    let dir = folder.path();
+    let now = now_secs();
+    for secs in now.saturating_sub(1)..=now + 30 {
+        let taken = dir.join(format!("voice-tutor.db.unreadable-{secs}"));
+        fs::create_dir(&taken).expect("a folder in the way");
+        fs::write(taken.join("keep"), "").expect("not empty");
+    }
+
+    let replaced = master_key(dir, &LostVault);
+
+    assert!(replaced.is_err(), "the database could not be moved aside");
+    assert_eq!(
+        fs::read(dir.join(KEY_FILE)).expect("the old key file is kept"),
+        b"wrapped by a Keystore key that is gone"
+    );
+    assert_eq!(
+        fs::read(dir.join("voice-tutor.db")).expect("the database stays"),
+        b"SQLite format 3\0 the old rows"
+    );
+}
+
+#[test]
+fn the_key_is_the_one_inside_any_master_key() {
+    let folder = tempfile::TempDir::new().expect("a temporary folder");
+    let made = master_key(folder.path(), &XorVault).expect("a key");
+    let MasterKey::New(key) = &made else {
+        panic!("a new key");
+    };
+    let expected = key.clone();
+
+    assert_eq!(made.into_key(), expected);
+    let opened = master_key(folder.path(), &XorVault).expect("a key");
+    assert_eq!(opened.into_key(), expected);
+    let replaced = master_key(folder.path(), &LostVault).expect("a key");
+    assert_ne!(replaced.into_key(), expected, "a replaced key is a new one");
+}
+
+#[test]
+fn a_wal_that_cannot_be_moved_aside_is_an_error_and_keeps_the_old_key() {
+    // The -wal must go with the database (a stale one would replay the old rows into the new
+    // database): when it cannot, the start stops there, before a new key is written.
+    let folder = data_dir_with_a_database(b"wrapped by a Keystore key that is gone");
+    let dir = folder.path();
+    let now = now_secs();
+    for secs in now.saturating_sub(1)..=now + 30 {
+        let taken = dir.join(format!("voice-tutor.db.unreadable-{secs}-wal"));
+        fs::create_dir(&taken).expect("a folder in the way");
+        fs::write(taken.join("keep"), "").expect("not empty");
+    }
+
+    let replaced = master_key(dir, &LostVault);
+
+    assert!(replaced.is_err(), "the -wal could not be moved aside");
+    assert_eq!(
+        fs::read(dir.join(KEY_FILE)).expect("the old key file is kept"),
+        b"wrapped by a Keystore key that is gone"
+    );
+    assert_eq!(
+        fs::read(dir.join("voice-tutor.db-wal")).expect("the wal stays"),
+        b"the old wal"
+    );
+}

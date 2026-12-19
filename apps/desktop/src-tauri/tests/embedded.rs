@@ -80,6 +80,19 @@ impl KeyVault for LostVault {
     }
 }
 
+/// The Keystore refuses to wrap.
+struct BrokenVault;
+
+impl KeyVault for BrokenVault {
+    fn wrap(&self, _key: &[u8]) -> Result<Vec<u8>, String> {
+        Err("android.security.KeyStoreException: no space".to_owned())
+    }
+
+    fn unwrap(&self, _wrapped: &[u8]) -> Result<Vec<u8>, String> {
+        Err("no key".to_owned())
+    }
+}
+
 // ---------------------------------------------------------------- the phone
 
 /// One app's embedded backend in a folder of its own, with every state it announced.
@@ -93,9 +106,16 @@ struct Phone {
 
 impl Phone {
     fn new(vault: Arc<dyn KeyVault>) -> Self {
+        Self::with(vault, "data", |_, _| {})
+    }
+
+    /// A phone whose data folder is `data` in a folder of its own; `prepare` gets the data folder
+    /// and the choice file before the manager reads them.
+    fn with(vault: Arc<dyn KeyVault>, data: &str, prepare: impl FnOnce(&Path, &Path)) -> Self {
         let folder = TempDir::new().expect("a temporary folder");
-        let data_dir = folder.path().join("data");
+        let data_dir = folder.path().join(data);
         let choice_file = folder.path().join("config").join("backend.json");
+        prepare(&data_dir, &choice_file);
         let (manager, emitted) = manager(&data_dir, &choice_file, vault);
         Self {
             _folder: folder,
@@ -679,4 +699,267 @@ async fn a_replaced_key_is_told_to_the_learner() {
         .use_another_server(OTHER_SERVER.to_owned())
         .await
         .expect("the switch");
+}
+
+// ---------------------------------------------------------------- the audit's additions
+
+fn save_another_server(choice_file: &Path) {
+    choice::save(
+        choice_file,
+        &SavedChoice {
+            choice: Choice::AnotherServer,
+            server: Some(OTHER_SERVER.to_owned()),
+        },
+    )
+    .expect("the saved choice");
+}
+
+/// The last state the UI was told; it must be the current one.
+fn last_emitted(phone: &Phone) -> LocalBackend {
+    let last = phone
+        .emitted()
+        .last()
+        .cloned()
+        .expect("a state was announced");
+    let current = phone.manager.current();
+    assert_eq!(
+        (
+            last.choice,
+            last.state,
+            &last.url,
+            &last.token,
+            &last.message
+        ),
+        (
+            current.choice,
+            current.state,
+            &current.url,
+            &current.token,
+            &current.message
+        ),
+        "the UI was told the current state"
+    );
+    last
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn try_again_restarts_this_phone_with_a_new_token() {
+    let phone = Phone::new(Arc::new(XorVault));
+    phone.manager.start().await;
+    let (_, old_token) = phone.ready();
+
+    let again = phone.manager.restart().await;
+
+    let (url, token) = ready(&again);
+    assert_ne!(token, old_token, "a new start, a new token");
+    assert_eq!(
+        get(&format!("{url}/healthz"), Some(&token)).await.status,
+        200
+    );
+    assert_eq!(
+        get(&format!("{url}/healthz"), Some(&old_token))
+            .await
+            .status,
+        401,
+        "the old token opens nothing"
+    );
+    assert_eq!(last_emitted(&phone).state, State::Ready);
+    assert_eq!(phone.manager.log_dir(), phone.data_dir.join("logs"));
+    assert_eq!(Path::new(&again.log_dir), phone.manager.log_dir());
+
+    phone.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn try_again_on_another_server_starts_nothing() {
+    let phone = Phone::with(Arc::new(XorVault), "data", |_, choice_file| {
+        save_another_server(choice_file);
+    });
+    phone.manager.start().await;
+
+    let again = phone.manager.restart().await;
+
+    assert_eq!(
+        (again.choice, again.state, again.server.as_deref()),
+        (Choice::AnotherServer, State::Off, Some(OTHER_SERVER))
+    );
+    assert_eq!((again.url, again.token), (None, None));
+    assert!(
+        !phone.data_dir.join("voice-tutor.db").exists(),
+        "no api ran"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn this_phone_reads_as_starting_until_it_starts() {
+    // A choice file written by the desktop app (copied over, or an older build) is "this phone"
+    // on the phone: there is no computer here.
+    let phone = Phone::with(Arc::new(XorVault), "data", |_, choice_file| {
+        choice::save(
+            choice_file,
+            &SavedChoice {
+                choice: Choice::ThisComputer,
+                server: Some("ignored".to_owned()),
+            },
+        )
+        .expect("the saved choice");
+    });
+
+    let before = phone.manager.current();
+    assert_eq!(
+        (before.choice, before.state, before.server),
+        (Choice::ThisPhone, State::Starting, None)
+    );
+    assert_eq!((before.url, before.token), (None, None));
+
+    phone.manager.start().await;
+
+    phone.ready();
+    phone.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_data_folder_that_cannot_be_made_fails_and_try_again_recovers() {
+    let phone = Phone::with(Arc::new(XorVault), "data", |data_dir, _| {
+        fs::write(data_dir, "a file where the data folder should be").expect("the blocker");
+    });
+
+    phone.manager.start().await;
+
+    let failed = phone.manager.current();
+    assert_eq!(
+        (failed.choice, failed.state),
+        (Choice::ThisPhone, State::Failed)
+    );
+    assert_eq!((&failed.url, &failed.token), (&None, &None));
+    let message = failed.message.clone().expect("the Failed screen says why");
+    assert!(
+        message.starts_with("The app's data folder could not be made"),
+        "{message}"
+    );
+    assert_eq!(last_emitted(&phone).state, State::Failed);
+
+    fs::remove_file(&phone.data_dir).expect("the blocker goes");
+    let again = phone.manager.restart().await;
+
+    ready(&again);
+    assert_eq!(again.message, None, "the failure is over");
+    phone.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_keystore_that_cannot_wrap_fails_with_its_reason() {
+    let phone = Phone::new(Arc::new(BrokenVault));
+
+    phone.manager.start().await;
+
+    let failed = phone.manager.current();
+    assert_eq!(failed.state, State::Failed);
+    assert_eq!((&failed.url, &failed.token), (&None, &None));
+    let message = failed.message.expect("the Failed screen says why");
+    assert!(
+        message.starts_with("This phone's key could not be opened or made")
+            && message.contains("no space"),
+        "the Keystore's reason: {message}"
+    );
+    assert!(!phone.data_dir.join("master.key.wrapped").exists());
+    assert!(!phone.data_dir.join("voice-tutor.db").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_database_the_api_cannot_open_fails_the_start() {
+    let phone = Phone::with(Arc::new(XorVault), "data", |data_dir, _| {
+        // A folder where the database file should be: SQLite cannot open it.
+        fs::create_dir_all(data_dir.join("voice-tutor.db").join("inside")).expect("the blocker");
+    });
+
+    phone.manager.start().await;
+
+    let failed = phone.manager.current();
+    assert_eq!(failed.state, State::Failed, "{failed:?}");
+    let message = failed.message.expect("the Failed screen says why");
+    assert!(
+        message.starts_with("The tutor could not start"),
+        "{message}"
+    );
+    assert_eq!(last_emitted(&phone).state, State::Failed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_choice_that_cannot_be_saved_keeps_the_api_as_it_is() {
+    // A non-empty folder where the choice file should be: it reads as "this phone" (the default)
+    // and no save can replace it.
+    let phone = Phone::with(Arc::new(XorVault), "data", |_, choice_file| {
+        fs::create_dir_all(choice_file.join("inside")).expect("the blocker");
+    });
+    phone.manager.start().await;
+    let (url, token) = phone.ready();
+
+    let switched = phone
+        .manager
+        .use_another_server(OTHER_SERVER.to_owned())
+        .await;
+
+    assert!(switched.is_err(), "the switch reports the failed save");
+    let current = phone.manager.current();
+    assert_eq!(
+        (
+            current.state,
+            current.url.as_deref(),
+            current.token.as_deref()
+        ),
+        (State::Ready, Some(url.as_str()), Some(token.as_str())),
+        "nothing changed"
+    );
+    assert_eq!(
+        get(&format!("{url}/healthz"), Some(&token)).await.status,
+        200,
+        "the api still serves"
+    );
+
+    // Back to this phone, unsaved: the api runs on (the same one, the same token).
+    let back = phone.manager.use_this_phone().await;
+    assert_eq!(ready(&back), (url, token));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn this_phone_starts_even_when_its_choice_cannot_be_saved() {
+    // Another server was saved; then the file became something no save can replace.
+    let phone = Phone::with(Arc::new(XorVault), "data", |_, choice_file| {
+        save_another_server(choice_file);
+    });
+    phone.manager.start().await;
+    assert_eq!(phone.manager.current().state, State::Off);
+    fs::remove_file(&phone.choice_file).expect("the saved choice goes");
+    fs::create_dir_all(phone.choice_file.join("inside")).expect("the blocker");
+
+    let back = phone.manager.use_this_phone().await;
+
+    let (url, token) = ready(&back);
+    assert_eq!(
+        get(&format!("{url}/healthz"), Some(&token)).await.status,
+        200
+    );
+    assert!(phone.choice_file.is_dir(), "the blocker is left alone");
+    // The api serves to the end of the test: no save can switch it off.
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_data_folder_with_spaces_accents_and_percents_holds_the_database() {
+    // The database URL escapes `%` (which the api decodes): the file lands in the folder itself,
+    // not in a decoded look-alike.
+    let phone = Phone::with(Arc::new(XorVault), "José Pérez 50%off", |_, _| {});
+
+    phone.manager.start().await;
+
+    let (url, token) = phone.ready();
+    assert!(phone.data_dir.join("voice-tutor.db").is_file());
+    write_note(&url, &token).await;
+    assert_eq!(
+        // `notes/kept.md` in the learning folder, which is `data_dir/notes` on the phone.
+        fs::read_to_string(phone.data_dir.join("notes").join("notes").join("kept.md"))
+            .expect("the note is in the data folder's learning folder"),
+        NOTE
+    );
+    phone.stop().await;
 }
