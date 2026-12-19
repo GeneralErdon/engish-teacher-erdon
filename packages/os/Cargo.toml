@@ -1,6 +1,6 @@
 [package]
 name = "vt-os"
-description = "The voice-tutor api's OS calls that need unsafe: an engine's death signal on Linux, and Windows' memory status."
+description = "The voice-tutor api's OS calls that need unsafe: an engine's death signal on Linux, Windows' memory status, and the phone app's JNI calls."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,13 @@ tokio = { version = "=1.54.1", features = ["process"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "=0.31.4", features = ["process", "signal", "feature"] }
+
+# The phone app: the platform's certificate verifier and the Keystore, over JNI.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "=0.22.4", default-features = false }
+ndk-context = "=0.1.1"
+rustls-platform-verifier = "=0.7.1"
+thiserror = "=2.0.21"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.62.2", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }

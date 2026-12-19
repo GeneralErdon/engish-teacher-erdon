@@ -67,9 +67,9 @@ windows-registry = "=0.6.1"
 
 # What TLS trusts: the platform's verifier over the OS store on Windows (and macOS); on Linux its
 # own store loader, rustls-native-certs (`SSL_CERT_FILE`, `SSL_CERT_DIR`, else the system bundle),
-# read once so that each error in it is told. Android keeps the Mozilla roots until project 2
-# initialises the verifier through JNI.
-[target.'cfg(any(windows, target_vendor = "apple"))'.dependencies]
+# read once so that each error in it is told. On Android, the platform's verifier once the phone
+# app has set it up through JNI (vt_os::android::init_trust), else the Mozilla roots.
+[target.'cfg(any(windows, target_vendor = "apple", target_os = "android"))'.dependencies]
 rustls-platform-verifier = "=0.7.1"
 
 [target.'cfg(all(unix, not(target_os = "android"), not(target_vendor = "apple")))'.dependencies]
