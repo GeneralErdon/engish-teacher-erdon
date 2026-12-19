@@ -30,8 +30,7 @@ use env::ApiPaths;
 use lifecycle::{Lifecycle, OnExit};
 use process::Api;
 
-/// The event every change of the local backend is announced with.
-pub const EVENT: &str = "local-backend";
+pub use crate::backend::EVENT;
 /// How long the api may take to answer its health check after it starts.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(250);

@@ -22,6 +22,9 @@ pub fn run() {
     // The all-in-one app: one instance, and the commands of its local backend.
     #[cfg(feature = "local-backend")]
     let builder = crate::local::register(builder);
+    // The phone app: the api inside the app, under the same commands.
+    #[cfg(all(feature = "embedded-backend", target_os = "android"))]
+    let builder = crate::embedded::register(builder);
     builder
         // Links in notes open in the system browser (`opener:allow-open-url`, http(s)/mailto).
         .plugin(tauri_plugin_opener::init())
@@ -30,6 +33,8 @@ pub fn run() {
             setup(app)?;
             #[cfg(feature = "local-backend")]
             crate::local::setup(app)?;
+            #[cfg(all(feature = "embedded-backend", target_os = "android"))]
+            crate::embedded::setup(app)?;
             Ok(())
         })
         .build(tauri::generate_context!())

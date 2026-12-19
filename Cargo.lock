@@ -5940,6 +5940,7 @@ name = "voice-tutor-desktop"
 version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
+ "futures",
  "process-wrap",
  "ring",
  "serde",
@@ -5948,11 +5949,15 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
+ "tokio-tungstenite",
+ "tracing",
  "vt-api",
  "vt-os",
  "webkit2gtk",
  "windows",
+ "wiremock",
 ]
 
 [[package]]

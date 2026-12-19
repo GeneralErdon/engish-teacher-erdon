@@ -35,6 +35,7 @@ embedded-backend = [
     "dep:vt-os",
     "dep:ring",
     "dep:base64",
+    "dep:tracing",
 ]
 
 [dependencies]
@@ -46,7 +47,7 @@ serde_json = { version = "=1.0.154", optional = true }
 # The api's process tree: a job object with kill-on-close (Windows; the Tokio frontend's
 # KillOnDrop is what turns that on), a process group (Linux).
 process-wrap = { version = "=10.0.1", optional = true, default-features = false, features = ["tokio1", "job-object", "creation-flags", "process-group", "kill-on-drop"] }
-tokio = { version = "=1.54.1", optional = true, features = ["process", "time"] }
+tokio = { version = "=1.54.1", optional = true, features = ["process", "sync", "time"] }
 # A second launch focuses the running window instead of starting a second api.
 tauri-plugin-single-instance = { version = "=2.5.5", optional = true }
 # The phone's api, linked in (embedded-backend), and its JNI calls.
@@ -55,6 +56,17 @@ vt-os = { path = "../../../packages/os", optional = true }
 # The phone's master key and per-launch token: random bytes, base64.
 ring = { version = "=0.17.14", optional = true }
 base64 = { version = "=0.23.1", optional = true }
+# Into the api's log (its logger is the process's).
+tracing = { version = "=0.1.44", optional = true }
+
+# The embedded backend's tests: a stand-in provider, the conversation's socket, temporary folders
+# (the versions vt-api's tests use).
+[dev-dependencies]
+futures = "=0.3.34"
+tempfile = "=3.27.0"
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread"] }
+tokio-tungstenite = "=0.29.0"
+wiremock = "=0.6.5"
 
 # CREATE_NO_WINDOW for the api (process-wrap's CreationFlags takes this crate's type).
 [target.'cfg(windows)'.dependencies]

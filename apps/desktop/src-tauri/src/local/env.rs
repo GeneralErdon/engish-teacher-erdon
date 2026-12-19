@@ -26,19 +26,7 @@ pub fn api_paths(data_dir: &Path, documents: Option<&Path>, engines_dir: PathBuf
     }
 }
 
-/// `VT_DATABASE_URL` for the settings database in `data_dir`: forward slashes on Windows, and
-/// `%` and `?` escaped, which the api would otherwise decode or refuse. Absolute POSIX paths
-/// give four slashes (`sqlite:////home/…`).
-#[must_use]
-pub fn database_url(data_dir: &Path) -> String {
-    let path = data_dir
-        .join("voice-tutor.db")
-        .to_string_lossy()
-        .into_owned();
-    #[cfg(windows)]
-    let path = path.replace('\\', "/");
-    format!("sqlite:///{}", path.replace('%', "%25").replace('?', "%3F"))
-}
+pub use crate::backend::database_url;
 
 /// The environment the api starts with, in a fixed order.
 #[must_use]
