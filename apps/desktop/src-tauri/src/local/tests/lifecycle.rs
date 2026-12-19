@@ -1,5 +1,5 @@
 use super::*;
-use crate::local::state::{Choice, LocalBackend, State};
+use crate::backend::state::{Choice, LocalBackend, State};
 use std::time::{Duration, Instant};
 
 /// The api the tests hand over: its name is enough to tell lives apart.
@@ -13,6 +13,7 @@ fn off(choice: Choice) -> LocalBackend {
         server: None,
         message: None,
         log_dir: "/home/learner/.local/share/io.github.generalerdon.voicetutor/logs".to_owned(),
+        token: None,
     }
 }
 

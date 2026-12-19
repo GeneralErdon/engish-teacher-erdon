@@ -4,8 +4,8 @@
 
 use std::time::Instant;
 
+use crate::backend::state::{Choice, LocalBackend, State};
 use crate::local::restart::RestartPolicy;
-use crate::local::state::{Choice, LocalBackend, State};
 
 /// What an api that exited on its own gets.
 #[derive(Debug, PartialEq, Eq)]

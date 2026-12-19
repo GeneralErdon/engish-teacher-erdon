@@ -26,6 +26,16 @@ local-backend = [
     "dep:tokio",
     "dep:windows",
 ]
+# The phone app: the api runs inside the app (src/embedded), on a loopback port with a
+# per-launch token, its master key wrapped by the Android Keystore.
+embedded-backend = [
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:vt-api",
+    "dep:vt-os",
+    "dep:ring",
+    "dep:base64",
+]
 
 [dependencies]
 tauri = { version = "2.12.4", features = [] }
@@ -39,6 +49,12 @@ process-wrap = { version = "=10.0.1", optional = true, default-features = false,
 tokio = { version = "=1.54.1", optional = true, features = ["process", "time"] }
 # A second launch focuses the running window instead of starting a second api.
 tauri-plugin-single-instance = { version = "=2.5.5", optional = true }
+# The phone's api, linked in (embedded-backend), and its JNI calls.
+vt-api = { path = "../../../services/api", optional = true }
+vt-os = { path = "../../../packages/os", optional = true }
+# The phone's master key and per-launch token: random bytes, base64.
+ring = { version = "=0.17.14", optional = true }
+base64 = { version = "=0.23.1", optional = true }
 
 # CREATE_NO_WINDOW for the api (process-wrap's CreationFlags takes this crate's type).
 [target.'cfg(windows)'.dependencies]

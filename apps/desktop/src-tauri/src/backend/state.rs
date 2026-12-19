@@ -1,4 +1,5 @@
-//! What the UI learns about the local backend: `local_backend` and the `local-backend` event.
+//! What the UI learns about the backend: `local_backend` and the `local-backend` event, from the
+//! desktop's local backend and from the phone's embedded one alike.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,9 @@ pub struct LocalBackend {
     /// Why it failed (`Failed`): what happened and the last lines of the api's log.
     pub message: Option<String>,
     pub log_dir: String,
+    /// The per-launch token the UI sends with every request: the phone's api has one, since other
+    /// apps on the phone can reach its port. `None` on desktop.
+    pub token: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -32,6 +36,8 @@ pub enum State {
 #[serde(rename_all = "snake_case")]
 pub enum Choice {
     ThisComputer,
+    /// The phone app's api, running inside the app.
+    ThisPhone,
     AnotherServer,
 }
 

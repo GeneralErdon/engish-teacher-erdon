@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::local::state::Choice;
+use crate::backend::state::Choice;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
 pub struct SavedChoice {
@@ -16,22 +16,17 @@ pub struct SavedChoice {
     pub server: Option<String>,
 }
 
-impl Default for SavedChoice {
-    fn default() -> Self {
-        Self {
-            choice: Choice::ThisComputer,
-            server: None,
-        }
-    }
-}
-
-/// The saved choice; "This computer" when there is none or it cannot be read.
+/// The saved choice; `default` (this computer on desktop, this phone on the phone) when there is
+/// none or it cannot be read.
 #[must_use]
-pub fn load(path: &Path) -> SavedChoice {
+pub fn load(path: &Path, default: Choice) -> SavedChoice {
     fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+        .unwrap_or(SavedChoice {
+            choice: default,
+            server: None,
+        })
 }
 
 /// Saves atomically: a temporary file beside it, then a rename, so a crash never leaves half a

@@ -1,5 +1,5 @@
 use super::*;
-use crate::local::state::Choice;
+use crate::backend::state::Choice;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -72,7 +72,7 @@ fn a_saved_choice_loads_back() {
 
     for saved in [another_server(), this_computer()] {
         save(&scratch.file(), &saved).expect("saves");
-        assert_eq!(load(&scratch.file()), saved);
+        assert_eq!(load(&scratch.file(), Choice::ThisComputer), saved);
     }
 }
 
@@ -80,9 +80,12 @@ fn a_saved_choice_loads_back() {
 fn a_missing_file_means_this_computer() {
     let scratch = Scratch::new("missing");
 
-    assert_eq!(load(&scratch.file()), this_computer());
+    assert_eq!(load(&scratch.file(), Choice::ThisComputer), this_computer());
     assert_eq!(
-        load(&scratch.path().join("no such folder").join("backend.json")),
+        load(
+            &scratch.path().join("no such folder").join("backend.json"),
+            Choice::ThisComputer
+        ),
         this_computer()
     );
 }
@@ -104,7 +107,7 @@ fn a_corrupt_file_means_this_computer() {
     for contents in corrupt {
         fs::write(scratch.file(), contents).expect("writes the file");
         assert_eq!(
-            load(&scratch.file()),
+            load(&scratch.file(), Choice::ThisComputer),
             this_computer(),
             "{}",
             String::from_utf8_lossy(contents)
@@ -118,7 +121,7 @@ fn an_unreadable_file_means_this_computer() {
     // A folder where the file should be: it exists, but cannot be read as a file.
     fs::create_dir(scratch.file()).expect("creates the folder");
 
-    assert_eq!(load(&scratch.file()), this_computer());
+    assert_eq!(load(&scratch.file(), Choice::ThisComputer), this_computer());
 }
 
 #[test]
@@ -145,7 +148,7 @@ fn a_file_written_by_an_earlier_version_loads() {
     )
     .expect("writes the file");
 
-    assert_eq!(load(&scratch.file()), nas());
+    assert_eq!(load(&scratch.file(), Choice::ThisComputer), nas());
 }
 
 #[test]
@@ -168,7 +171,10 @@ fn save_replaces_an_existing_file_whole() {
 
     let written = fs::read_to_string(scratch.file()).expect("reads the file");
     assert!(!written.contains('x'), "{written}");
-    assert_eq!(load(&scratch.file()), another_server());
+    assert_eq!(
+        load(&scratch.file(), Choice::ThisComputer),
+        another_server()
+    );
 }
 
 #[test]
@@ -182,7 +188,7 @@ fn save_creates_the_folder() {
 
     save(&file, &another_server()).expect("saves");
 
-    assert_eq!(load(&file), another_server());
+    assert_eq!(load(&file, Choice::ThisComputer), another_server());
 }
 
 #[test]
@@ -193,7 +199,7 @@ fn a_folder_with_spaces_and_accents_works() {
 
     save(&file, &another_server()).expect("saves");
 
-    assert_eq!(load(&file), another_server());
+    assert_eq!(load(&file, Choice::ThisComputer), another_server());
     assert_eq!(entries(&folder), ["backend.json"]);
 }
 
@@ -255,7 +261,7 @@ fn a_reader_never_sees_a_half_written_file() {
     let mut torn = None;
     while torn.is_none() {
         let finished = done.load(Ordering::SeqCst);
-        let seen = load(&file);
+        let seen = load(&file, Choice::ThisComputer);
         if seen != one && seen != other {
             torn = Some(seen);
             stop.store(true, Ordering::SeqCst);
@@ -291,7 +297,10 @@ fn a_save_that_cannot_create_its_temp_file_keeps_the_old_choice() {
     fs::set_permissions(scratch.path(), mode(0o755)).expect("restores the folder");
 
     assert!(saved.is_err());
-    assert_eq!(load(&scratch.file()), another_server());
+    assert_eq!(
+        load(&scratch.file(), Choice::ThisComputer),
+        another_server()
+    );
     assert_eq!(entries(scratch.path()), ["backend.json"]);
 }
 
@@ -341,4 +350,48 @@ fn saves_at_the_same_time_all_succeed_and_leave_one_whole_file() {
     let loaded: SavedChoice = serde_json::from_str(&written).expect("one whole file");
     assert_eq!(loaded.choice, Choice::AnotherServer);
     assert_eq!(entries(scratch.path()), ["backend.json"]);
+}
+
+fn this_phone() -> SavedChoice {
+    SavedChoice {
+        choice: Choice::ThisPhone,
+        server: None,
+    }
+}
+
+#[test]
+fn a_saved_this_phone_loads_back() {
+    let scratch = Scratch::new("this-phone");
+
+    save(&scratch.file(), &this_phone()).expect("saves");
+
+    // Whatever the default, the saved choice wins.
+    assert_eq!(load(&scratch.file(), Choice::ThisComputer), this_phone());
+    assert_eq!(load(&scratch.file(), Choice::ThisPhone), this_phone());
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(scratch.file()).expect("reads the file"))
+            .expect("is JSON");
+    assert_eq!(
+        written,
+        serde_json::json!({"choice": "this_phone", "server": null})
+    );
+}
+
+#[test]
+fn a_missing_choice_file_gives_the_default_passed() {
+    let scratch = Scratch::new("default-passed");
+
+    assert_eq!(load(&scratch.file(), Choice::ThisPhone), this_phone());
+    assert_eq!(load(&scratch.file(), Choice::ThisComputer), this_computer());
+}
+
+#[test]
+fn a_corrupt_or_unreadable_file_gives_the_default_passed() {
+    let scratch = Scratch::new("default-corrupt");
+    fs::write(scratch.file(), "not json").expect("writes the file");
+    assert_eq!(load(&scratch.file(), Choice::ThisPhone), this_phone());
+
+    fs::remove_file(scratch.file()).expect("removes the file");
+    fs::create_dir(scratch.file()).expect("creates a folder in its place");
+    assert_eq!(load(&scratch.file(), Choice::ThisPhone), this_phone());
 }
