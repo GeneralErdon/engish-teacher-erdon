@@ -7,7 +7,7 @@
 //! `-shm`, and a new key starts a fresh one. The learner's notes are files, untouched.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -81,9 +81,16 @@ pub fn master_key(data_dir: &Path, vault: &dyn KeyVault) -> io::Result<MasterKey
             Ok(MasterKey::Opened(Secret::new(STANDARD.encode(key))))
         }
         // Undecryptable, or not a key: either way the database it sealed cannot be read.
-        Ok(_) | Err(_) => {
+        unreadable => {
+            let reason = match unreadable {
+                Ok(key) => format!("it opened to {} bytes, not {KEY_BYTES}", key.len()),
+                Err(reason) => reason,
+            };
+            tracing::warn!(
+                "The saved master key could not be opened ({reason}): the settings start afresh"
+            );
             let (key, wrapped) = new_key(vault)?;
-            let moved_aside = move_database_aside(data_dir)?;
+            let moved_aside = move_aside(data_dir)?;
             write_atomically(&file, &wrapped)?;
             Ok(MasterKey::Replaced { key, moved_aside })
         }
@@ -123,21 +130,41 @@ fn save_new_key(file: &Path, vault: &dyn KeyVault) -> io::Result<Secret> {
     Ok(key)
 }
 
-/// Writes beside, then renames: a crash never leaves half a key file.
+/// Writes beside, synced to the disk, then renames: neither a crash nor a power cut leaves half a
+/// key file, or an empty one.
 fn write_atomically(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut temp = file.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
-    let written = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, file));
+    let temp = with_suffix(file, ".tmp");
+    let written = write_synced(&temp, bytes).and_then(|()| fs::rename(&temp, file));
     if written.is_err() {
         let _ = fs::remove_file(&temp);
+        return written;
     }
-    written
+    sync_folder(file);
+    Ok(())
+}
+
+fn write_synced(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut out = fs::File::create(file)?;
+    out.write_all(bytes)?;
+    out.sync_all()
+}
+
+/// The rename itself reaches the disk once its folder is synced. Unix only: Windows cannot open a
+/// folder as a file, and its renames are journalled. Best effort: the key is already written.
+fn sync_folder(file: &Path) {
+    #[cfg(unix)]
+    if let Some(folder) = file.parent() {
+        let _ = fs::File::open(folder).and_then(|folder| folder.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = file;
 }
 
 /// Renames the database and its companions to `voice-tutor.db.unreadable-<unix seconds>`
-/// (`-wal`, `-shm` after it); the database's new path, if there was one.
-fn move_database_aside(data_dir: &Path) -> io::Result<Option<PathBuf>> {
+/// (`-wal`, `-shm` after it), then the old key file to `master.key.wrapped.unreadable-<the same
+/// seconds>`: kept together, the pair can still be opened if the Keystore was only failing for a
+/// moment. The database's new path, if there was one.
+fn move_aside(data_dir: &Path) -> io::Result<Option<PathBuf>> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
@@ -149,6 +176,10 @@ fn move_database_aside(data_dir: &Path) -> io::Result<Option<PathBuf>> {
             &with_suffix(&aside, suffix),
         )?;
     }
+    move_if_there(
+        &data_dir.join(KEY_FILE),
+        &data_dir.join(format!("{KEY_FILE}.unreadable-{stamp}")),
+    )?;
     Ok(moved.then_some(aside))
 }
 

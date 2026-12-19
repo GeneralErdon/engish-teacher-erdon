@@ -9,7 +9,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use jni::objects::{JByteArray, JObject, JValue};
+use jni::objects::{JByteArray, JClassLoader, JObject, JValue};
 use jni::refs::LoaderContext;
 use jni::strings::JNIStr;
 use jni::{Env, JavaVM, jni_sig, jni_str};
@@ -101,8 +101,19 @@ pub fn keystore_unwrap(wrapped: &[u8]) -> Result<Vec<u8>, AndroidError> {
 /// `KeyVault.<method>(context, input)`, a static `(Context, ByteArray): ByteArray`.
 fn key_vault(method: &'static JNIStr, input: &[u8]) -> Result<Vec<u8>, AndroidError> {
     with_context(|env, context| {
-        // The app's own class loader: a thread Rust started cannot find app classes by name.
-        let class = LoaderContext::FromObject(&context).load_class(
+        // The app's own class loader, from `Context.getClassLoader()` (as rustls-platform-verifier
+        // does): a thread Rust started has no context class loader, and the application context's
+        // class is the framework's, whose loader cannot see the app's classes either.
+        let loader = env
+            .call_method(
+                &context,
+                jni_str!("getClassLoader"),
+                jni_sig!(() -> java.lang.ClassLoader),
+                &[],
+            )?
+            .l()?;
+        let loader = env.cast_local::<JClassLoader>(loader)?;
+        let class = LoaderContext::Loader(&loader).load_class(
             env,
             jni_str!("io.github.generalerdon.voicetutor.KeyVault"),
             true,

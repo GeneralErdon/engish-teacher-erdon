@@ -148,6 +148,24 @@ fn assert_stamped(moved: &Path, dir: &Path, before: u64) {
     );
 }
 
+/// `master.key.wrapped.unreadable-<secs>` with `secs` from `before` to now; the stamp.
+fn assert_key_stamp(kept: &Path, dir: &Path, before: u64) -> u64 {
+    assert_eq!(kept.parent(), Some(dir), "kept beside: {}", kept.display());
+    let name = kept
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_else(|| panic!("a UTF-8 name: {}", kept.display()));
+    let secs: u64 = name
+        .strip_prefix("master.key.wrapped.unreadable-")
+        .and_then(|secs| secs.parse().ok())
+        .unwrap_or_else(|| panic!("master.key.wrapped.unreadable-<unix seconds>: {name}"));
+    assert!(
+        (before..=now_secs()).contains(&secs),
+        "stamped now: {secs} (from {before})"
+    );
+    secs
+}
+
 /// `path` with `suffix` appended to its name.
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -239,20 +257,29 @@ fn an_unreadable_key_moves_the_database_aside() {
 }
 
 #[test]
-fn an_unreadable_key_without_a_database_moves_nothing() {
+fn an_unreadable_key_without_a_database_keeps_only_the_old_key_file() {
     let folder = tempfile::TempDir::new().expect("a temporary folder");
     let dir = folder.path();
     fs::write(dir.join(KEY_FILE), b"garbage").expect("the key file");
+    let before = now_secs();
 
     let MasterKey::Replaced { key, moved_aside } = master_key(dir, &LostVault).expect("a key")
     else {
         panic!("a key file that does not unwrap gives a replaced key");
     };
 
-    assert_eq!(moved_aside, None, "no database: nothing moved");
+    assert_eq!(moved_aside, None, "no database: no database moved");
     let written = fs::read(dir.join(KEY_FILE)).expect("a new key file");
     assert_eq!(XorVault.unwrap(&written), Ok(raw(&key)));
-    assert_eq!(entries(dir), [KEY_FILE]);
+    // The old key file is kept all the same: the Keystore may only have failed for a moment.
+    let names = entries(dir);
+    let [first, second] = names.as_slice() else {
+        panic!("the new key file and the old one: {names:?}");
+    };
+    assert_eq!(first, KEY_FILE);
+    let kept = dir.join(second);
+    assert_key_stamp(&kept, dir, before);
+    assert_eq!(fs::read(&kept).expect("the old key file"), b"garbage");
 }
 
 #[test]
@@ -415,5 +442,97 @@ fn a_wal_that_cannot_be_moved_aside_is_an_error_and_keeps_the_old_key() {
     assert_eq!(
         fs::read(dir.join("voice-tutor.db-wal")).expect("the wal stays"),
         b"the old wal"
+    );
+}
+
+const OLD_WRAPPED: &[u8] = b"wrapped by a Keystore key that is gone";
+
+#[test]
+fn a_replaced_key_keeps_the_old_key_file_with_the_databases_stamp() {
+    let folder = data_dir_with_a_database(OLD_WRAPPED);
+    let dir = folder.path();
+
+    let MasterKey::Replaced { key, moved_aside } = master_key(dir, &LostVault).expect("a key")
+    else {
+        panic!("a key file that does not unwrap gives a replaced key");
+    };
+
+    let moved = moved_aside.expect("the database was moved aside");
+    let stamp = moved
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("voice-tutor.db.unreadable-"))
+        .unwrap_or_else(|| panic!("the database's stamp: {}", moved.display()))
+        .to_owned();
+    // The pair that opens together is easy to find: one stamp for both.
+    let kept = dir.join(format!("{KEY_FILE}.unreadable-{stamp}"));
+    assert_eq!(
+        fs::read(&kept).expect("the old key file is kept beside the database"),
+        OLD_WRAPPED,
+        "the old wrapped bytes, intact"
+    );
+    let written = fs::read(dir.join(KEY_FILE)).expect("a new key file");
+    assert_ne!(written, OLD_WRAPPED, "a new key file, not the old one");
+    assert_eq!(XorVault.unwrap(&written), Ok(raw(&key)));
+}
+
+#[test]
+fn a_keystore_that_failed_for_a_moment_leaves_the_old_pair_openable() {
+    // A first launch with a working Keystore makes the key that seals the database.
+    let folder = tempfile::TempDir::new().expect("a temporary folder");
+    let dir = folder.path();
+    let MasterKey::New(first) = master_key(dir, &XorVault).expect("a key") else {
+        panic!("a new key");
+    };
+    fs::write(
+        dir.join("voice-tutor.db"),
+        b"rows sealed with the first key",
+    )
+    .expect("the db");
+
+    // The Keystore fails once: the key is replaced and the database moved aside.
+    let MasterKey::Replaced { moved_aside, .. } = master_key(dir, &LostVault).expect("a key")
+    else {
+        panic!("a replaced key");
+    };
+    let moved = moved_aside.expect("the database was moved aside");
+
+    // Both halves are still there: the old key file still unwraps to the database's key.
+    let stamp = moved
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("voice-tutor.db.unreadable-"))
+        .expect("the stamp")
+        .to_owned();
+    let kept = fs::read(dir.join(format!("{KEY_FILE}.unreadable-{stamp}")))
+        .expect("the old key file is kept");
+    assert_eq!(XorVault.unwrap(&kept), Ok(raw(&first)));
+    assert_eq!(
+        fs::read(&moved).expect("the old database"),
+        b"rows sealed with the first key"
+    );
+}
+
+#[test]
+fn a_key_of_the_wrong_length_is_kept_too() {
+    let folder = data_dir_with_a_database(b"xor1 short");
+    let dir = folder.path();
+    let before = now_secs();
+
+    let MasterKey::Replaced { .. } = master_key(dir, &ShortVault).expect("a key") else {
+        panic!("a 16-byte key gives a replaced key");
+    };
+
+    let kept: Vec<String> = entries(dir)
+        .into_iter()
+        .filter(|name| name.starts_with("master.key.wrapped.unreadable-"))
+        .collect();
+    let [kept] = kept.as_slice() else {
+        panic!("one old key file kept: {kept:?}");
+    };
+    assert_key_stamp(&dir.join(kept), dir, before);
+    assert_eq!(
+        fs::read(dir.join(kept)).expect("the old key"),
+        b"xor1 short"
     );
 }

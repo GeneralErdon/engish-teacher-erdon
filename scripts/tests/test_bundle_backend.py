@@ -26,6 +26,7 @@ and Review Focus 7 (a Windows computer without the Visual C++ runtime).
 
 import ast
 import json
+import locale
 import os
 import re
 import shutil
@@ -408,6 +409,54 @@ def test_cargo_metadata_reads_the_locked_graph_for_the_target(
     ]  # fmt: skip
     assert run.cwd is not None
     assert run.cwd.resolve() == REPO
+
+
+# U+2019 (its UTF-8 decodes in cp1252, wrongly) and U+00C1 (its UTF-8 holds 0x81: not cp1252).
+DESCRIPTION = "Tauri\u2019s shell, by \u00c1ngel P\u00e9rez"
+
+
+def test_cargo_metadata_is_read_as_utf8_whatever_the_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows CI: the locale's encoding is cp1252, and since the Tauri crate joined the workspace
+    the metadata holds UTF-8 that cp1252 cannot read (0x81, in `Á`'s bytes, is undefined there;
+    U+2019 would only turn into mojibake). Cargo writes UTF-8: it must be read as such.
+
+    The real `subprocess.run` reads the output here; only the program is a stand-in, a Python
+    script printing the metadata as UTF-8 bytes (it runs the same way on every platform).
+    """
+    metadata = {
+        "packages": [
+            {"name": "voice-tutor-desktop", "description": DESCRIPTION},
+        ],
+        "target_directory": str(tmp_path / "target"),
+    }
+    printed = tmp_path / "metadata.json"
+    printed.write_bytes(json.dumps(metadata, ensure_ascii=False).encode("utf-8"))
+    fake_cargo = tmp_path / "fake_cargo.py"
+    fake_cargo.write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"sys.stdout.buffer.write(Path({str(printed)!r}).read_bytes())\n",
+        encoding="utf-8",
+    )
+    real_run = subprocess.run
+    asked: list[list[str]] = []
+
+    def run(args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        asked.append(list(args))
+        assert args[0] == "cargo", args
+        return real_run([sys.executable, str(fake_cargo), *args[1:]], **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252")
+    monkeypatch.setattr(locale, "getpreferredencoding", lambda do_setlocale=True: "cp1252")
+
+    shown = bundle_backend.cargo_metadata(WINDOWS_TARGET)
+
+    assert shown == metadata
+    assert shown["packages"][0]["description"] == DESCRIPTION
+    assert [argv[:2] for argv in asked] == [["cargo", "metadata"]]
 
 
 @pytest.mark.parametrize("target", [LINUX, WINDOWS_TARGET])

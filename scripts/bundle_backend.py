@@ -89,7 +89,9 @@ def cargo_metadata(target: str) -> dict[str, Any]:
     shown = subprocess.run(  # noqa: S603
         ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target],  # noqa: S607
         capture_output=True,
-        text=True,
+        # Cargo writes UTF-8 whatever the locale (cp1252 on Windows): crate descriptions are not
+        # all ASCII.
+        encoding="utf-8",
         check=True,
         cwd=REPO,
     )
