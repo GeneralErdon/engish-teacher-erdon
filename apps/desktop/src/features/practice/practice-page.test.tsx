@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANTHROPIC_AT_WORK, LLAMA_AT_HOME, fakeApi, savedSettings } from '@/test/fake-api'
 import { FakeSocket, installFakeSocket } from '@/test/fake-socket'
 import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
+import { setVisibility } from '@/test/visibility'
 import { renderApp } from '@/test/render-app'
 
 import { reducer, sessionUrl } from './use-conversation'
@@ -475,5 +476,65 @@ describe('Practice in the phone app', () => {
     await vi.waitFor(() => {
       expect(api.calls('GET /v1/speech/status')).toBe(1)
     })
+  })
+})
+
+describe('Practice: a reply cut by a closed socket', () => {
+  afterEach(resetTauri)
+
+  it('on the phone, back from the background mid-reply: a fresh conversation, and Send', async () => {
+    asPhone(THIS_PHONE)
+    const { user } = renderApp('/practice', withKey())
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit(READY)
+    await user.type(await screen.findByLabelText('Message'), 'I like tea.{Enter}')
+    socket.emit(turn('I like tea.'), {
+      type: 'assistant.text.delta',
+      v: 1,
+      turn_id: 't1',
+      text: 'Tea is',
+    })
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+
+    setVisibility('hidden')
+    setVisibility('visible')
+    const fresh = FakeSocket.last
+    expect(fresh).not.toBe(socket)
+    fresh.open()
+    fresh.emit(READY)
+
+    expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    // What came of the reply stays in the conversation.
+    expect(
+      within(screen.getByRole('list', { name: 'Conversation' })).getByText('Tea is'),
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Message'), 'And coffee?{Enter}')
+    expect(fresh.sent.at(-1)).toEqual({ type: 'input.text', v: 1, text: 'And coffee?' })
+  })
+
+  it('on desktop, the connection lost mid-reply: after Reconnect, Send', async () => {
+    const { socket, user } = await openPractice()
+    await user.type(screen.getByLabelText('Message'), 'I like tea.{Enter}')
+    socket.emit(turn('I like tea.'), {
+      type: 'assistant.text.delta',
+      v: 1,
+      turn_id: 't1',
+      text: 'Tea is',
+    })
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+
+    socket.drop()
+    expect(await screen.findByText('Disconnected from the tutor')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Reconnect' }))
+    const fresh = FakeSocket.last
+    fresh.open()
+    fresh.emit(READY)
+
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
   })
 })

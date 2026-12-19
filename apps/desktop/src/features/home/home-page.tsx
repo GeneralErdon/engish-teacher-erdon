@@ -21,7 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { conversationOf, useLlmSettings } from '@/features/settings/use-llm'
 import { useSpeechStatus } from '@/features/settings/use-speech'
 import { useHealth } from '@/features/status/use-health'
-import { backendUrl } from '@/lib/platform'
+import { backendUrl, onThisPhone } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
 const list: Variants = { show: { transition: { staggerChildren: 0.07 } } }
@@ -34,7 +34,9 @@ export function HomePage() {
   const health = useHealth()
   const online = health.isSuccess
   const settings = useLlmSettings({ enabled: online })
-  const speech = useSpeechStatus({ enabled: online })
+  // The phone's own api has no voice yet: nothing to ask about speech there.
+  const phone = onThisPhone()
+  const speech = useSpeechStatus({ enabled: online && !phone })
   const { provider, model } = settings.data ? conversationOf(settings.data) : {}
   const modelChosen = settings.data?.source === 'saved'
   const hearing = speech.data?.recognition.model_ready
@@ -172,8 +174,9 @@ export function HomePage() {
               ))
             }
           >
-            {!online && <p>Waiting for the backend.</p>}
-            {online && !speech.data && <Skeleton className="h-4 w-40" />}
+            {phone && <p>The tutor&apos;s voice comes to this phone in the next update.</p>}
+            {!phone && !online && <p>Waiting for the backend.</p>}
+            {!phone && online && !speech.data && <Skeleton className="h-4 w-40" />}
             {speech.data && (
               <div className="flex flex-col items-start gap-2">
                 <p>

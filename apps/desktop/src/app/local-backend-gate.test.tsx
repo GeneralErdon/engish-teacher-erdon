@@ -12,11 +12,13 @@ import {
   LOG_DIR,
   READY,
   STARTING,
+  THIS_PHONE,
   deferred,
   fakeTauri,
   resetTauri,
   settle,
   unhandledRejections,
+  withoutToken,
 } from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
 
@@ -347,5 +349,114 @@ describe('the Starting and Failed screens: copy and roles', () => {
       screen.getByRole('button', { name: 'Restart' }),
       screen.getByRole('button', { name: 'Open logs folder' }),
     ])
+  })
+})
+
+/** What Rust says when the phone's master key was replaced (`embedded/manager.rs`). */
+const REPLACED =
+  "This phone's saved settings could not be unlocked, so they were reset: enter your AI provider's key again. Your notes are kept."
+
+describe('the gate and a message from a ready backend', () => {
+  it('shows the reset message above the app, verbatim, and Dismiss hides it', async () => {
+    const { user } = renderGate({ ...THIS_PHONE, message: REPLACED })
+
+    expect(theApp()).toBeInTheDocument()
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(REPLACED)
+    // Above the app: the alert comes first in the page.
+    const app = theApp()
+    expect(app).not.toBeNull()
+    expect(
+      alert.compareDocumentPosition(app as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(REPLACED)).not.toBeInTheDocument()
+    expect(theApp()).toBeInTheDocument()
+    expect(reloadApp).not.toHaveBeenCalled()
+  })
+
+  it('shows no alert when the message is null', async () => {
+    renderGate(THIS_PHONE)
+    await act(settle)
+
+    expect(theApp()).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+  })
+
+  it('follows the same rule for any ready backend, desktop included', () => {
+    renderGate({ ...READY, message: 'Something the learner should know.' })
+
+    expect(theApp()).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Something the learner should know.')
+  })
+
+  it('shows a message Tauri announces on the address the page loaded with', async () => {
+    const { tauri } = renderGate(READY)
+
+    await tauri.announce({ ...READY, message: 'Something the learner should know.' })
+
+    expect(theApp()).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Something the learner should know.')
+    expect(reloadApp).not.toHaveBeenCalled()
+  })
+})
+
+describe('the gate and the per-launch token', () => {
+  it('reloads when the api comes back on the same port with a new token', async () => {
+    // A restart of the phone's api may land on the same port: the page's token is the old one,
+    // and every request would get 401.
+    const { tauri } = renderGate(THIS_PHONE)
+
+    await tauri.announce({ ...THIS_PHONE, state: 'starting', url: null, token: null })
+    await tauri.announce({ ...THIS_PHONE, token: 'fake-token-next' })
+
+    await waitFor(() => {
+      expect(reloadApp).toHaveBeenCalledOnce()
+    })
+    // Never the app with a token the api no longer takes.
+    expect(theApp()).not.toBeInTheDocument()
+  })
+
+  it('reloads once, however often the new token is announced', async () => {
+    const { tauri } = renderGate(THIS_PHONE)
+
+    await tauri.announce({ ...THIS_PHONE, token: 'fake-token-next' })
+    await tauri.announce({ ...THIS_PHONE, token: 'fake-token-next' })
+    await act(settle)
+
+    expect(reloadApp).toHaveBeenCalledOnce()
+  })
+
+  it('catches up with a token that changed while the app loaded', async () => {
+    renderGate(THIS_PHONE, { now: { ...THIS_PHONE, token: 'fake-token-next' } })
+
+    await waitFor(() => {
+      expect(reloadApp).toHaveBeenCalledOnce()
+    })
+    expect(theApp()).not.toBeInTheDocument()
+  })
+
+  it('treats a missing token as no token: no reload on desktop', async () => {
+    const { tauri } = renderGate(READY) // token: null
+
+    await tauri.announce(withoutToken(READY))
+    await act(settle)
+
+    expect(reloadApp).not.toHaveBeenCalled()
+    expect(theApp()).toBeInTheDocument()
+  })
+
+  it('does not reload when the same token comes back', async () => {
+    const { tauri } = renderGate(THIS_PHONE)
+
+    await tauri.announce({ ...THIS_PHONE })
+    await act(settle)
+
+    expect(reloadApp).not.toHaveBeenCalled()
+    expect(theApp()).toBeInTheDocument()
   })
 })

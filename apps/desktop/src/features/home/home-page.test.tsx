@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import type { Schemas } from '@/lib/api/client'
 import {
@@ -9,6 +10,7 @@ import {
   fakeApi,
   savedSettings,
 } from '@/test/fake-api'
+import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
 
 describe('HomePage', () => {
@@ -91,5 +93,37 @@ describe('HomePage', () => {
     await screen.findByRole('heading', { name: /speak english with confidence/i })
     const welcome = container.querySelector('section[aria-labelledby="welcome"]')
     expect(welcome?.querySelector('svg[viewBox="-100 -100 200 200"]')).not.toBeNull()
+  })
+})
+
+const PHONE_VOICE_LINE = "The tutor's voice comes to this phone in the next update."
+
+describe('HomePage in the phone app', () => {
+  afterEach(resetTauri)
+
+  it('on this phone, says the voice comes later, and asks nothing about speech', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    renderApp('/', api)
+
+    const status = await screen.findByRole('region', { name: 'Status' })
+    expect(await within(status).findByText(PHONE_VOICE_LINE)).toBeInTheDocument()
+    await act(settle)
+    expect(screen.queryByRole('link', { name: 'Set it up' })).not.toBeInTheDocument()
+    expect(api.calls('GET /v1/speech/status')).toBe(0)
+  })
+
+  it('on another server, the Voice card is as in the client app', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    const api = fakeApi()
+    api.speech = {
+      ...api.speech,
+      synthesis: { ...api.speech.synthesis, model_ready: false },
+    }
+    renderApp('/', api)
+
+    expect(await screen.findByRole('link', { name: 'Set it up' })).toBeInTheDocument()
+    expect(screen.queryByText(PHONE_VOICE_LINE)).not.toBeInTheDocument()
+    expect(api.calls('GET /v1/speech/status')).toBeGreaterThan(0)
   })
 })

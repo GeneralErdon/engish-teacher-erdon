@@ -11,8 +11,9 @@ import {
   THIS_PHONE,
   withUserAgent,
 } from '@/test/fake-tauri'
+import { setVisibility } from '@/test/visibility'
 
-import { sessionUrl, useConversation } from './use-conversation'
+import { type ConversationState, reducer, sessionUrl, useConversation } from './use-conversation'
 
 vi.mock('@/lib/audio/player', async () => {
   const { FakePlayer } = await import('@/test/fake-audio')
@@ -29,15 +30,6 @@ const SESSION_READY = {
   provider: 'Anthropic at work',
   model: 'claude-opus-5-5',
 } as const
-
-/** The page is shown or hidden (the app goes to the background), as the browser tells it. */
-function setVisibility(state: DocumentVisibilityState) {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' })
-  act(() => {
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-}
 
 /** The conversation's hook, connected and started. */
 function openConversation() {
@@ -56,9 +48,6 @@ beforeEach(() => {
 
 afterEach(() => {
   setLocalBackend(null)
-  // Back to jsdom's own (visible) document.
-  Reflect.deleteProperty(document, 'visibilityState')
-  Reflect.deleteProperty(document, 'hidden')
 })
 
 describe('sessionUrl', () => {
@@ -185,5 +174,141 @@ describe('useConversation in the background', () => {
 
     expect(socket.sent).toHaveLength(sentBefore)
     expect(FakeSocket.instances).toHaveLength(1)
+  })
+})
+
+// ------------------------------------------------------------ a reply cut by a closed socket
+
+/** A conversation whose last turn's reply was still streaming: "Tea is" so far. */
+function midReply(): ConversationState {
+  return {
+    status: 'open',
+    transcribing: true,
+    turns: [
+      {
+        id: 't1',
+        text: 'Hello',
+        source: 'text',
+        sttMs: null,
+        cut: false,
+        reply: 'Hi there!',
+        replyDone: true,
+        interrupted: false,
+      },
+      {
+        id: 't2',
+        text: 'I like tea.',
+        source: 'text',
+        sttMs: null,
+        cut: false,
+        reply: 'Tea is',
+        replyDone: false,
+        interrupted: false,
+      },
+    ],
+  }
+}
+
+describe('reducer: the socket closes mid-reply', () => {
+  it.each([
+    ['closed', { type: 'status', status: 'closed' } as const],
+    ['timed out', { type: 'timeout' } as const],
+  ])('%s: the unfinished reply ends, interrupted, with what came so far', (_, action) => {
+    const state = reducer(midReply(), action)
+
+    expect(state.turns.at(-1)).toMatchObject({
+      reply: 'Tea is',
+      replyDone: true,
+      interrupted: true,
+    })
+    // The finished turn before it is left as it was.
+    expect(state.turns[0]).toEqual(midReply().turns[0])
+    expect(state.transcribing).toBe(false)
+  })
+
+  it('leaves a finished last turn as it was', () => {
+    const done = midReply()
+    done.turns = done.turns.slice(0, 1)
+    done.transcribing = false
+
+    const state = reducer(done, { type: 'status', status: 'closed' })
+
+    expect(state.turns).toEqual(done.turns)
+  })
+
+  it('does not end a reply while connecting or open', () => {
+    for (const status of ['connecting', 'open'] as const) {
+      const state = reducer(midReply(), { type: 'status', status })
+      expect(state.turns.at(-1)).toMatchObject({ replyDone: false, interrupted: false })
+    }
+  })
+})
+
+describe('useConversation: a reply cut by the background', () => {
+  it('is no longer replying once back on the phone, on a fresh socket', () => {
+    withUserAgent(ANDROID_UA)
+    setLocalBackend(THIS_PHONE)
+    const { result, socket } = openConversation()
+    act(() => {
+      result.current.say('I like tea.')
+    })
+    socket.emit(
+      {
+        type: 'transcript.final',
+        v: 1,
+        turn_id: 't1',
+        text: 'I like tea.',
+        source: 'text',
+        stt_ms: null,
+        cut: false,
+      },
+      { type: 'assistant.text.delta', v: 1, turn_id: 't1', text: 'Tea is' },
+    )
+    expect(result.current.replying).toBe(true)
+
+    setVisibility('hidden')
+    setVisibility('visible')
+    const fresh = FakeSocket.last
+    fresh.open()
+    fresh.emit(SESSION_READY)
+
+    expect(fresh).not.toBe(socket)
+    expect(result.current.replying).toBe(false)
+    expect(result.current.turns.at(-1)).toMatchObject({
+      reply: 'Tea is',
+      replyDone: true,
+      interrupted: true,
+    })
+  })
+
+  it('is no longer replying, nor transcribing, once the connection is lost on desktop', () => {
+    withUserAgent(DESKTOP_UA)
+    setLocalBackend(READY)
+    const { result, socket } = openConversation()
+    act(() => {
+      result.current.commit()
+    })
+    socket.emit(
+      {
+        type: 'transcript.final',
+        v: 1,
+        turn_id: 't1',
+        text: 'I like tea.',
+        source: 'voice',
+        stt_ms: 400,
+        cut: false,
+      },
+      { type: 'assistant.text.delta', v: 1, turn_id: 't1', text: 'Tea is' },
+    )
+    act(() => {
+      result.current.commit() // a second spoken turn on its way when the line drops
+    })
+    expect(result.current.transcribing).toBe(true)
+
+    socket.drop()
+
+    expect(result.current.status).toBe('closed')
+    expect(result.current.replying).toBe(false)
+    expect(result.current.transcribing).toBe(false)
   })
 })
