@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import {
+  KeyRound,
   MessagesSquare,
   MicOff,
   Phone,
@@ -15,8 +16,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Guilloche } from '@/components/guilloche'
 import { Button } from '@/components/ui/button'
+import { conversationOf, useLlmSettings } from '@/features/settings/use-llm'
 import { useSpeechStatus } from '@/features/settings/use-speech'
-import { inApp } from '@/lib/platform'
+import { inApp, onThisPhone } from '@/lib/platform'
 
 import { CallView } from './call-view'
 import { Composer } from './composer'
@@ -33,16 +35,23 @@ const STARTERS = [
 ]
 
 export function PracticePage() {
+  // The phone's own api has no voice yet: typed practice only, and nothing asked about speech.
+  // The page reloads on every backend switch, so this holds for the page's life.
+  const phone = onThisPhone()
   const [voiceReplies, setVoiceReplies] = useVoiceReplies()
   const [inCall, setInCall] = useState(false)
-  const speech = useSpeechStatus()
+  const speech = useSpeechStatus({ enabled: !phone })
   const voiceReady = speech.data?.synthesis.model_ready
   const callReady = speech.data
     ? speech.data.recognition.model_ready && speech.data.synthesis.model_ready
     : true
+  // On the phone the conversation needs the learner's own key: say so before they type.
+  const llm = useLlmSettings({ enabled: phone })
+  const conversationProvider = llm.data ? conversationOf(llm.data).provider : undefined
+  const needsKey = phone && llm.data !== undefined && !conversationProvider?.api_key_set
   // Until the status arrives, assume the voice works: if it does not, the server says so.
   const conversation = useConversation({
-    speak: (voiceReplies || inCall) && voiceReady !== false,
+    speak: !phone && (voiceReplies || inCall) && voiceReady !== false,
   })
   const recorder = useRecorder(conversation.sendAudio)
   const end = useRef<HTMLDivElement>(null)
@@ -92,37 +101,54 @@ export function PracticePage() {
             </Badge>
           </div>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            size="sm"
-            disabled={!session || status !== 'open' || !callReady}
-            title={
-              callReady ? 'Talk hands-free, like a phone call' : 'Set up voice in Settings first'
-            }
-            onClick={() => void startCall()}
-          >
-            <Phone /> Call
-          </Button>
-          {voiceReady === false ? (
-            <Button size="sm" variant="ghost" asChild>
-              <Link to="/settings">
-                <VolumeOff /> Set up the tutor&apos;s voice
-              </Link>
-            </Button>
-          ) : (
+        {!phone && (
+          <div className="ml-auto flex items-center gap-2">
             <Button
               size="sm"
-              variant="ghost"
-              aria-pressed={voiceReplies}
-              onClick={() => {
-                setVoiceReplies(!voiceReplies)
-              }}
+              disabled={!session || status !== 'open' || !callReady}
+              title={
+                callReady ? 'Talk hands-free, like a phone call' : 'Set up voice in Settings first'
+              }
+              onClick={() => void startCall()}
             >
-              {voiceReplies ? <Volume2 /> : <VolumeOff />} Voice {voiceReplies ? 'on' : 'off'}
+              <Phone /> Call
             </Button>
-          )}
-        </div>
+            {voiceReady === false ? (
+              <Button size="sm" variant="ghost" asChild>
+                <Link to="/settings">
+                  <VolumeOff /> Set up the tutor&apos;s voice
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={voiceReplies}
+                onClick={() => {
+                  setVoiceReplies(!voiceReplies)
+                }}
+              >
+                {voiceReplies ? <Volume2 /> : <VolumeOff />} Voice {voiceReplies ? 'on' : 'off'}
+              </Button>
+            )}
+          </div>
+        )}
       </header>
+
+      {needsKey && (
+        <Alert>
+          <KeyRound />
+          <AlertDescription>
+            <span>
+              Add your AI provider&apos;s key in{' '}
+              <Link to="/settings" hash="language-model" className="underline underline-offset-4">
+                Settings
+              </Link>{' '}
+              to start practising.
+            </span>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {status === 'closed' && (
         <Alert variant="destructive">
@@ -200,7 +226,7 @@ export function PracticePage() {
               .
             </p>
           </div>
-          {callReady && (
+          {callReady && !phone && (
             <Button size="lg" disabled={!session} onClick={() => void startCall()}>
               <Phone /> Start a call
             </Button>
@@ -211,7 +237,7 @@ export function PracticePage() {
                 key={starter}
                 variant="outline"
                 size="sm"
-                disabled={!session}
+                disabled={!session || needsKey}
                 onClick={() => {
                   conversation.say(starter)
                 }}
@@ -246,14 +272,14 @@ export function PracticePage() {
           </Alert>
         )}
         <Composer
-          disabled={!session || status !== 'open'}
+          disabled={!session || status !== 'open' || needsKey}
           offline={status === 'closed'}
           replying={busy}
           recorder={recorder.state}
           meter={recorder.meter}
           onSend={conversation.say}
           onStop={conversation.interrupt}
-          onMic={() => void toggleMic()}
+          onMic={phone ? undefined : () => void toggleMic()}
         />
       </div>
 

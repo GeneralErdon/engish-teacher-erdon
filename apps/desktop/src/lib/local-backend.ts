@@ -2,13 +2,15 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
 /**
- * The all-in-one app's local backend: the api it runs on this computer (Rust `src/local`).
- * The client and the phone apps have none: their Tauri knows none of these commands.
+ * The app's own backend: the api the all-in-one app runs on this computer (Rust `src/local`), or
+ * the one the phone app runs inside itself (Rust `src/embedded`). The client app has none: its
+ * Tauri knows none of these commands.
  */
 export type LocalState = 'off' | 'starting' | 'ready' | 'failed'
 
 export interface LocalBackend {
-  choice: 'this_computer' | 'another_server'
+  /** `this_phone` only in the phone app, `this_computer` only in the all-in-one app. */
+  choice: 'this_computer' | 'this_phone' | 'another_server'
   state: LocalState
   /** The api's address once it answers (`ready`). */
   url: string | null
@@ -17,11 +19,13 @@ export interface LocalBackend {
   /** Why it failed: what happened and the end of its log. */
   message: string | null
   logDir: string
+  /** The phone's api wants it on every request; absent (or `null`) everywhere else. */
+  token?: string | null
 }
 
 const EVENT = 'local-backend'
 
-/** The local backend, or `null` in a browser, the client app and the phone app. */
+/** The app's own backend, or `null` in a browser and the client app. */
 export async function readLocalBackend(): Promise<LocalBackend | null> {
   try {
     return await invoke<LocalBackend>('local_backend')

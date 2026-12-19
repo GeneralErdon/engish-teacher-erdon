@@ -1,7 +1,9 @@
 import { act, screen, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ANTHROPIC_AT_WORK, LLAMA_AT_HOME, fakeApi, savedSettings } from '@/test/fake-api'
 import { FakeSocket, installFakeSocket } from '@/test/fake-socket'
+import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
 
 import { reducer, sessionUrl } from './use-conversation'
@@ -366,5 +368,112 @@ describe('conversation state', () => {
 
   it('builds the socket URL from the backend URL', () => {
     expect(sessionUrl('https://tutor.example')).toBe('wss://tutor.example/ws/session')
+  })
+})
+
+const NO_KEY = "Add your AI provider's key in Settings to start practising."
+
+/** The api with a conversation provider whose key is saved. */
+function withKey() {
+  const api = fakeApi()
+  api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+    conversation: ['anthropic-work', 'claude-opus-5-5'],
+  })
+  return api
+}
+
+/** The innermost element whose text, with spaces collapsed, is `text` (links inside included). */
+function wholeText(text: string) {
+  const matches = (element: Element) => element.textContent.replace(/\s+/g, ' ').trim() === text
+  return (_content: string, element: Element | null) =>
+    element !== null && matches(element) && Array.from(element.children).every((c) => !matches(c))
+}
+
+describe('Practice in the phone app', () => {
+  afterEach(resetTauri)
+
+  it('the phone types and does not speak', async () => {
+    asPhone(THIS_PHONE)
+    // Voice replies were left on (the default): the phone has no voice yet all the same.
+    const api = withKey()
+    renderApp('/practice', api)
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit(READY)
+    await act(settle)
+
+    expect(socket.url).toBe('ws://127.0.0.1:43123/ws/session?token=fake-token-0123')
+    expect(socket.sent).toEqual([{ type: 'session.start', v: 1, topic: null, speak: false }])
+    expect(screen.queryByRole('button', { name: 'Speak' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Call' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /set up the tutor/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Voice on' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeEnabled()
+    expect(api.calls('GET /v1/speech/status')).toBe(0)
+  })
+
+  it('the phone sends what is typed, and the tutor answers in text', async () => {
+    asPhone(THIS_PHONE)
+    const { user } = renderApp('/practice', withKey())
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit(READY)
+
+    await user.type(await screen.findByLabelText('Message'), 'I like tea.{Enter}')
+
+    expect(socket.sent.at(-1)).toEqual({ type: 'input.text', v: 1, text: 'I like tea.' })
+  })
+
+  it('the phone without a key says so and links to the setting', async () => {
+    asPhone(THIS_PHONE)
+    // The environment's provider runs the conversation, and has no key (`ENVIRONMENT`).
+    const api = fakeApi()
+    renderApp('/practice', api)
+    await screen.findByRole('heading', { name: 'Practice' })
+
+    const notice = await screen.findByText(wholeText(NO_KEY))
+    const links = within(notice).getAllByRole('link')
+    expect(links.some((link) => link.getAttribute('href')?.startsWith('/settings'))).toBe(true)
+    expect(screen.getByLabelText('Message')).toBeDisabled()
+  })
+
+  it('the phone counts a provider without a saved key as no key', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    api.settings = savedSettings([LLAMA_AT_HOME], { conversation: ['llama-home', 'qwen3:8b'] })
+    renderApp('/practice', api)
+    await screen.findByRole('heading', { name: 'Practice' })
+
+    expect(await screen.findByText(wholeText(NO_KEY))).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeDisabled()
+  })
+
+  it('the phone with its key shows no notice', async () => {
+    asPhone(THIS_PHONE)
+    renderApp('/practice', withKey())
+    await screen.findByRole('heading', { name: 'Practice' })
+    await act(settle)
+
+    expect(screen.queryByText(wholeText(NO_KEY))).not.toBeInTheDocument()
+  })
+
+  it('the phone on another server practises as the client app does: voice and all', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    const api = fakeApi()
+    renderApp('/practice', api)
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit(READY)
+
+    expect(socket.url).toBe('ws://192.168.0.111:8080/ws/session')
+    expect(socket.sent).toEqual([{ type: 'session.start', v: 1, topic: null, speak: true }])
+    expect(screen.getByRole('button', { name: 'Call' })).toBeInTheDocument()
+    expect(screen.queryByText(wholeText(NO_KEY))).not.toBeInTheDocument()
+    await vi.waitFor(() => {
+      expect(api.calls('GET /v1/speech/status')).toBe(1)
+    })
   })
 })

@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { api, type Schemas } from '@/lib/api/client'
 import { ApiError, errorMessage } from '@/lib/api/errors'
+import { onThisPhone } from '@/lib/platform'
 
 import { Field } from './field'
 import { FolderBrowserDialog } from './folder-browser-dialog'
@@ -276,14 +277,17 @@ function FolderForm({
               spellCheck={false}
               className="font-mono"
             />
-            {/* Fills the field; saving stays the learner's choice. */}
-            <FolderBrowserDialog
-              start={draft}
-              onPick={(path) => {
-                setDraft(path)
-                inputRef.current?.focus()
-              }}
-            />
+            {/* Fills the field; saving stays the learner's choice. The phone's own api keeps the
+                notes in the app's private folder: there is nothing to browse there. */}
+            {!onThisPhone() && (
+              <FolderBrowserDialog
+                start={draft}
+                onPick={(path) => {
+                  setDraft(path)
+                  inputRef.current?.focus()
+                }}
+              />
+            )}
           </div>
         )}
       </Field>

@@ -25,16 +25,39 @@ export function setLocalBackend(backend: LocalBackend | null) {
   local = backend
 }
 
-/** The all-in-one app's local backend as the page loaded with it; `null` elsewhere. */
+/** The app's own backend as the page loaded with it; `null` elsewhere. */
 export function localBackend(): LocalBackend | null {
   return local
 }
 
 /**
+ * The phone app, whichever backend it uses: Settings → Backend offers "This phone" there. Only
+ * the phone app's Tauri runs an Android web view and has a backend of its own.
+ */
+export function onPhone(): boolean {
+  return local !== null && /Android/i.test(navigator.userAgent)
+}
+
+/**
+ * The phone's own api is in use: no voice yet, no engines, no folder picker, and a key for the
+ * AI provider is needed before practising. The page reloads on every switch, so this holds for
+ * the page's life.
+ */
+export function onThisPhone(): boolean {
+  return local?.choice === 'this_phone'
+}
+
+/** The token the phone's api wants on every request (made at each launch); `null` elsewhere. */
+export function backendToken(): string | null {
+  return local?.token ?? null
+}
+
+/**
  * Where the api lives.
  *
- * - The all-in-one app: the api it runs on this computer, or the other server chosen in Settings
- *   → Backend (`http://localhost:8080` while its api has no address yet).
+ * - The all-in-one and phone apps: the api they run on this computer or phone, or the other
+ *   server chosen in Settings → Backend (`http://localhost:8080` while its api has no address
+ *   yet).
  * - A server saved in the app wins: the desktop or Android app reaching a computer on the LAN.
  * - Then `VITE_BACKEND_URL`, set at build time.
  * - The Tauri app defaults to the api on this computer.
