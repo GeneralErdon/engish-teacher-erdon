@@ -1,3 +1,9 @@
+# Called only from Rust over JNI, so the optimiser sees no use of them: keep them whole.
+# The api's certificate checks (rustls-platform-verifier's Kotlin half).
+-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+# The master key's Keystore wrapping (vt_os::android::keystore_wrap / keystore_unwrap).
+-keep class io.github.generalerdon.voicetutor.KeyVault { *; }
+
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.

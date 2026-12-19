@@ -298,6 +298,13 @@ bundle-local: engines
 bundle-client:
     pnpm --filter {{ desktop }} tauri build --config src-tauri/tauri.client.conf.json
 
+# The phone app's APK (arm64): the api runs inside it (feature embedded-backend, from
+# tauri.android.conf.json). Needs the Android SDK and NDK (NDK_HOME); signed with
+# gen/android/keystore.properties when it exists (CI writes it from the repository's secrets).
+[group('release')]
+android-apk:
+    pnpm --filter {{ desktop }} tauri android build --apk --target aarch64
+
 # Set the release version in every package and lockfile: `just bump 0.2.0`, in the release PR
 [group('release')]
 bump version:
