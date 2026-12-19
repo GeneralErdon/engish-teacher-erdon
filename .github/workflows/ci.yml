@@ -135,6 +135,17 @@ jobs:
       - run: just check-rust
       - if: ${{ !cancelled() }}
         run: just test-rust
+      # The phone app's crate as the APK builds it: the api inside (embedded-backend), its Tauri
+      # wiring and the JNI calls, for arm64 with the NDK the runner image ships.
+      - name: The phone app for Android
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          cargo clippy --locked -p voice-tutor-desktop --lib --features embedded-backend --target aarch64-linux-android -- -D warnings
       - name: Upload coverage
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -191,6 +202,7 @@ jobs:
           export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
           export AR_aarch64_linux_android="$bin/llvm-ar"
           cargo build --locked -p vt-api --lib --target aarch64-linux-android
+          cargo clippy --locked -p vt-os -p vt-api --lib --target aarch64-linux-android -- -D warnings
       - name: Upload coverage
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

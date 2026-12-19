@@ -56,7 +56,7 @@ The maintainer chose 1 on 2026-12-18.
 ### The app and the api
 
 - **One workspace.** The Tauri crate (`apps/desktop/src-tauri`) joins the root Cargo workspace so the phone build links `vt-api` as a library. The desktop's `panic = "abort"` release profile and Tauri's system libraries must not leak into the api's CI jobs: the builder settles how (per-package profile settings, CI job filters). The desktop all-in-one keeps running `vt-api` as a separate process, as today.
-- **A new feature, `embedded-backend`, built for Android only.** It starts the api inside the app with `vt_api::server::start_with`, on `127.0.0.1` and a free port, before the web view loads, and stops it when the app's process ends. It reuses the desktop's `local-backend` protocol so the UI is shared: the Tauri command `local_backend` answers with `choice` (`this_computer`, shown as "This phone", or `another_server`), `state`, `url` and `server`. The UI's `resolveBackendUrl` already handles that shape.
+- **A new feature, `embedded-backend`, built for Android only.** It starts the api inside the app with `vt_api::server::start_with`, on `127.0.0.1` and a free port, before the web view loads, and stops it when the app's process ends. It reuses the desktop's `local-backend` protocol so the UI is shared: the Tauri command `local_backend` answers with `choice` (`this_phone`, or `another_server`; see the rulings below), `state`, `url` and `server`. The UI's `resolveBackendUrl` already handles that shape.
 - **The phone profile of the api.** The api gets a configuration for running embedded:
   - The engines, model downloads, hardware probe and folder browser are off. Their ports already exist (`ProcessLauncher`, `Engines`, `SystemProbe`, `FolderBrowser`): Android gets implementations that report "not available here", and the UI hides those screens when the api says so. **(my call)** The api tells the UI through the capabilities it already reports (`/v1/system` or equivalent), not through a separate "is phone" flag.
   - Data lives in the app's private storage (`Context.getFilesDir()`, passed in by the shell): the settings database, notebook and library. **(my call)** The notebook is not a folder the learner browses with other apps; exporting it can come later.
@@ -124,3 +124,12 @@ To fill in from the speed check on the Poco X7 Pro.
 - The emulator e2e harness.
 - How the shell passes the files folder and the unwrapped master key to the api (start arguments or a small Tauri plugin).
 - Milestones: suggested order: (1) the app runs the api inside, with the token, trust, keys and Settings → Backend, typed conversation through an API key (no voice yet, so no audio leaves the phone), APK to try; (2) the recognizer measurement; (3) Kokoro and the chosen recognizer on device, and the speed check, APK to try; (4) the emulator e2e in CI and docs.
+
+## Rulings during milestone 1
+
+Decisions the builder took while building milestone 1 ([plan](../plans/2026-12-18-android-m1-app-with-api.md)), where this design was silent or had to bend:
+
+- **`this_phone`, not `this_computer` labelled "This phone".** The shared backend state got a third choice, `this_phone`. The UI knows it runs on the phone from that choice alone, so it hides what a phone cannot do (the call, the voice set-up, the local engines) without a capability flag from the api. The Tauri commands keep the desktop's names (`use_this_computer` starts the phone's own api), so the UI's calls are shared.
+- **`server::start`, not `start_with`.** The phone's api is the ordinary one, started with its own settings: no engines folder, no speech models folder, no UI folder, the token set, everything under the app's data folder. With no engines folder the api already reports the engines as unavailable, so no Android implementations of the ports were needed in this milestone.
+- **The master key is wrapped from Rust, through the app's `KeyVault` Kotlin class.** The shell calls it over JNI at start, makes and wraps a new key when there is none, and passes the opened key to the api in its settings.
+- **The prerelease runs on a tag push**, not by hand: pushing `android-m<N>` runs the workflow file of the tagged commit, so it works from the feature branch (a workflow run by hand must already be on the default branch).

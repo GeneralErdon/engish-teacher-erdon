@@ -16,7 +16,7 @@ Versions were verified on **2026-10-20** (Phase -1). Bump them on purpose, never
 | Tasks | [**just**](https://just.systems) (`justfile`): one entry point on Linux, macOS and **Windows** (make does not run natively there) | | |
 | Hooks | **pre-commit** in three stages: format/lint/secrets on commit, commitlint on the message, types/tests on push ([.github/README.md](../.github/README.md#hooks-vs-ci)) | | commitlint (Conventional Commits) |
 | Coverage | cargo-llvm-cov, **≥ 95 % of lines** | pytest-cov, **≥ 97 %** | Vitest v8 and cargo-llvm-cov, **≥ 97 %** |
-| CI/CD | GitHub Actions: `ci.yml`, `security.yml` (uv audit, pnpm audit, Trivy, dependency review), `codeql.yml`, `apps.yml` (installers and APK), `release.yml` (every merge into `master`); Codecov | | |
+| CI/CD | GitHub Actions: `ci.yml`, `security.yml` (uv audit, pnpm audit, Trivy, dependency review), `codeql.yml`, `apps.yml` (installers and APK), `android-prerelease.yml` (a test APK per Android milestone), `release.yml` (every merge into `master`); Codecov | | |
 
 Notes on choices that are not the newest thing available:
 
@@ -100,6 +100,14 @@ The all-in-one flavour is the same app built with the cargo feature `local-backe
 - **`just desktop-local`.** Debug builds start the repository's debug api, which the recipe builds first (`target/debug/vt-api`, or `VT_DEV_API_BIN`), and the engines from `.engines/`. Release builds start `<resources>/backend/vt-api`. Either way the api runs in the app's data folder with no inherited `VT_*` variable, so the repository's `.env` does not apply; its variables are listed in [configuration.md](configuration.md#local-mode-the-all-in-one-app).
 - **The bundle.** `scripts/bundle_backend.py` builds the api's release binary for the target and copies it alone (a Windows build links the C runtime statically, so a computer without the Visual C++ runtime starts it). The crates it links come from `cargo metadata`'s resolved graph; it stops on a crate whose licence is GPL with no other choice, or not stated, and on an engine folder without its `LICENSE`. `THIRD-PARTY-NOTICES.txt` gathers every licence text: the engines', SQLite's and libyaml's from `scripts/licences/`, and each crate's own files (or the standard text of the licence it declares).
 - **One instance.** A second launch brings the running window to the front; no second api starts.
+
+### The phone app
+
+The Android app is the same crate built with the cargo feature `embedded-backend`, which `src-tauri/tauri.android.conf.json` turns on for every Android build: the api runs inside the app instead of as a process ([design](superpowers/specs/2026-12-18-android-app-design.md)). `src/embedded` holds what can be tested on any computer (the api's settings, the master key and the token, the manager that starts, stops and switches the api); its Tauri wiring exists only on Android.
+
+- **The Android project** (`src-tauri/gen/android`) is committed with our changes: the release signing, `KeyVault.kt` (the Android Keystore, which wraps the database's master key; the Rust side calls it over JNI), the Kotlin half of rustls' platform verifier (from its Maven repository, at the version `Cargo.lock` pins) and `allowBackup="false"`, since the wrapped key cannot be opened on another phone.
+- **Building it.** `just android-apk` needs the Android SDK and NDK (`NDK_HOME`) and Java 17. CI checks the crate for `aarch64-linux-android` on every pull request (clippy with the NDK); the APK itself is built by `apps.yml` and the prerelease workflow (`.github/actions/android-apk`).
+- **Trying a milestone on a phone.** Write `docs/android-m<N>-try-this.md`, then push the tag `android-m<N>` from the milestone's branch: `android-prerelease.yml` builds the APK from that commit and publishes it as a prerelease, never the latest release, with that file as its notes. The phone downloads the `.apk` from the release page; it installs over the previous build, which has the same signature.
 
 ### Adding dependencies
 

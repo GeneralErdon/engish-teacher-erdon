@@ -94,10 +94,17 @@ The measured turn latencies are the api's own share of a turn, against fake mode
 
 ## Android app with the backend inside (project 2)
 The reason for the Rust api: the Android app runs the same api in-process, so a phone works with no computer.
-- [ ] Its own design, after the Rust api is merged
-- [ ] Merge the Tauri crate into the root Cargo workspace (kept apart for now: its `panic = "abort"` release profile and Tauri's system libraries in the api's CI), so the app links `vt-api` as a library
-- [ ] Start rustls' platform verifier from Java (JNI), so the phone's own certificate store replaces the bundled Mozilla roots
-- [ ] On the phone: Kokoro for the voice and a small speech recognizer; the conversation through an API key or another voice-tutor backend, never a model download by default
+- [x] Its own design ([spec](superpowers/specs/2026-12-18-android-app-design.md), 2026-12-18)
+- [x] Milestone 1, the api inside the app ([plan](superpowers/plans/2026-12-18-android-m1-app-with-api.md)):
+  - [x] The Tauri crate in the root Cargo workspace, so the app links `vt-api` as a library (the release profile keeps unwinding; the api's own CI excludes the crate)
+  - [x] A per-launch token guards the api inside the app (`VT_API_TOKEN`: Bearer header, `?token=` on the socket, redacted from the log)
+  - [x] rustls' platform verifier started from Java (JNI), so the phone's own certificate store replaces the bundled Mozilla roots
+  - [x] The master key wrapped by the Android Keystore; a database it can no longer open is moved aside, the notes kept
+  - [x] Settings → Backend on the phone: "This phone" (the api inside) or "Another server"; typed practice through an AI provider's key; leaving the app ends the conversation and writes its note
+  - [x] A test APK per milestone, as a GitHub prerelease (tag `android-m<N>`, [what to try](android-m1-try-this.md))
+- [ ] Milestone 2: measure the small speech recognizers on the phone and pick one
+- [ ] Milestone 3: Kokoro for the voice and the chosen recognizer on the phone, with a speed check; never a big model download by default
+- [ ] Milestone 4: end-to-end tests on an Android emulator in CI, and the docs
 
 ## Later / maybe
 - Python 3.15 once torch, onnxruntime and ctranslate2 publish cp315 wheels (one-line change: `.python-version` + `requires-python`)
