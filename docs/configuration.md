@@ -43,6 +43,7 @@ Variables use the `VT_` prefix and are validated at startup by the api's setting
 | `VT_KEEP_AUDIO` | bool | `false` | Keep raw audio for debugging |
 | `VT_LOCAL_ENGINES_DIR` | existing directory | unset | Turns on **local mode**, the all-in-one app's wiring: the folder holding the pinned engines, `llama/llama-server` and `whisper/whisper-server` (`.exe` on Windows). Set, the api starts and watches the engines itself, answers only to its loopback names, and needs `VT_SPEECH_MODELS_DIR`. Unset, the Docker wiring, unchanged ([local mode](#local-mode-the-all-in-one-app)) |
 | `VT_LOG_DIR` | directory (the api creates it) | unset | Where the api writes `api.log` (rotated at 5 MiB, three old files kept), besides its console output. In local mode the engines' logs (`router.log`, `recognition.log`) go there too, or to `logs/` beside the models folder when it is unset. Unset: console only |
+| `VT_API_TOKEN` | text | unset | A token every request must carry: `Authorization: Bearer <token>` on HTTP, `?token=<token>` on the conversation's WebSocket; without it the answer is `401`. The phone app sets a new one at each launch, since other apps on the phone can reach its loopback port. A CORS preflight needs none, and may then ask for `Authorization`. Never logged. Unset: no token (Docker, desktop) |
 
 `just dev-api` runs the api on your machine, so it overrides the model URLs with the ports Compose publishes on `127.0.0.1` (stt and tts `8000`, llm `8081`, pron `8001`) and stores data in `./data` (`data/voice-tutor.db`, `data/secret.key` when there is no keyring).
 

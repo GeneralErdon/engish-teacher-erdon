@@ -110,6 +110,9 @@ pub struct Settings {
     pub local_engines_dir: Option<PathBuf>,
     /// Where the api writes api.log and one log per engine. Unset: console logging only.
     pub log_dir: Option<PathBuf>,
+    /// The per-launch token (the api inside the phone app, on a loopback port other apps can
+    /// reach): set, every request must carry it. Unset: no token, as in Docker and on desktop.
+    pub api_token: Option<Secret>,
 }
 
 /// One unusable variable.
@@ -183,6 +186,7 @@ impl Settings {
             keep_audio: false,
             local_engines_dir: None,
             log_dir: None,
+            api_token: None,
         }
     }
 
@@ -309,6 +313,9 @@ impl Settings {
             local_engines_dir: found
                 .read("local_engines_dir", None, |text| directory(text).map(Some)),
             log_dir: found.read("log_dir", None, |text| Ok(Some(python_path(text)))),
+            api_token: found.read("api_token", None, |text| {
+                Ok(Some(Secret::new(text.to_owned())))
+            }),
         };
         if found.problems.is_empty() {
             Ok(settings)

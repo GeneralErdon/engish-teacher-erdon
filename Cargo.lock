@@ -6009,6 +6009,7 @@ dependencies = [
  "sha2 0.11.1",
  "speedate",
  "strum 0.27.2",
+ "subtle",
  "sysinfo",
  "tempfile",
  "testcontainers",

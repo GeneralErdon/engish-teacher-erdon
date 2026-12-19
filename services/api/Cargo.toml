@@ -38,6 +38,8 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.11.1"
 speedate = "=0.17.0"
+# The per-launch token, compared in constant time.
+subtle = "=2.6.1"
 strum = { version = "=0.27.2", default-features = false }
 thiserror = "=2.0.21"
 tokio-util = { version = "=0.7.20", features = ["rt"] }

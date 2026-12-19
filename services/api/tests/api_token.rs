@@ -11,12 +11,15 @@
 //! - a refusal is `401`, `{"detail":"Not authenticated"}`, `WWW-Authenticate: Bearer`;
 //! - `api.log` never holds the token: a `token` query value is written `token=<redacted>`.
 //!
-//! Without it nothing changes. Every api here is `server::start`'s, in this process, over real
+//! Without it nothing changes. The audit's additions pin the edges: the token from the
+//! environment, a 401 the UI can read, every method guarded, near misses, the socket's query only,
+//! and the log redacting the token however its parameter is spelled. Every api here is `server::start`'s, in this process, over real
 //! sockets, with its logging in the test's folder.
 
 mod process_support;
 mod ws_support;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::future::Future;
 use std::net::SocketAddr;
@@ -100,6 +103,17 @@ where
 /// `method path` with `headers`, on a connection of its own (off the runtime's threads); panics
 /// when there is no answer.
 async fn call(address: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)]) -> Reply {
+    send(address, method, path, headers, None).await
+}
+
+/// [`call`] with a body (its `Content-Length` added).
+async fn send(
+    address: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+) -> Reply {
     let method = method.to_owned();
     let path = path.to_owned();
     let headers: Vec<(String, String)> = headers
@@ -116,7 +130,7 @@ async fn call(address: SocketAddr, method: &str, path: &str, headers: &[(&str, &
             &method,
             &path,
             &headers,
-            None,
+            body.as_deref(),
             Duration::from_secs(30),
         )
         .unwrap_or_else(|error| panic!("{method} {path}: no answer: {error}"))
@@ -450,4 +464,331 @@ fn the_token_is_never_logged() {
         log.contains("WebSocket /ws/session?token=<redacted>"),
         "the socket's token is redacted:\n{log}"
     );
+}
+
+// ---------------------------------------------------------------- the audit's additions
+
+fn environment(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+/// The answer of a refused upgrade, or a panic when it was accepted.
+fn refused_upgrade(
+    answer: Result<ws_support::Socket, ws_support::Refused>,
+    what: &str,
+) -> ws_support::Refused {
+    match answer {
+        Ok(_) => panic!("{what}: the upgrade was accepted"),
+        Err(refused) => refused,
+    }
+}
+
+#[test]
+fn vt_api_token_is_read_from_the_environment() {
+    let set = Settings::from_sources(&environment(&[("VT_API_TOKEN", TOKEN)]), None)
+        .expect("valid settings");
+    assert_eq!(set.api_token.as_ref().map(Secret::expose), Some(TOKEN));
+    assert!(
+        !format!("{set:?}").contains(TOKEN),
+        "the settings' Debug never shows the token"
+    );
+
+    let unset = Settings::from_sources(&BTreeMap::new(), None).expect("valid settings");
+    assert!(unset.api_token.is_none(), "no variable: no token");
+
+    // An empty token would be no guard at all (`?token=` would match it): it is no token.
+    let empty = Settings::from_sources(&environment(&[("VT_API_TOKEN", "")]), None)
+        .expect("valid settings");
+    assert!(empty.api_token.is_none(), "an empty variable: no token");
+}
+
+#[test]
+fn vt_api_token_is_read_from_a_dotenv_and_empty_is_none() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let dotenv = folder.path().join(".env");
+
+    fs::write(&dotenv, format!("VT_API_TOKEN={TOKEN}\n")).expect("the .env");
+    let set = Settings::from_sources(&BTreeMap::new(), Some(&dotenv)).expect("valid settings");
+    assert_eq!(set.api_token.as_ref().map(Secret::expose), Some(TOKEN));
+
+    fs::write(&dotenv, "VT_API_TOKEN=\n").expect("the .env");
+    let empty = Settings::from_sources(&BTreeMap::new(), Some(&dotenv)).expect("valid settings");
+    assert!(empty.api_token.is_none(), "an empty value: no token");
+}
+
+#[test]
+fn a_refusal_to_the_app_carries_its_cors_headers() {
+    // The UI reads the 401 itself (to show what went wrong): the browser hides an answer to a
+    // cross-origin request without `Access-Control-Allow-Origin`.
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let ((app, evil), _) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            (
+                get(address, "/v1/learner", &[("Origin", APP_ORIGIN)]).await,
+                get(
+                    address,
+                    "/v1/learner",
+                    &[("Origin", "https://evil.example")],
+                )
+                .await,
+            )
+        },
+    );
+
+    assert_refused(&app, "the app's origin");
+    assert_eq!(
+        app.header("access-control-allow-origin").as_deref(),
+        Some(APP_ORIGIN)
+    );
+    assert!(
+        app.header("vary")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .contains("origin"),
+        "Vary: Origin: {:?}",
+        app.header("vary")
+    );
+    assert_refused(&evil, "another origin");
+    assert_eq!(evil.header("access-control-allow-origin"), None);
+}
+
+#[test]
+fn every_method_needs_the_token() {
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let ((head, put, after), _) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            let bearer = bearer();
+            let body = json!({"level": "C1", "explanations": "english"}).to_string();
+            (
+                call(address, "HEAD", "/healthz", &[]).await,
+                send(
+                    address,
+                    "PUT",
+                    "/v1/learner",
+                    &[("Content-Type", "application/json")],
+                    Some(body.into_bytes()),
+                )
+                .await,
+                get(
+                    address,
+                    "/v1/learner",
+                    &[("Authorization", bearer.as_str())],
+                )
+                .await,
+            )
+        },
+    );
+
+    assert_eq!(head.status, 401, "HEAD /healthz without the token");
+    assert_eq!(head.header("www-authenticate").as_deref(), Some("Bearer"));
+    assert_refused(&put, "PUT /v1/learner without the token");
+    assert_eq!(after.status, 200, "{}", after.text());
+    assert_ne!(
+        after.json()["level"],
+        json!("C1"),
+        "the refused PUT changed nothing: {}",
+        after.text()
+    );
+}
+
+#[test]
+fn near_misses_of_the_token_are_refused() {
+    let folder = TempDir::new().expect("a temporary folder");
+    let misses = [
+        "Bearer fake-token-012",
+        "Bearer fake-token-01234",
+        "Bearer FAKE-TOKEN-0123",
+        "Bearer fake-token-0123 extra",
+        "Bearerfake-token-0123",
+        "Bearer",
+        "Token fake-token-0123",
+    ];
+
+    let (replies, _) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            let mut replies = Vec::new();
+            for miss in misses {
+                replies.push((
+                    miss,
+                    get(address, "/healthz", &[("Authorization", miss)]).await,
+                ));
+            }
+            replies
+        },
+    );
+
+    for (miss, reply) in &replies {
+        assert_refused(reply, &format!("Authorization: {miss}"));
+    }
+}
+
+#[test]
+fn a_websocket_counts_only_the_token_parameter() {
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let (answers, _) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            let bearer = bearer();
+            let mut answers = vec![(
+                "the header alone",
+                ws_support::connect(
+                    &session_url(address, ""),
+                    &[("Authorization", bearer.as_str())],
+                )
+                .await,
+            )];
+            for (what, query) in [
+                (
+                    "another parameter's name ending in token",
+                    "?xtoken=fake-token-0123",
+                ),
+                ("a prefix of the token", "?token=fake-token-012"),
+                ("an empty token", "?token="),
+                ("a bare parameter", "?token"),
+                ("the name in capitals", "?TOKEN=fake-token-0123"),
+            ] {
+                answers.push((
+                    what,
+                    ws_support::connect(&session_url(address, query), &[]).await,
+                ));
+            }
+            answers
+        },
+    );
+
+    for (what, answer) in answers {
+        let refused = refused_upgrade(answer, what);
+        assert_eq!(
+            refused.status,
+            401,
+            "{what}: {}",
+            String::from_utf8_lossy(&refused.body)
+        );
+    }
+}
+
+#[test]
+fn a_percent_encoded_token_opens_the_socket_and_stays_out_of_the_log() {
+    // The query is URL-encoded: `%2D` is `-`. Neither spelling reaches the log.
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let (opened, log) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            match ws_support::connect(&session_url(address, "?token=fake%2Dtoken%2D0123"), &[])
+                .await
+            {
+                Ok(socket) => {
+                    socket.leave().await;
+                    Ok(())
+                }
+                Err(refused) => Err(refused.status),
+            }
+        },
+    );
+
+    assert_eq!(opened, Ok(()), "the encoded token opens the socket");
+    assert!(!log.contains(TOKEN), "api.log holds the token:\n{log}");
+    assert!(
+        !log.contains("fake%2Dtoken%2D0123"),
+        "api.log holds the encoded token:\n{log}"
+    );
+    assert!(
+        log.contains("WebSocket /ws/session?token=<redacted>"),
+        "the socket's line, redacted:\n{log}"
+    );
+}
+
+#[test]
+fn an_encoded_parameter_name_never_leaks_the_token() {
+    // `%74oken` decodes to `token`: whether or not the api takes it, the log must not show the
+    // value, or the redaction and the check disagree on what the token parameter is.
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let ((socket, http), log) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            let socket =
+                match ws_support::connect(&session_url(address, "?%74oken=fake-token-0123"), &[])
+                    .await
+                {
+                    Ok(socket) => {
+                        socket.leave().await;
+                        101
+                    }
+                    Err(refused) => refused.status,
+                };
+            let http = get(address, "/healthz?%74oken=fake-token-0123", &[]).await;
+            (socket, http.status)
+        },
+    );
+
+    assert!(matches!(socket, 101 | 401), "the socket: {socket}");
+    assert_eq!(http, 401, "the token in an HTTP query does not count");
+    assert!(!log.contains(TOKEN), "api.log holds the token:\n{log}");
+}
+
+#[test]
+fn only_the_token_parameter_is_redacted() {
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let (status, log) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            let bearer = bearer();
+            get(
+                address,
+                "/healthz?xtoken=abc&token_hint=1&tokens=2",
+                &[("Authorization", bearer.as_str())],
+            )
+            .await
+            .status
+        },
+    );
+
+    assert_eq!(status, 200);
+    assert!(
+        log.contains("/healthz?xtoken=abc&token_hint=1&tokens=2"),
+        "other parameters are kept as sent:\n{log}"
+    );
+    assert!(!log.contains("<redacted>"), "nothing to redact:\n{log}");
+}
+
+#[test]
+fn an_options_without_an_origin_is_no_preflight() {
+    // A browser's preflight always has an `Origin` (cors.rs answers only those): without one the
+    // request is not a preflight, and needs the token like any other.
+    let folder = TempDir::new().expect("a temporary folder");
+
+    let (reply, _) = serve(
+        folder.path(),
+        guarded(folder.path()),
+        |address| async move {
+            call(
+                address,
+                "OPTIONS",
+                "/v1/learner",
+                &[("Access-Control-Request-Method", "GET")],
+            )
+            .await
+        },
+    );
+
+    assert_refused(&reply, "OPTIONS with no Origin");
 }
