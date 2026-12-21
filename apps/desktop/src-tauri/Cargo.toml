@@ -26,6 +26,17 @@ local-backend = [
     "dep:tokio",
     "dep:windows",
 ]
+# The phone app: the api runs inside the app (src/embedded), on a loopback port with a
+# per-launch token, its master key wrapped by the Android Keystore.
+embedded-backend = [
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:vt-api",
+    "dep:vt-os",
+    "dep:ring",
+    "dep:base64",
+    "dep:tracing",
+]
 
 [dependencies]
 tauri = { version = "2.12.4", features = [] }
@@ -36,9 +47,26 @@ serde_json = { version = "=1.0.154", optional = true }
 # The api's process tree: a job object with kill-on-close (Windows; the Tokio frontend's
 # KillOnDrop is what turns that on), a process group (Linux).
 process-wrap = { version = "=10.0.1", optional = true, default-features = false, features = ["tokio1", "job-object", "creation-flags", "process-group", "kill-on-drop"] }
-tokio = { version = "=1.54.1", optional = true, features = ["process", "time"] }
+tokio = { version = "=1.54.1", optional = true, features = ["process", "sync", "time"] }
 # A second launch focuses the running window instead of starting a second api.
 tauri-plugin-single-instance = { version = "=2.5.5", optional = true }
+# The phone's api, linked in (embedded-backend), and its JNI calls.
+vt-api = { path = "../../../services/api", optional = true }
+vt-os = { path = "../../../packages/os", optional = true }
+# The phone's master key and per-launch token: random bytes, base64.
+ring = { version = "=0.17.14", optional = true }
+base64 = { version = "=0.23.1", optional = true }
+# Into the api's log (its logger is the process's).
+tracing = { version = "=0.1.44", optional = true }
+
+# The embedded backend's tests: a stand-in provider, the conversation's socket, temporary folders
+# (the versions vt-api's tests use).
+[dev-dependencies]
+futures = "=0.3.34"
+tempfile = "=3.27.0"
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread"] }
+tokio-tungstenite = "=0.29.0"
+wiremock = "=0.6.5"
 
 # CREATE_NO_WINDOW for the api (process-wrap's CreationFlags takes this crate's type).
 [target.'cfg(windows)'.dependencies]
@@ -48,16 +76,5 @@ windows = { version = "=0.62.2", optional = true, features = ["Win32_System_Thre
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
 
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-pedantic = { level = "warn", priority = -1 }
-
-# https://v2.tauri.app/concept/size/#cargo-configuration
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
-strip = true
+[lints]
+workspace = true

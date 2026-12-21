@@ -14,4 +14,5 @@ pub mod notebook;
 pub mod openapi;
 pub mod speech;
 pub mod static_ui;
+pub(crate) mod token;
 pub mod ws;

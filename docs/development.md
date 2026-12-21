@@ -7,7 +7,7 @@ Versions were verified on **2026-10-20** (Phase -1). Bump them on purpose, never
 | Concern | Rust api (`services/api`, `packages/*`) | Python (`services/pron`, `scripts`) | Web + desktop (`apps/desktop`) |
 |---|---|---|---|
 | Runtime | **Rust 1.99.1** (`rust-toolchain.toml`), edition 2024 | **Python 3.14** (`.python-version`). Rule: the latest stable Python **for which torch, onnxruntime and ctranslate2 publish wheels**. Python 3.15.0 is out (2026-10-09), but torch 2.14, onnxruntime 1.31 and ctranslate2 4.8 ship wheels only up to cp314, so we stay on 3.14 until they catch up. | **Node 24 LTS** (`.nvmrc`); Node 26 becomes LTS on 2026-10-28. Rust 1.99.1 for Tauri |
-| Packages | **Cargo** workspace at the root: one `Cargo.lock`, every direct dependency pinned exactly (`=x.y.z`). No C dependency but `ring` and SQLite's (`deny.toml`, `tests/c_dependencies.rs`) | [**uv**](https://docs.astral.sh/uv/) workspace: one `uv.lock`, `uv add`, `uv run`. No pip, Poetry or `requirements.txt` | **pnpm 12** workspace (`pnpm-workspace.yaml`, version pinned in `package.json#packageManager`): one `pnpm-lock.yaml`. The Tauri crate is its own Cargo workspace (`apps/desktop/src-tauri/Cargo.lock`) |
+| Packages | **Cargo** workspace at the root: one `Cargo.lock`, every direct dependency pinned exactly (`=x.y.z`). No C dependency but `ring` and SQLite's (`deny.toml`, `tests/c_dependencies.rs`) | [**uv**](https://docs.astral.sh/uv/) workspace: one `uv.lock`, `uv add`, `uv run`. No pip, Poetry or `requirements.txt` | **pnpm 12** workspace (`pnpm-workspace.yaml`, version pinned in `package.json#packageManager`): one `pnpm-lock.yaml`. The Tauri crate is a member of the root Cargo workspace (`-p voice-tutor-desktop`); the api's own command set is `--workspace --exclude voice-tutor-desktop` |
 | Framework | axum, tokio, reqwest (rustls + ring), rusqlite | FastAPI, Pydantic v2, pydantic-settings, uvicorn | React 19, Vite 8, Tauri 2 |
 | Lint + format | `cargo fmt` + `cargo clippy -D warnings` (pedantic); `unsafe` forbidden in `vt-api` | **ruff** (`ruff check`, `ruff format`) | ESLint 10 (flat config, `typescript-eslint` strict type-checked) + Prettier; `cargo fmt` + `cargo clippy -D warnings` (pedantic) |
 | Types | The compiler; the OpenAPI document is the contract the api's tests hold it to | **mypy `--strict`** + pydantic plugin | TypeScript **6.0** strict (`tsc -b`); see the note below |
@@ -16,7 +16,7 @@ Versions were verified on **2026-10-20** (Phase -1). Bump them on purpose, never
 | Tasks | [**just**](https://just.systems) (`justfile`): one entry point on Linux, macOS and **Windows** (make does not run natively there) | | |
 | Hooks | **pre-commit** in three stages: format/lint/secrets on commit, commitlint on the message, types/tests on push ([.github/README.md](../.github/README.md#hooks-vs-ci)) | | commitlint (Conventional Commits) |
 | Coverage | cargo-llvm-cov, **≥ 95 % of lines** | pytest-cov, **≥ 97 %** | Vitest v8 and cargo-llvm-cov, **≥ 97 %** |
-| CI/CD | GitHub Actions: `ci.yml`, `security.yml` (uv audit, pnpm audit, Trivy, dependency review), `codeql.yml`, `apps.yml` (installers and APK), `release.yml` (every merge into `master`); Codecov | | |
+| CI/CD | GitHub Actions: `ci.yml`, `security.yml` (uv audit, pnpm audit, Trivy, dependency review), `codeql.yml`, `apps.yml` (installers and APK), `android-prerelease.yml` (a test APK per Android milestone), `release.yml` (every merge into `master`); Codecov | | |
 
 Notes on choices that are not the newest thing available:
 
@@ -101,6 +101,14 @@ The all-in-one flavour is the same app built with the cargo feature `local-backe
 - **The bundle.** `scripts/bundle_backend.py` builds the api's release binary for the target and copies it alone (a Windows build links the C runtime statically, so a computer without the Visual C++ runtime starts it). The crates it links come from `cargo metadata`'s resolved graph; it stops on a crate whose licence is GPL with no other choice, or not stated, and on an engine folder without its `LICENSE`. `THIRD-PARTY-NOTICES.txt` gathers every licence text: the engines', SQLite's and libyaml's from `scripts/licences/`, and each crate's own files (or the standard text of the licence it declares).
 - **One instance.** A second launch brings the running window to the front; no second api starts.
 
+### The phone app
+
+The Android app is the same crate built with the cargo feature `embedded-backend`, which `src-tauri/tauri.android.conf.json` turns on for every Android build: the api runs inside the app instead of as a process ([design](superpowers/specs/2026-12-18-android-app-design.md)). `src/embedded` holds what can be tested on any computer (the api's settings, the master key and the token, the manager that starts, stops and switches the api); its Tauri wiring exists only on Android.
+
+- **The Android project** (`src-tauri/gen/android`) is committed with our changes: the release signing, `KeyVault.kt` (the Android Keystore, which wraps the database's master key; the Rust side calls it over JNI), the Kotlin half of rustls' platform verifier (from its Maven repository, at the version `Cargo.lock` pins) and `allowBackup="false"`, since the wrapped key cannot be opened on another phone.
+- **Building it.** `just android-apk` needs the Android SDK and NDK (`NDK_HOME`) and Java 17. CI checks the crate for `aarch64-linux-android` on every pull request (clippy with the NDK); the APK itself is built by `apps.yml` and the prerelease workflow (`.github/actions/android-apk`).
+- **Trying a milestone on a phone.** Write `docs/android-m<N>-try-this.md`, then push the tag `android-m<N>` from the milestone's branch: `android-prerelease.yml` builds the APK from that commit and publishes it as a prerelease, never the latest release, with that file as its notes. The phone downloads the `.apk` from the release page; it installs over the previous build, which has the same signature.
+
 ### Adding dependencies
 
 ```bash
@@ -108,7 +116,7 @@ cargo add -p vt-api tokio-util@=0.7.18         # the api: always an exact pin
 uv add --package vt-pron numpy                 # runtime dependency of pron
 uv add --dev pytest-xdist                      # dev tool for the whole workspace ([dependency-groups])
 pnpm --filter @voice-tutor/desktop add zod     # UI dependency
-cargo add --manifest-path apps/desktop/src-tauri/Cargo.toml cpal
+cargo add -p voice-tutor-desktop cpal
 ```
 
 Commit `uv.lock`, `pnpm-lock.yaml` and the `Cargo.lock` files together with the change. **A new dependency, or a new version, is at least two weeks old**, so a compromised release has time to be found and yanked first; Dependabot keeps to the same rule. A crate that brings C code fails `cargo deny check bans` and `tests/c_dependencies.rs`.

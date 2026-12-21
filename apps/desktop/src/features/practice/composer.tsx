@@ -30,7 +30,8 @@ export function Composer({
   meter: number
   onSend: (text: string) => void
   onStop: () => void
-  onMic: () => void
+  /** The microphone button; left out where there is no speech recognition (the phone's api). */
+  onMic?: (() => void) | undefined
 }) {
   const [text, setText] = useState('')
   const message = text.trim()
@@ -83,23 +84,25 @@ export function Composer({
         />
       )}
 
-      <Button
-        type="button"
-        size="icon"
-        variant={recording ? 'destructive' : 'secondary'}
-        aria-label={recording ? 'Stop and send' : 'Speak'}
-        aria-pressed={recording}
-        disabled={disabled || recorder === 'starting'}
-        onClick={onMic}
-      >
-        {recorder === 'starting' ? (
-          <Loader2 className="animate-spin" />
-        ) : recording ? (
-          <Square className="fill-current" />
-        ) : (
-          <Mic />
-        )}
-      </Button>
+      {onMic && (
+        <Button
+          type="button"
+          size="icon"
+          variant={recording ? 'destructive' : 'secondary'}
+          aria-label={recording ? 'Stop and send' : 'Speak'}
+          aria-pressed={recording}
+          disabled={disabled || recorder === 'starting'}
+          onClick={onMic}
+        >
+          {recorder === 'starting' ? (
+            <Loader2 className="animate-spin" />
+          ) : recording ? (
+            <Square className="fill-current" />
+          ) : (
+            <Mic />
+          )}
+        </Button>
+      )}
 
       {!recording &&
         (replying ? (

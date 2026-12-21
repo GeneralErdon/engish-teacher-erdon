@@ -1,0 +1,76 @@
+name: Build the Android APK
+description: >-
+  The phone app (arm64), the api inside it (tauri.android.conf.json turns on embedded-backend),
+  signed with the release key so every APK installs over the previous one. If the Android
+  project (src-tauri/gen/android) is missing, it is generated instead, for a maintainer to commit,
+  and nothing is built (output generated = true).
+inputs:
+  cache:
+    description: Restore and save the pnpm and cargo caches. Releases build from scratch ("false").
+    required: false
+    default: "true"
+  # A composite action cannot read secrets: the caller passes them in.
+  keystore-base64:
+    description: The release keystore (.jks), base64.
+    required: true
+  key-alias:
+    description: The release key's alias.
+    required: true
+  key-password:
+    description: The keystore's and the key's password.
+    required: true
+outputs:
+  generated:
+    description: '"true" when the Android project was generated (and no APK built).'
+    value: ${{ steps.project.outputs.generated }}
+  apk-dir:
+    description: Where the built APKs are.
+    value: apps/desktop/src-tauri/gen/android/app/build/outputs/apk
+runs:
+  using: composite
+  steps:
+    - uses: $/.github/actions/setup-node
+      with:
+        cache: ${{ inputs.cache }}
+    - uses: $/.github/actions/setup-rust
+      with:
+        cache-key: android
+        cache: ${{ inputs.cache }}
+    # arm64: nearly every phone sold in the last years. The runner brings the Android SDK, the
+    # NDK and Java 17.
+    - name: Rust target for Android phones
+      shell: bash
+      run: rustup target add aarch64-linux-android
+    # The Android project lives in src-tauri/gen/android and is committed with our changes
+    # (microphone permission, plain HTTP to a server on the LAN, release signing, the Keystore
+    # helper and the certificate verifier's Kotlin half). If it is missing, this generates it.
+    - id: project
+      name: Android project
+      shell: bash
+      run: |
+        if [[ -f apps/desktop/src-tauri/gen/android/build.gradle.kts ]]; then
+          echo "generated=false" >> "$GITHUB_OUTPUT"
+        else
+          NDK_HOME="$ANDROID_NDK_LATEST_HOME" pnpm --filter @voice-tutor/desktop tauri android init --ci
+          pnpm --filter @voice-tutor/desktop tauri icon app-icon.svg
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+        fi
+    # The same key signs every build, so a new APK installs over the previous one.
+    - name: Signing key
+      if: steps.project.outputs.generated == 'false'
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        base64 --decode <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+        {
+          echo "keyAlias=$KEY_ALIAS"
+          echo "password=$KEY_PASSWORD"
+          echo "storeFile=$RUNNER_TEMP/release.jks"
+        } > apps/desktop/src-tauri/gen/android/keystore.properties
+    - name: Build the APK
+      if: steps.project.outputs.generated == 'false'
+      shell: bash
+      run: NDK_HOME="$ANDROID_NDK_LATEST_HOME" pnpm --filter @voice-tutor/desktop tauri android build --apk --target aarch64

@@ -19,6 +19,7 @@ use crate::app;
 use crate::config::Settings;
 use crate::container::{Overrides, Resources, StartError, build_container_with};
 use crate::http::errors::ApiError;
+use crate::http::token;
 use crate::http::ws::{self, Conversations};
 use crate::realtime::session::notes_written_by;
 use crate::services::notebook::NotebookService;
@@ -280,10 +281,11 @@ async fn access(
     next: Next,
 ) -> Response {
     let method = request.method().clone();
-    let target = request
-        .uri()
-        .path_and_query()
-        .map_or_else(|| request.uri().path().to_owned(), ToString::to_string);
+    // The per-launch token never reaches the log, wherever it was sent.
+    let target = request.uri().path_and_query().map_or_else(
+        || request.uri().path().to_owned(),
+        |target| token::redacted(target.as_str()).into_owned(),
+    );
     let version = match request.version() {
         Version::HTTP_09 => "0.9",
         Version::HTTP_10 => "1.0",

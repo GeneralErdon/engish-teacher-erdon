@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 
 import type { Schemas } from '@/lib/api/client'
 import { createVoicePlayer, type VoicePlayer } from '@/lib/audio/player'
-import { backendUrl } from '@/lib/platform'
+import { backendToken, backendUrl, onThisPhone } from '@/lib/platform'
 
 export type ServerEvent = Schemas['ServerEvent']
 export type ClientEvent = Schemas['ClientEvent']
@@ -74,12 +74,27 @@ function updateTurn(state: ConversationState, id: string, change: (turn: Turn) =
   return { ...state, turns: state.turns.map((turn) => (turn.id === id ? change(turn) : turn)) }
 }
 
+/**
+ * The socket closed: a reply still streaming will never finish, and a transcript never come. The
+ * reply keeps what arrived, marked as cut off, so the composer offers Send again.
+ */
+function cutOff(state: ConversationState): ConversationState {
+  const last = state.turns.at(-1)
+  const cut =
+    last && !last.replyDone
+      ? updateTurn(state, last.id, (turn) => ({ ...turn, replyDone: true, interrupted: true }))
+      : state
+  return { ...cut, transcribing: false }
+}
+
 export function reducer(state: ConversationState, action: Action): ConversationState {
   switch (action.type) {
-    case 'status':
-      return { ...state, status: action.status, timedOut: false }
+    case 'status': {
+      const next = action.status === 'closed' ? cutOff(state) : state
+      return { ...next, status: action.status, timedOut: false }
+    }
     case 'timeout':
-      return { ...state, status: 'closed', timedOut: true }
+      return { ...cutOff(state), status: 'closed', timedOut: true }
     case 'transcribing':
       return { ...state, transcribing: true }
     case 'session.ready':
@@ -146,9 +161,14 @@ export function reducer(state: ConversationState, action: Action): ConversationS
   }
 }
 
-/** `http://host:8080` → `ws://host:8080/ws/session` (and https → wss). */
+/**
+ * `http://host:8080` → `ws://host:8080/ws/session` (and https → wss). The phone's api wants its
+ * launch token on the socket too, as a query parameter: a browser socket cannot send a header.
+ */
 export function sessionUrl(base: string) {
-  return `${base.replace(/^http/, 'ws')}/ws/session`
+  const url = `${base.replace(/^http/, 'ws')}/ws/session`
+  const token = backendToken()
+  return token === null ? url : `${url}?token=${encodeURIComponent(token)}`
 }
 
 export interface ConversationOptions {
@@ -243,6 +263,32 @@ export function useConversation({
     if (!speak) silence()
     if (started.current) send({ type: 'session.update', v: 1, speak })
   }, [speak, send, silence])
+
+  // On the phone's own api: Android may end a background app without warning, which would lose
+  // the conversation's note. So going to the background ends the conversation the normal way
+  // (the note is written) and closes the socket; coming back starts a new one.
+  useEffect(() => {
+    if (!onThisPhone()) return
+    let ended = false
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (ended) return
+        ended = true
+        if (started.current) send({ type: 'session.end', v: 1 })
+        socket.current?.close()
+        // Closed now, not when the browser's close event comes: the reconnect on return detaches
+        // this socket first, and a reply it was streaming would stay unfinished.
+        dispatch({ type: 'status', status: 'closed' })
+      } else if (ended) {
+        ended = false
+        nextAttempt()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [send])
 
   // Never leave audio playing after leaving the page.
   useEffect(

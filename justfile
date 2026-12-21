@@ -20,7 +20,7 @@ SPEECH := if PROFILE == "nvidia" { "stt-nvidia" } else { "stt-cpu" }
 MODELS_DEV_DIR := if os() == "linux" { "data/models" } else { "" }
 
 desktop := "@voice-tutor/desktop"
-tauri_manifest := "apps/desktop/src-tauri/Cargo.toml"
+desktop_crate := "voice-tutor-desktop"
 
 # Coverage floor for every language. Never lower it to make a build pass (docs/development.md#testing).
 COVERAGE_MIN := "97"
@@ -52,7 +52,6 @@ fmt:
     uv run ruff check --fix .
     uv run ruff format .
     pnpm --filter {{ desktop }} format
-    cargo fmt --manifest-path {{ tauri_manifest }}
     cargo fmt --all
 
 # Lint and type-check everything (what CI runs)
@@ -77,9 +76,9 @@ check-ui:
 # cargo fmt + clippy with warnings as errors
 [group('quality')]
 check-rust:
-    cargo fmt --manifest-path {{ tauri_manifest }} --check
-    cargo clippy --manifest-path {{ tauri_manifest }} --all-targets --locked -- -D warnings
-    cargo clippy --manifest-path {{ tauri_manifest }} --all-targets --all-features --locked -- -D warnings
+    cargo fmt --all --check
+    cargo clippy -p {{ desktop_crate }} --all-targets --locked -- -D warnings
+    cargo clippy -p {{ desktop_crate }} --all-targets --all-features --locked -- -D warnings
 
 # Run every test suite, each with its 97% coverage floor (what CI runs)
 [group('quality')]
@@ -95,27 +94,29 @@ test-py:
 test-ui:
     pnpm --filter {{ desktop }} test:cov
 
-# cargo test under cargo-llvm-cov; fails under 97% coverage. Writes src-tauri/target/lcov.info
+# cargo test under cargo-llvm-cov; fails under 97% coverage. Writes target/lcov-desktop.info
 [group('quality')]
 test-rust:
-    cargo llvm-cov --manifest-path {{ tauri_manifest }} --all-features --locked --no-report
-    cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --summary-only --fail-under-lines {{ COVERAGE_MIN }} --fail-under-functions {{ COVERAGE_MIN }} --fail-under-regions {{ COVERAGE_MIN }}
-    cargo llvm-cov report --manifest-path {{ tauri_manifest }} --ignore-filename-regex '{{ rust_cov_ignore }}' --lcov --output-path apps/desktop/src-tauri/target/lcov.info
+    cargo llvm-cov -p {{ desktop_crate }} --all-features --locked --no-report
+    cargo llvm-cov report -p {{ desktop_crate }} --ignore-filename-regex '{{ rust_cov_ignore }}' --summary-only --fail-under-lines {{ COVERAGE_MIN }} --fail-under-functions {{ COVERAGE_MIN }} --fail-under-regions {{ COVERAGE_MIN }}
+    cargo llvm-cov report -p {{ desktop_crate }} --ignore-filename-regex '{{ rust_cov_ignore }}' --lcov --output-path target/lcov-desktop.info
 
-# The Rust api and its contracts (the root workspace): cargo fmt + clippy with warnings as errors
+# The Rust api and its contracts (the root workspace without the desktop shell): cargo fmt +
+# clippy with warnings as errors
 [group('quality')]
 check-api-rs:
     cargo fmt --all --check
-    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy --workspace --exclude {{ desktop_crate }} --all-targets --locked -- -D warnings
 
-# The Rust api's tests under cargo-llvm-cov; fails under 95% of lines. Writes target/lcov.info.
-# Then cargo-deny: no C build tool beyond ring and SQLite, for Linux, Windows and Android
+# The Rust api's tests under cargo-llvm-cov; fails under 95% of lines. Writes target/lcov-api.info.
+# Then cargo-deny: no C build tool beyond ring and SQLite, for Linux, Windows and Android (the
+# desktop shell is left out: Tauri's Linux and Windows deps build C, the phone's api does not)
 [group('quality')]
 test-api-rs:
-    cargo llvm-cov --workspace --locked --no-report
+    cargo llvm-cov --workspace --exclude {{ desktop_crate }} --locked --no-report
     cargo llvm-cov report --summary-only --fail-under-lines {{ API_RS_COVERAGE_MIN }}
-    cargo llvm-cov report --lcov --output-path target/lcov.info
-    cargo deny --locked check bans
+    cargo llvm-cov report --lcov --output-path target/lcov-api.info
+    cargo deny --locked --exclude {{ desktop_crate }} check bans
 
 # Integration tests against containers (testcontainers; needs Docker): a recording mock stands in
 # for the chat providers. Not part of `just test`.
@@ -181,8 +182,8 @@ e2e-local: engines
 test-fast:
     uv run pytest -q
     pnpm --filter {{ desktop }} test
-    cargo test --manifest-path {{ tauri_manifest }} --all-features --locked
-    cargo test --workspace --locked
+    cargo test -p {{ desktop_crate }} --all-features --locked
+    cargo test --workspace --exclude {{ desktop_crate }} --locked
 
 # Known vulnerabilities in every lockfile, secrets and Dockerfile issues (needs Trivy installed)
 [group('quality')]
@@ -297,13 +298,19 @@ bundle-local: engines
 bundle-client:
     pnpm --filter {{ desktop }} tauri build --config src-tauri/tauri.client.conf.json
 
+# The phone app's APK (arm64): the api runs inside it (feature embedded-backend, from
+# tauri.android.conf.json). Needs the Android SDK and NDK (NDK_HOME); signed with
+# gen/android/keystore.properties when it exists (CI writes it from the repository's secrets).
+[group('release')]
+android-apk:
+    pnpm --filter {{ desktop }} tauri android build --apk --target aarch64
+
 # Set the release version in every package and lockfile: `just bump 0.2.0`, in the release PR
 [group('release')]
 bump version:
     uv run --no-project scripts/version.py bump {{ version }}
     uv lock
     cargo update --workspace --offline
-    cargo update --workspace --offline --manifest-path {{ tauri_manifest }}
 
 # Full stack in Docker: `just up` or `just up amd`
 [group('docker')]

@@ -19,6 +19,7 @@ export const READY: LocalBackend = {
   server: null,
   message: null,
   logDir: LOG_DIR,
+  token: null,
 }
 
 /** Tauri started the api and waits for `/healthz`: no URL yet. */
@@ -41,6 +42,71 @@ export const ANOTHER_SERVER: LocalBackend = {
   server: 'http://192.168.0.111:8080',
   message: null,
   logDir: LOG_DIR,
+  token: null,
+}
+
+/** This launch's token of the api inside the phone app: obviously fake. */
+export const PHONE_TOKEN = 'fake-token-0123'
+
+/** Where the phone app keeps the api's logs (its private data folder). */
+export const PHONE_LOG_DIR = '/data/user/0/io.github.generalerdon.voicetutor/files/logs'
+
+/** The phone app's own api, inside the app, ready on a loopback port, guarded by its token. */
+export const THIS_PHONE: LocalBackend = {
+  choice: 'this_phone',
+  state: 'ready',
+  url: 'http://127.0.0.1:43123',
+  server: null,
+  message: null,
+  logDir: PHONE_LOG_DIR,
+  token: PHONE_TOKEN,
+}
+
+/** The phone app on another server: nothing runs inside the app, so there is no token. */
+export const PHONE_ON_ANOTHER_SERVER: LocalBackend = { ...ANOTHER_SERVER, logDir: PHONE_LOG_DIR }
+
+/** `backend` as the Rust side sends it without a token: the `token` field left out. */
+export function withoutToken(backend: LocalBackend): LocalBackend {
+  return Object.fromEntries(
+    Object.entries(backend).filter(([key]) => key !== 'token'),
+  ) as unknown as LocalBackend
+}
+
+/** The phone app's web view (Android System WebView). */
+export const ANDROID_UA =
+  'Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP4A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36'
+
+/** The desktop app's web view (WebKitGTK on Linux). */
+export const DESKTOP_UA =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+
+/** The page runs in the web view whose user agent is `ua`, until the test ends. */
+export function withUserAgent(ua: string) {
+  const spy = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua)
+  onTestFinished(() => {
+    spy.mockRestore()
+  })
+}
+
+/**
+ * The phone app, with `backend` read by main.tsx before the app loaded: the Android web view, and
+ * Tauri's commands as the embedded backend registers them (the desktop's names: "This phone" is
+ * `use_this_computer`). `commands` replaces some of them.
+ */
+export function asPhone(
+  backend: LocalBackend = THIS_PHONE,
+  commands: Record<string, Command> = {},
+): FakeTauri {
+  withUserAgent(ANDROID_UA)
+  setLocalBackend(backend)
+  const tauri = fakeTauri(backend, {
+    use_this_computer: () => {
+      tauri.backend = { ...THIS_PHONE, state: 'starting', url: null, token: null }
+      return tauri.backend
+    },
+    ...commands,
+  })
+  return tauri
 }
 
 export interface FakeTauri {

@@ -1,0 +1,74 @@
+# A test build of the phone app for the maintainer to install, while the Android project's
+# milestones land (docs/superpowers/specs/2026-12-18-android-app-design.md): pushing the tag
+# `android-m<N>` builds the APK from that commit and publishes it as a prerelease, never the latest
+# release, with docs/android-m<N>-try-this.md as its notes. A tag push runs the workflow file of the
+# tagged commit, so it works from a feature branch.
+#   git tag android-m1 && git push origin android-m1
+name: Android prerelease
+
+on:
+  push:
+    tags: ["android-m*"]
+
+permissions:
+  contents: read
+
+jobs:
+  prerelease:
+    name: Android test build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the prerelease and its APK
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: milestone
+        name: The milestone, from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          milestone="${TAG#android-m}"
+          if [[ ! "$milestone" =~ ^[0-9]+$ ]]; then
+            echo "::error::A tag android-m<number> is expected, not $TAG"
+            exit 1
+          fi
+          if [[ ! -f "docs/android-m${milestone}-try-this.md" ]]; then
+            echo "::error::docs/android-m${milestone}-try-this.md is missing: the prerelease's notes"
+            exit 1
+          fi
+          echo "number=$milestone" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: $/.github/actions/android-apk
+        with:
+          cache: "false"
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Publish the prerelease
+        if: steps.apk.outputs.generated == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          MILESTONE: ${{ steps.milestone.outputs.number }}
+          APK_DIR: ${{ steps.apk.outputs.apk-dir }}
+        run: |
+          mapfile -t apks < <(find "$APK_DIR" -name '*release*.apk' | sort)
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            echo "::error::One release APK expected, found ${#apks[@]}: ${apks[*]}"
+            exit 1
+          fi
+          apk="$RUNNER_TEMP/voice-tutor-android-m${MILESTONE}-arm64.apk"
+          cp "${apks[0]}" "$apk"
+          gh release create "$TAG" "$apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --prerelease \
+            --latest=false \
+            --title "Android milestone ${MILESTONE} (test build)" \
+            --notes-file "docs/android-m${MILESTONE}-try-this.md"
+      - name: Not built
+        if: steps.apk.outputs.generated == 'true'
+        run: |
+          echo "::error::The Android project was missing and was generated instead: nothing to publish"
+          exit 1

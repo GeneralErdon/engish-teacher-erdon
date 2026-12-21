@@ -252,9 +252,31 @@ fn tls_config() -> rustls::ClientConfig {
     .with_no_client_auth()
 }
 
-/// Android: the Mozilla roots, until project 2 initialises the platform's verifier through JNI.
+/// Android: the platform's verifier, so the api trusts what the phone trusts (user-installed
+/// roots included), once the phone app has set it up (`vt_os::android::init_trust`, before the api
+/// starts: this config is built once, at the first request). Otherwise, or if it cannot be made,
+/// the bundled Mozilla roots, told at WARN: the verifier panics at its first handshake when it was
+/// never set up.
 #[cfg(target_os = "android")]
 fn tls_config() -> rustls::ClientConfig {
+    if vt_os::android::trust_ready() {
+        match rustls_platform_verifier::Verifier::new(ring()) {
+            Ok(verifier) => {
+                return versions()
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(verifier))
+                    .with_no_client_auth();
+            }
+            Err(error) => tracing::warn!(
+                "The phone's certificate store could not be used ({error}); the bundled roots \
+                 are trusted instead."
+            ),
+        }
+    } else {
+        tracing::warn!(
+            "The phone's certificate store is not set up; the bundled roots are trusted instead."
+        );
+    }
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };

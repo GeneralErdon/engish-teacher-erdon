@@ -1,14 +1,28 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ANOTHER_SERVER, FAILED, READY, STARTING } from '@/test/fake-tauri'
+import {
+  ANDROID_UA,
+  ANOTHER_SERVER,
+  DESKTOP_UA,
+  FAILED,
+  PHONE_ON_ANOTHER_SERVER,
+  READY,
+  STARTING,
+  THIS_PHONE,
+  withUserAgent,
+  withoutToken,
+} from '@/test/fake-tauri'
 
 import {
   type BackendContext,
+  backendToken,
   backendUrl,
   inApp,
   localBackend,
   normalizeServer,
+  onPhone,
+  onThisPhone,
   resolveBackendUrl,
   saveServer,
   savedServer,
@@ -196,4 +210,88 @@ describe('normalizeServer', () => {
       expect(normalizeServer(input)).toBeUndefined()
     },
   )
+})
+
+describe('resolveBackendUrl in the phone app', () => {
+  const app: BackendContext = { ...browser, inTauri: true }
+
+  it("talks to the api inside the app, on the port it picked, like this computer's", () => {
+    expect(resolveBackendUrl({ ...app, local: THIS_PHONE })).toBe('http://127.0.0.1:43123')
+  })
+
+  it('never to a server saved by an older client app on this phone', () => {
+    const ctx = { ...app, local: THIS_PHONE, saved: 'http://192.168.0.111:8080' }
+
+    expect(resolveBackendUrl(ctx)).toBe('http://127.0.0.1:43123')
+  })
+
+  it('waits on the default address while its api has none yet', () => {
+    const starting = { ...THIS_PHONE, state: 'starting' as const, url: null, token: null }
+
+    expect(resolveBackendUrl({ ...app, local: starting })).toBe('http://localhost:8080')
+  })
+
+  it('talks to the other server chosen on the phone', () => {
+    expect(resolveBackendUrl({ ...app, local: PHONE_ON_ANOTHER_SERVER })).toBe(
+      'http://192.168.0.111:8080',
+    )
+  })
+})
+
+describe('onPhone: the phone app, whichever backend it uses', () => {
+  it('is the phone app: the Android web view, with a backend Tauri reports', () => {
+    withUserAgent(ANDROID_UA)
+    setLocalBackend(THIS_PHONE)
+    expect(onPhone()).toBe(true)
+
+    setLocalBackend(PHONE_ON_ANOTHER_SERVER)
+    expect(onPhone()).toBe(true)
+  })
+
+  it('is not the client app on Android, which has no backend of its own', () => {
+    withUserAgent(ANDROID_UA)
+    setLocalBackend(null)
+
+    expect(onPhone()).toBe(false)
+  })
+
+  it('is not the desktop app', () => {
+    withUserAgent(DESKTOP_UA)
+    setLocalBackend(READY)
+
+    expect(onPhone()).toBe(false)
+  })
+})
+
+describe('onThisPhone: the api inside the phone app is in use', () => {
+  it('is true on "This phone" only', () => {
+    withUserAgent(ANDROID_UA)
+    setLocalBackend(THIS_PHONE)
+    expect(onThisPhone()).toBe(true)
+
+    setLocalBackend(PHONE_ON_ANOTHER_SERVER)
+    expect(onThisPhone()).toBe(false)
+  })
+
+  it('is false on desktop, in the client app and in a browser', () => {
+    for (const backend of [READY, ANOTHER_SERVER, null]) {
+      setLocalBackend(backend)
+      expect(onThisPhone()).toBe(false)
+    }
+  })
+})
+
+describe('backendToken', () => {
+  it("is this launch's token on the phone", () => {
+    setLocalBackend(THIS_PHONE)
+
+    expect(backendToken()).toBe('fake-token-0123')
+  })
+
+  it('is null on desktop, on another server, in a browser, and when the backend omits it', () => {
+    for (const backend of [READY, PHONE_ON_ANOTHER_SERVER, null, withoutToken(READY)]) {
+      setLocalBackend(backend)
+      expect(backendToken()).toBeNull()
+    }
+  })
 })

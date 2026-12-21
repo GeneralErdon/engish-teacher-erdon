@@ -1,6 +1,7 @@
 //! Starlette's `CORSMiddleware`: the configured origins, methods `GET POST PUT PATCH DELETE`,
-//! the header `Content-Type`. A preflight answers 200 `OK`; one with a disallowed origin, method
-//! or header answers 400 with Starlette's text. Every other answer says `Vary: Origin`.
+//! the header `Content-Type` (and `Authorization` when the api has a per-launch token). A preflight
+//! answers 200 `OK`; one with a disallowed origin, method or header answers 400 with Starlette's
+//! text. Every other answer says `Vary: Origin`.
 
 use axum::response::Response;
 use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, VARY};
@@ -26,6 +27,8 @@ const PREFLIGHT_VARY: &str = "Origin, Access-Control-Request-Method, Access-Cont
 pub(crate) struct Cors {
     origins: Vec<String>,
     any_origin: bool,
+    /// The request headers a preflight may ask for.
+    headers: Vec<&'static str>,
 }
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -33,10 +36,17 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 impl Cors {
-    pub(crate) fn new(origins: &[String]) -> Self {
+    /// `authorization`: the api has a per-launch token, which the UI sends in that header.
+    pub(crate) fn new(origins: &[String], authorization: bool) -> Self {
+        let mut headers = ALLOW_HEADERS.to_vec();
+        if authorization {
+            headers.push("Authorization");
+            headers.sort_unstable();
+        }
         Self {
             any_origin: origins.iter().any(|origin| origin == "*"),
             origins: origins.to_vec(),
+            headers,
         }
     }
 
@@ -58,7 +68,7 @@ impl Cors {
         }
         answer.push(("access-control-allow-methods", ALLOW_METHODS.join(", ")));
         answer.push(("access-control-max-age", "600".to_owned()));
-        answer.push(("access-control-allow-headers", ALLOW_HEADERS.join(", ")));
+        answer.push(("access-control-allow-headers", self.headers.join(", ")));
         let mut failures = Vec::new();
         if self.allowed(origin) {
             if !self.any_origin {
@@ -71,7 +81,8 @@ impl Cors {
             failures.push("method");
         }
         if let Some(requested) = header(headers, "access-control-request-headers") {
-            let allowed: Vec<String> = ALLOW_HEADERS
+            let allowed: Vec<String> = self
+                .headers
                 .iter()
                 .map(|name| name.to_ascii_lowercase())
                 .collect();

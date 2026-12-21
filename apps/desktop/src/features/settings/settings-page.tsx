@@ -7,6 +7,7 @@ import { INK_TEXT } from '@/components/ink'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/api/errors'
+import { onThisPhone } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
 import { AppearanceSection } from './appearance-section'
@@ -44,7 +45,13 @@ export function SettingsPage() {
             icon={<AudioLines />}
             description="Turns what you say into text, and the tutor's replies into speech, on your own machine: your voice never leaves it."
           >
-            <SpeechSection />
+            {onThisPhone() ? (
+              <p className="text-muted-foreground text-sm">
+                The tutor&apos;s voice comes to this phone in the next update.
+              </p>
+            ) : (
+              <SpeechSection />
+            )}
           </Section>
 
           <Section

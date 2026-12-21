@@ -9,7 +9,10 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- allowBackup off: the database is sealed by a Keystore key that never leaves this phone, so
+         a backup restored elsewhere could not be read (the app would reset its saved settings). -->
     <application
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.voice_tutor_desktop"

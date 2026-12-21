@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { ANTHROPIC_AT_WORK, LLAMA_AT_HOME, fakeApi, pending, savedSettings } from '@/test/fake-api'
 import {
@@ -14,6 +14,7 @@ import {
   providersBlock,
   taskRow,
 } from '@/test/language-model'
+import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
 
 const failure = (status: number, detail: unknown) => () => Response.json({ detail }, { status })
@@ -416,5 +417,45 @@ describe('Language model settings: after a reset', () => {
     expect(screen.queryByRole('form', { name: 'Edit llama.cpp at home' })).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('renamed')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /add provider/i })).toBeInTheDocument()
+  })
+})
+
+const PHONE_VOICE_LINE = "The tutor's voice comes to this phone in the next update."
+
+/** The Voice section's card. */
+function voiceSection() {
+  const heading = screen.getByRole('heading', { name: 'Voice' })
+  const card = heading.closest('[data-slot="card"]')
+  if (!(card instanceof HTMLElement)) throw new Error('no card')
+  return within(card)
+}
+
+describe('Settings in the phone app', () => {
+  afterEach(resetTauri)
+
+  it('the phone hides the speech section and says why', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    renderApp('/settings', api)
+
+    expect(await screen.findByText(PHONE_VOICE_LINE)).toBeInTheDocument()
+    await act(settle)
+    // No speech models, no voice picker, no engine choice: nothing of the voice is asked for.
+    expect(voiceSection().queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(
+      voiceSection().queryByText('Systran/faster-distil-whisper-small.en'),
+    ).not.toBeInTheDocument()
+    expect(voiceSection().queryByText('One-time setup')).not.toBeInTheDocument()
+    expect(api.requests.filter((request) => request.includes('/v1/speech/'))).toEqual([])
+    // The rest of Settings is there.
+    expect(screen.getByRole('heading', { name: 'Language model' })).toBeInTheDocument()
+  })
+
+  it('the phone on another server keeps the speech section, as the client app does', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    renderApp('/settings')
+
+    expect(await screen.findByText('Systran/faster-distil-whisper-small.en')).toBeInTheDocument()
+    expect(screen.queryByText(PHONE_VOICE_LINE)).not.toBeInTheDocument()
   })
 })

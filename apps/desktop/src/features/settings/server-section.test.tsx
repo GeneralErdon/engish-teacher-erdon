@@ -12,7 +12,10 @@ import {
   FAILED,
   LOG_DIR,
   READY,
+  PHONE_ON_ANOTHER_SERVER,
   STARTING,
+  THIS_PHONE,
+  asPhone,
   deferred,
   fakeTauri,
   resetTauri,
@@ -557,5 +560,86 @@ describe('Backend settings in the all-in-one app: one switch at a time', () => {
     })
     expect(tauri.invoked('use_another_server')).toEqual([{ server: 'http://192.168.0.112:8080' }])
     expect(reloadApp).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Backend settings in the phone app', () => {
+  it('the phone offers This phone and Another server', async () => {
+    asApp()
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    const { section } = await backendSection(api)
+
+    const choice = within(section.getByRole('radiogroup', { name: 'Backend' }))
+    expect(choice.getAllByRole('radio')).toHaveLength(2)
+    expect(choice.getByRole('radio', { name: 'This phone' })).toBeChecked()
+    expect(choice.getByRole('radio', { name: 'Another server' })).not.toBeChecked()
+    expect(choice.queryByRole('radio', { name: 'This computer' })).not.toBeInTheDocument()
+    expect(section.getByText('Running')).toBeInTheDocument()
+    // Nothing of the computer's: no logs folder to open, no engines (and none asked for).
+    expect(section.queryByRole('button', { name: /logs folder/i })).not.toBeInTheDocument()
+    await expectNoEngines(section, api)
+  })
+
+  it('the phone on another server still shows This phone, and no computer', async () => {
+    asApp()
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    const api = fakeApi()
+    const { section } = await backendSection(api)
+
+    expect(section.getByRole('radio', { name: 'Another server' })).toBeChecked()
+    expect(section.getByRole('radio', { name: 'This phone' })).not.toBeChecked()
+    expect(section.queryByRole('radio', { name: 'This computer' })).not.toBeInTheDocument()
+    expect(section.getByLabelText('Server address')).toHaveValue('http://192.168.0.111:8080')
+    expect(section.queryByRole('button', { name: /logs folder/i })).not.toBeInTheDocument()
+    await expectNoEngines(section, api)
+  })
+
+  it('goes back to this phone through Tauri, then reloads', async () => {
+    asApp()
+    const tauri = asPhone(PHONE_ON_ANOTHER_SERVER)
+    const atReload = commandsAtReload(tauri)
+    const { section, user } = await backendSection()
+
+    await user.click(section.getByRole('radio', { name: 'This phone' }))
+
+    await waitFor(() => {
+      expect(reloadApp).toHaveBeenCalledOnce()
+    })
+    // The embedded backend keeps the desktop's command name.
+    expect(tauri.invoked('use_this_computer')).toHaveLength(1)
+    expect(atReload).toContain('use_this_computer')
+  })
+
+  it('says why this phone could not be used, and does not reload', async () => {
+    asApp()
+    asPhone(PHONE_ON_ANOTHER_SERVER, {
+      use_this_computer: refused('the api inside the app did not start'),
+    })
+    const { section, user } = await backendSection()
+
+    await user.click(section.getByRole('radio', { name: 'This phone' }))
+
+    expect(await section.findByRole('alert')).toHaveTextContent(
+      'the api inside the app did not start',
+    )
+    expect(reloadApp).not.toHaveBeenCalled()
+    expect(section.getByRole('radio', { name: 'Another server' })).toBeChecked()
+  })
+
+  it('switches the phone to another server through Tauri, then reloads', async () => {
+    asApp()
+    const tauri = asPhone(THIS_PHONE)
+    const { section, user } = await backendSection()
+
+    await user.click(section.getByRole('radio', { name: 'Another server' }))
+    await user.type(section.getByLabelText('Server address'), '192.168.0.111:8080')
+    await user.click(section.getByRole('button', { name: 'Check and use' }))
+
+    await waitFor(() => {
+      expect(reloadApp).toHaveBeenCalledOnce()
+    })
+    expect(tauri.invoked('use_another_server')).toEqual([{ server: 'http://192.168.0.111:8080' }])
+    expect(tauri.invoked('use_this_computer')).toEqual([])
   })
 })

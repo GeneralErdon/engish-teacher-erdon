@@ -76,7 +76,7 @@ repos:
         pass_filenames: false
       - id: cargo-fmt
         name: cargo fmt
-        entry: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+        entry: cargo fmt -p voice-tutor-desktop --check
         language: system
         files: ^apps/desktop/src-tauri/.*\.rs$
         pass_filenames: false
@@ -126,28 +126,28 @@ repos:
         stages: [pre-push]
       - id: clippy
         name: cargo clippy
-        entry: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+        entry: cargo clippy -p voice-tutor-desktop --all-targets --locked -- -D warnings
         language: system
-        files: ^apps/desktop/src-tauri/
+        files: ^(Cargo\.(toml|lock)|apps/desktop/src-tauri/)
         pass_filenames: false
         stages: [pre-push]
       - id: cargo-test
         name: cargo test
-        entry: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
+        entry: cargo test -p voice-tutor-desktop --locked
         language: system
-        files: ^apps/desktop/src-tauri/
+        files: ^(Cargo\.(toml|lock)|apps/desktop/src-tauri/)
         pass_filenames: false
         stages: [pre-push]
       - id: clippy-api
         name: cargo clippy (api)
-        entry: cargo clippy --workspace --all-targets --locked -- -D warnings
+        entry: cargo clippy --workspace --exclude voice-tutor-desktop --all-targets --locked -- -D warnings
         language: system
         files: ^(Cargo\.(toml|lock)|services/api/.*\.(rs|toml|sql)|packages/.*\.(rs|toml)|apps/desktop/openapi\.json)$
         pass_filenames: false
         stages: [pre-push]
       - id: cargo-test-api
         name: cargo test (api)
-        entry: cargo test --workspace --locked
+        entry: cargo test --workspace --exclude voice-tutor-desktop --locked
         language: system
         files: ^(Cargo\.(toml|lock)|services/api/|packages/|apps/desktop/openapi\.json)
         pass_filenames: false

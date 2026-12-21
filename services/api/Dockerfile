@@ -68,6 +68,11 @@ COPY services/api/migrations services/api/migrations
 # The manifest names this [[bin]]: cargo reads every target's path, even one it does not build.
 COPY services/api/tests/fake_engine/fake_engine.rs services/api/tests/fake_engine/
 COPY apps/desktop/openapi.json apps/desktop/
+# The desktop shell is a workspace member: cargo loads its manifest and its targets' paths, so it
+# gets empty sources here. The image never builds it.
+COPY apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/
+RUN mkdir -p apps/desktop/src-tauri/src \
+    && touch apps/desktop/src-tauri/src/lib.rs apps/desktop/src-tauri/src/main.rs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,id=vt-api-target-${TARGETARCH},target=/src/target \
     . /cross.env \

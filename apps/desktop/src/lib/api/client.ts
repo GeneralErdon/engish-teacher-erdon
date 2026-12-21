@@ -2,7 +2,7 @@ import createFetchClient, { type Middleware } from 'openapi-fetch'
 import createQueryClient from 'openapi-react-query'
 
 import type { components, paths } from '@/generated/api'
-import { backendUrl } from '@/lib/platform'
+import { backendToken, backendUrl } from '@/lib/platform'
 
 import { RequestTimeout, toApiError } from './errors'
 
@@ -17,8 +17,14 @@ export type Schemas = components['schemas']
 const READ_TIMEOUT_MS = 20_000
 const WRITE_TIMEOUT_MS = 90_000
 
-/** `fetch`, given up after the method's timeout; the caller can still cancel it as usual. */
+/**
+ * `fetch`, given up after the method's timeout; the caller can still cancel it as usual. On the
+ * phone it carries the launch's token, read at each request (here rather than in an `onRequest`
+ * middleware, whose extra await would start the request after a cancel made right away).
+ */
 async function fetchInTime(request: Request): Promise<Response> {
+  const token = backendToken()
+  if (token !== null) request.headers.set('Authorization', `Bearer ${token}`)
   const ms = request.method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS
   const timeout = new AbortController()
   const timer = setTimeout(() => {

@@ -1,6 +1,7 @@
-import { FolderOpen, RotateCcw } from 'lucide-react'
+import { FolderOpen, Info, RotateCcw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   onLocalBackend,
@@ -17,13 +18,15 @@ import { localBackend, reloadApp } from '@/lib/platform'
  * - No local backend (a browser, the client and phone apps), or another server in use: the app.
  * - Starting: a quiet "Starting voice-tutor…".
  * - Failed: why, with Restart and the logs folder.
- * - Ready on the address the page loaded with: the app. On another address (its first start,
- *   or a restart on a new port) the page reloads: the api client keeps the address it was made
- *   with, and another api may answer on the old one.
+ * - Ready on the address and token the page loaded with: the app, under what the backend has to
+ *   say, if anything (the phone's settings were reset, say). On another address or token (its
+ *   first start, or a restart) the page reloads: the api client keeps the address and token it
+ *   was made with, and another api may answer on the old address.
  */
 export function LocalBackendGate({ children }: { children: ReactNode }) {
   const [loaded] = useState(localBackend)
   const [backend, setBackend] = useState(loaded)
+  const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
     if (loaded === null) return undefined
@@ -33,7 +36,7 @@ export function LocalBackendGate({ children }: { children: ReactNode }) {
     let events = 0
     const apply = (next: LocalBackend) => {
       setBackend(next)
-      if (next.state === 'ready' && next.url !== loaded.url && !reloading) {
+      if (next.state === 'ready' && !sameApi(next, loaded) && !reloading) {
         reloading = true
         reloadApp()
       }
@@ -61,7 +64,31 @@ export function LocalBackendGate({ children }: { children: ReactNode }) {
   }, [loaded])
 
   if (backend === null || backend.state === 'off') return children
-  if (backend.state === 'ready' && backend.url === loaded?.url) return children
+  if (backend.state === 'ready' && loaded !== null && sameApi(backend, loaded)) {
+    if (!backend.message || dismissed) return children
+    return (
+      <>
+        <div className="mx-auto w-full max-w-5xl p-4 pb-0">
+          <Alert>
+            <Info />
+            <AlertDescription className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <span>{backend.message}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setDismissed(true)
+                }}
+              >
+                Dismiss
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
+        {children}
+      </>
+    )
+  }
   if (backend.state === 'failed') {
     return <Failed backend={backend} onRestart={setBackend} />
   }
@@ -72,6 +99,11 @@ export function LocalBackendGate({ children }: { children: ReactNode }) {
       </p>
     </main>
   )
+}
+
+/** The api the page loaded with: the same address and the same token (none on desktop). */
+function sameApi(backend: LocalBackend, loaded: LocalBackend) {
+  return backend.url === loaded.url && (backend.token ?? null) === (loaded.token ?? null)
 }
 
 function Failed({

@@ -12,7 +12,7 @@ import {
   fakeApi,
   pending,
 } from '@/test/fake-api'
-import { ANOTHER_SERVER, READY, fakeTauri, resetTauri } from '@/test/fake-tauri'
+import { ANOTHER_SERVER, READY, THIS_PHONE, fakeTauri, resetTauri } from '@/test/fake-tauri'
 import { installFakeSocket } from '@/test/fake-socket'
 import {
   THE_APP,
@@ -67,6 +67,18 @@ describe('SetupGate', () => {
   it('shows the app at once when the all-in-one app uses another server', async () => {
     // The other server is a Docker api: it has no /v1/setup, and nothing here downloads.
     const { api } = renderLocal(gate(), { backend: ANOTHER_SERVER })
+
+    expect(theApp()).toBeInTheDocument()
+    await settle()
+    expect(api.calls('GET /v1/setup')).toBe(0)
+    expect(firstRunScreen()).not.toBeInTheDocument()
+  })
+
+  it('shows the app at once on the phone: no first-run screen, nothing to download', async () => {
+    // The api inside the phone app runs no local model: it has nothing to set up first.
+    const api = fakeApi()
+    api.setup = structuredClone(FIRST_RUN)
+    renderLocal(gate(), { backend: THIS_PHONE, api })
 
     expect(theApp()).toBeInTheDocument()
     await settle()

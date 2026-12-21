@@ -30,6 +30,7 @@ import {
 } from '@/test/folder-browser'
 import { fullText } from '@/test/language-model'
 import { pause } from '@/test/panel'
+import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri } from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
 
 import { NOTEBOOK_POLL_MS, notebookQuery } from './use-notebook'
@@ -1194,5 +1195,30 @@ describe('Learning folder: a request dismissed elsewhere', () => {
     expect(api.calls('GET /v1/notebook')).toBe(reads + 1)
     expect(within(failedList() as HTMLElement).getAllByRole('listitem')).toHaveLength(1)
     expect(dismissPhrasal()).toBeEnabled()
+  })
+})
+
+describe('Learning folder in the phone app', () => {
+  afterEach(resetTauri)
+
+  it('the phone has no folder picker', async () => {
+    // The api inside the app keeps the notes in the app's own folder: there is no computer's
+    // folder to browse.
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    await openFolder(api)
+
+    expect(screen.queryByRole('button', { name: 'Browse…' })).not.toBeInTheDocument()
+    expect(automatic()).toBeInTheDocument()
+    expect(
+      api.requests.filter((request) => request.startsWith('GET /v1/notebook/folders')),
+    ).toEqual([])
+  })
+
+  it('the phone on another server keeps the picker, as the client app does', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    await openFolder()
+
+    expect(browseButton()).toBeInTheDocument()
   })
 })

@@ -18,6 +18,7 @@ import {
   inApp,
   localBackend,
   normalizeServer,
+  onPhone,
   reloadApp,
   saveServer,
   savedServer,
@@ -29,8 +30,8 @@ const CHECK_TIMEOUT_MS = 5_000
 /**
  * Where the app finds the tutor. In a browser, the page's own server. In the installed app
  * (desktop or Android), any computer on the network: checked, saved on this device, then the app
- * reloads to use it. The all-in-one app chooses between its own api on this computer and
- * another server.
+ * reloads to use it. The all-in-one and phone apps choose between their own api (on this
+ * computer, or inside the phone app) and another server.
  */
 export function ServerSection() {
   const local = localBackend()
@@ -55,10 +56,14 @@ const STATES: Record<LocalState, string> = {
 type Choice = LocalBackend['choice']
 
 /**
- * The all-in-one app: its own api on this computer, or another server. Switching goes through
- * Tauri, which stops or starts the api here, then the app reloads on the new address.
+ * The all-in-one or phone app: its own api, or another server. Switching goes through Tauri,
+ * which stops or starts the api here, then the app reloads on the new address. The phone's own
+ * api is started by the same command as the computer's.
  */
 function BackendChoice({ local }: { local: LocalBackend }) {
+  const own = onPhone()
+    ? ({ value: 'this_phone', title: 'This phone', name: 'this phone' } as const)
+    : ({ value: 'this_computer', title: 'This computer', name: 'this computer' } as const)
   const [choice, setChoice] = useState<Choice>(local.choice)
   const [switching, setSwitching] = useState(false)
   // Another server being checked or switched to: one switch at a time, or two race in Tauri.
@@ -72,7 +77,7 @@ function BackendChoice({ local }: { local: LocalBackend }) {
     void switchToThisComputer().then(reloadApp, (failure: unknown) => {
       setChoice(local.choice)
       setSwitching(false)
-      setError(`Could not switch to this computer: ${String(failure)}`)
+      setError(`Could not switch to ${own.name}: ${String(failure)}`)
     })
   }
 
@@ -85,12 +90,13 @@ function BackendChoice({ local }: { local: LocalBackend }) {
         onValueChange={(next) => {
           const picked = next as Choice
           setChoice(picked)
-          // This computer has nothing to check: switch at once. Another server needs an address.
-          if (picked === 'this_computer' && local.choice !== 'this_computer') chooseThisComputer()
+          // The app's own api has nothing to check: switch at once. Another server needs an
+          // address.
+          if (picked === own.value && local.choice !== own.value) chooseThisComputer()
         }}
         className="grid gap-2 sm:grid-cols-2"
       >
-        <Option value="this_computer" title="This computer" hint={STATES[local.state]} />
+        <Option value={own.value} title={own.title} hint={STATES[local.state]} />
         <Option
           value="another_server"
           title="Another server"

@@ -1,9 +1,16 @@
-# The Rust api (docs/superpowers/specs/2026-12-10-rust-api-design.md). The Tauri shell stays its
-# own workspace for now: its bundling and CI paths assume `apps/desktop/src-tauri/target`.
+# The Rust api (docs/superpowers/specs/2026-12-10-rust-api-design.md) and the Tauri shell, which
+# links the api as a library on the phone. The api's own command set is
+# `--workspace --exclude voice-tutor-desktop`: it never compiles Tauri.
 [workspace]
 resolver = "3"
-members = ["packages/contracts", "packages/libyaml-events", "packages/os", "services/api"]
-exclude = ["apps/desktop/src-tauri", "packages/unsafe-libyaml"]
+members = [
+    "apps/desktop/src-tauri",
+    "packages/contracts",
+    "packages/libyaml-events",
+    "packages/os",
+    "services/api",
+]
+exclude = ["packages/unsafe-libyaml"]
 
 [workspace.package]
 version = "0.2.0"
@@ -23,6 +30,8 @@ pedantic = { level = "warn", priority = -1 }
 [profile.dev.package.sha2]
 opt-level = 3
 
+# No `panic = "abort"`: the api catches a handler's panic (`app.rs`), and the phone app runs the
+# api in-process, so a panic there must not end the app.
 [profile.release]
 codegen-units = 1
 lto = true

@@ -22,10 +22,12 @@ use crate::container::Container;
 use crate::http::body::PathParams;
 use crate::http::cors::Cors;
 use crate::http::errors::{ApiError, Unhandled, text_response};
+use crate::http::token;
 use crate::http::ws::{self, Conversations};
 use crate::http::{
     health, hosts, learner, library, llm, local, notebook, openapi, speech, static_ui,
 };
+use crate::secret::Secret;
 
 /// What a route does.
 #[derive(Debug, Clone, Copy)]
@@ -223,6 +225,8 @@ struct AppState {
     /// `VT_CORS_ORIGINS`: the origins that may open a conversation's socket.
     cors_origins: Vec<String>,
     conversations: Arc<Conversations>,
+    /// `VT_API_TOKEN`: every request must carry it (the api inside the phone app).
+    token: Option<Secret>,
 }
 
 /// The router the server serves. `local_routes`: mount the local-mode routes (`None`: in local
@@ -255,11 +259,12 @@ pub(crate) fn router_with(
         container,
         local_routes,
         document: serde_json::to_vec(&openapi::document(local_routes)).unwrap_or_default(),
-        cors: Cors::new(&settings.cors_origins),
+        cors: Cors::new(&settings.cors_origins, settings.api_token.is_some()),
         trusted_hosts: settings.local(),
         ui_dir: settings.ui_dir.clone(),
         cors_origins: settings.cors_origins.clone(),
         conversations,
+        token: settings.api_token.clone(),
     };
     axum::Router::new()
         .fallback(dispatch)
@@ -299,6 +304,11 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
             return refused;
         }
     }
+    if let Some(expected) = &state.token
+        && let Some(refused) = without_token(&state.cors, expected, &request)
+    {
+        return refused;
+    }
     // CORS does not apply to WebSockets: the conversation checks the origin itself.
     if ws::is_upgrade(request.headers()) {
         let path = unquote(request.uri().path());
@@ -323,6 +333,33 @@ async fn dispatch(State(state): State<Arc<AppState>>, request: Request) -> Respo
         state.cors.decorate(&headers, &mut response);
     }
     response
+}
+
+/// The 401 for a request without the per-launch token. A CORS preflight needs none: the browser
+/// sends it without credentials, and it only asks which headers the real request may carry. It is
+/// a preflight only as `Cors::preflight` counts one (`OPTIONS` with an `Origin` and an
+/// `Access-Control-Request-Method`), so nothing else reaches the routes without the token.
+fn without_token(cors: &Cors, expected: &Secret, request: &Request) -> Option<Response> {
+    let headers = request.headers();
+    let websocket = ws::is_upgrade(headers);
+    let preflight = !websocket
+        && request.method() == Method::OPTIONS
+        && headers.contains_key(http::header::ORIGIN)
+        && headers.contains_key("access-control-request-method");
+    if preflight || token::allowed(expected, headers, request.uri().query(), websocket) {
+        return None;
+    }
+    let mut refused = token::refused();
+    if websocket {
+        // uvicorn closed a WebSocket's connection after an HTTP answer.
+        refused
+            .headers_mut()
+            .insert(CONNECTION, HeaderValue::from_static("close"));
+    } else {
+        // The UI reads the 401 itself, so the browser must let it see the answer.
+        cors.decorate(headers, &mut refused);
+    }
+    Some(refused)
 }
 
 impl AppState {

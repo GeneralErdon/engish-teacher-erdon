@@ -2,12 +2,11 @@
 //! this computer, watches it, restarts it, and stops it on exit (spec: "Tauri: the local
 //! backend").
 //!
-//! The decisions live in the pure, tested modules (`choice`, `command`, `env`, `health`,
-//! `lifecycle`, `logs`, `port`, `restart`, `state`, `tail`). This file and `process.rs` wire them
-//! into Tauri and a real process tree, so they are excluded from coverage, as `shell.rs` is, and
-//! checked by the real-engine suite and the manual checklist.
+//! The decisions live in the pure, tested modules (`command`, `env`, `health`, `lifecycle`,
+//! `logs`, `port`, `restart`, `tail`, and the shared `backend::{choice, state}`). This file and
+//! `process.rs` wire them into Tauri and a real process tree, so they are excluded from coverage,
+//! as `shell.rs` is, and checked by the real-engine suite and the manual checklist.
 
-pub mod choice;
 pub mod command;
 pub mod env;
 pub mod health;
@@ -16,7 +15,6 @@ pub mod logs;
 pub mod port;
 pub mod process;
 pub mod restart;
-pub mod state;
 pub mod tail;
 
 use std::path::{Path, PathBuf};
@@ -25,15 +23,14 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager as _, Runtime};
 
-use choice::SavedChoice;
+use crate::backend::choice::{self, SavedChoice};
+use crate::backend::state::{Choice, LocalBackend, State};
 use command::ApiCommand;
 use env::ApiPaths;
 use lifecycle::{Lifecycle, OnExit};
 use process::Api;
-use state::{Choice, LocalBackend, State};
 
-/// The event every change of the local backend is announced with.
-pub const EVENT: &str = "local-backend";
+pub use crate::backend::EVENT;
 /// How long the api may take to answer its health check after it starts.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(250);
@@ -108,7 +105,7 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
     };
     let documents = resolver.document_dir().ok();
     let paths = env::api_paths(&data_dir, documents.as_deref(), engines_dir);
-    let saved = choice::load(&choice_file);
+    let saved = choice::load(&choice_file, Choice::ThisComputer);
     let handle = app.handle().clone();
     let shared = Arc::new(Shared {
         emit: Box::new(move |backend| {
@@ -153,6 +150,7 @@ fn backend_of(saved: &SavedChoice, log_dir: &Path) -> LocalBackend {
         server: saved.server.clone(),
         message: None,
         log_dir: log_dir.to_string_lossy().into_owned(),
+        token: None,
     }
 }
 
