@@ -26,7 +26,7 @@ RUN pnpm --filter @voice-tutor/desktop build
 # ---------------------------------------------------------------- build: vt-api and its notices
 # Written out, so that Dependabot reads it; it leaves `rust` alone (.github/dependabot.yml), which
 # moves with rust-toolchain.toml's channel.
-FROM --platform=$BUILDPLATFORM rust:1.99.1-slim-trixie AS build
+FROM --platform=$BUILDPLATFORM rust:1.100.0-slim-trixie AS build
 ARG BUILDARCH
 ARG TARGETARCH
 # The target's triple and, when it is not the build machine's, Debian's cross gcc for it.
