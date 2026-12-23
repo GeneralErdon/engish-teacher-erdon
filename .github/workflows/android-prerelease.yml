@@ -4,6 +4,7 @@
 # release, with docs/android-m<N>-try-this.md as its notes. A tag push runs the workflow file of the
 # tagged commit, so it works from a feature branch.
 #   git tag android-m1 && git push origin android-m1
+# `android-m<N>.<fix>` is a later build of the same milestone, with its own notes.
 name: Android prerelease
 
 on:
@@ -29,8 +30,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           milestone="${TAG#android-m}"
-          if [[ ! "$milestone" =~ ^[0-9]+$ ]]; then
-            echo "::error::A tag android-m<number> is expected, not $TAG"
+          if [[ ! "$milestone" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::A tag android-m<number>[.<fix>] is expected, not $TAG"
             exit 1
           fi
           if [[ ! -f "docs/android-m${milestone}-try-this.md" ]]; then

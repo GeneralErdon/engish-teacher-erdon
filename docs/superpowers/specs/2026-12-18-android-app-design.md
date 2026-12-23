@@ -114,7 +114,20 @@ The maintainer pastes this into the conversation; it fills in "The phone's own n
 
 ### The phone's own numbers
 
-To fill in from the speed check on the Poco X7 Pro.
+From the speed check on the Poco X7 Pro (2412DPC0AG, Android 17, 11312 MB of memory), `android-m2`, 2026-12-23:
+
+| Measure | Result |
+|---|---|
+| Voice, loading | 0.6 s |
+| Voice, first sound | 1.0 s |
+| Voice, time per second spoken | 0.40 s |
+| Recognition, loading | 0.3 s |
+| Recognition of 5.2 s | 0.7 s |
+| App's memory after both | 724 MB |
+
+- The voice is computed 2.5 times faster than it plays, so it needs no other build and no more threads.
+- The memory is over the 500 MB aimed at, and over the laptop's 475 MB. This phone has room for it (6 %); one with 4 GB may not.
+- Of the five sentences read aloud, three kept their mistake. "He have" was tidied into "He has"; "I goed" was heard as "I goled", so a mistake still reached the tutor.
 
 ## Left to the builder
 
@@ -164,3 +177,9 @@ Measured on 2026-12-23 with `packages/device-speech/examples/measure/` on the la
 
 - The memory includes loqui-g2p with both dialects. With the recognizer it is about 475 MB, just under the 500 MB limit: the phone's own number decides.
 - `scripts/device_models.py` changes two things in these files so that RTen can run them: an operator only Microsoft's runtime has, and one sample of a window whose exact zero made all the audio NaN. The script explains both.
+
+### The whistle in `android-m2`
+
+- The maintainer heard a whistle behind every voice: a steady tone at 4800 and 9600 Hz, about 23 dB over the sound around it. Kokoro's export takes the angle of a negative number with an imaginary part of exactly zero as -180 degrees instead of +180. RTen gives that exact zero; the rounding of Microsoft's runtime hides it.
+- `scripts/device_models.py` reorders the inputs of two nodes, which corrects the angle. The tone falls by about 15 dB in the 28 voices, under what Microsoft's runtime leaves, and the voice is about 1.6 dB louder, as it should be.
+- The recognizer heard every sentence right with the whistle in it, so word error rate says nothing about how a voice sounds.

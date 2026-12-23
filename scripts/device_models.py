@@ -226,7 +226,7 @@ SHIPPED = (
         "kokoro/q8f16.onnx",
         "kokoro",
         "onnx/model_q8f16.onnx",
-        "be37a0b068067308219ac15b0f3ab7b748eaab7577337f62214417a9739e3c16",
+        "86c6b85ec428aed04ec2bbf8939dc79085f37877ae2e91308223bb4c51cee1a7",
     ),
     File(
         "moonshine-base/encoder.onnx",
@@ -253,7 +253,7 @@ MEASURED = (
         "kokoro/quantized.onnx",
         "kokoro",
         "onnx/model_quantized.onnx",
-        "175047115c0e41c50d2fc21827b83508ef4353a9bf300a0f6fc7be002347a542",
+        "b84754848aad132d88d7d00e05f1b7d3b051cb616d4bd717fead15fef689747d",
     ),
     File(
         "moonshine-tiny/encoder.onnx",
@@ -277,7 +277,7 @@ MEASURED = (
         "kokoro/f32.onnx",
         "kokoro",
         "onnx/model.onnx",
-        "d8ef3c6f1a94136eec58bc495ed4c5205ecd3b7979bb10c026c2e175a9f9208a",
+        "42bfb526201d91b112b6c473a6e9ef58c4590b514781c60a7ff3d4ffe40c2633",
     ),
     File(
         "kokoro/voices/ef_dora.bin",
@@ -430,9 +430,29 @@ WINDOWS = (
 )
 
 
+def inputs(*names: str) -> bytes:
+    """A node's inputs, as an ONNX file writes them."""
+    paths = [f"/decoder/decoder/generator/{name}_output_0".encode() for name in names]
+    return b"".join(bytes([0x0A, len(path)]) + path for path in paths)
+
+
+# The angle of a negative number is +180 degrees, and -180 only when its imaginary part is under
+# zero. The export asks "over zero?" instead, so an exact zero, which `RTen` gives and the rounding
+# of Microsoft's runtime hides, got -180: a whistle at 4800 and 9600 Hz behind every voice. The
+# same nodes with their inputs in another order ask "under zero?".
+ANGLE = (
+    # imaginary > 0, now 0 > imaginary
+    (inputs("Gather_5", "Constant_20"), inputs("Constant_20", "Gather_5")),
+    # then angle + 180, else angle - 180: now the other way round
+    (inputs("Greater", "Add_1", "Sub"), inputs("Greater", "Sub", "Add_1")),
+)
+
+
 def adapt(kokoro: Path) -> None:
     """Make a Kokoro build run on `RTen`; its size stays the same."""
     model = kokoro.read_bytes().replace(FUSED, STANDARD)
+    for exported, right in ANGLE:
+        model = model.replace(exported, right)
     for number, window in WINDOWS:
         first = struct.pack(number, 1e-5)
         model = model.replace(window, first + window[len(first) :])
