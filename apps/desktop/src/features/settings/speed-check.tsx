@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { useRecorder } from '@/features/practice/use-recorder'
 import { api, fetchClient, type Schemas } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
+import { watchLeaving } from '@/lib/leaving'
 
 type SpeechCheck = Schemas['SpeechCheck']
 
@@ -149,6 +150,9 @@ function ReadSentences({
     frames.current.push(pcm)
     if (frames.current.length === MAX_FRAMES && reading !== undefined) void finish(reading)
   })
+  const { stop } = recorder
+  // Leaving the app turns the microphone off, and what was read so far is dropped.
+  useEffect(() => watchLeaving(() => void stop()), [stop])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string>()
 

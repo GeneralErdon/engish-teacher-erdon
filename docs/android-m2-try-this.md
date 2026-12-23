@@ -11,7 +11,7 @@ Download `voice-tutor-android-m2-arm64.apk` below on the phone and open it. It i
 5. **Leave the app during a call and come back.** The call ends, its note is written, and the microphone stays off until you tap something.
 6. **The microphone button** in the chat: record one message and send it.
 7. **Settings → Voice:** listen to other voices, and change the speed.
-8. **Settings → Voice → Check the speed.** Tap **Copy the result** and send it to me. Reading the 5 sentences is optional, but it helps.
+8. **Settings → Voice → Check the speed.** Tap **Copy the result** and send it to me. Reading the 5 sentences is optional, but it helps. If it asks you to end the conversation right after a call, wait 10 seconds and tap again: the call is still saving its note.
 9. **OpenRouter, if you want:** in Settings → AI provider, add it as an OpenAI-compatible provider, with the address `https://openrouter.ai/api/v1`, your key and a model.
 
 If something fails, send a screenshot and say what you were doing.

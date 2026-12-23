@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+import { openMicrophone } from '@/lib/audio/permission'
 import {
   ANTHROPIC_AT_WORK,
   SPEECH_CHECK,
@@ -21,6 +22,7 @@ import {
   settle,
 } from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
+import { setVisibility } from '@/test/visibility'
 
 vi.mock('@/lib/audio/web-audio-source', async () => {
   const { FakeMicrophone: Microphone } = await import('@/test/fake-audio')
@@ -325,6 +327,125 @@ describe('Read these 5 sentences', () => {
     await read(view, GOED)
 
     expect(view.section.getByText('Mistake lost: (nothing)')).toBeInTheDocument()
+  })
+})
+
+/**
+ * Android's microphone prompt, up until the test answers it: the recording's microphone waits for
+ * it, as `getUserMedia` does on the phone.
+ */
+function microphonePromptUp() {
+  const asking = deferred<MediaStream>()
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: () => asking.promise },
+  })
+  onTestFinished(() => {
+    Reflect.deleteProperty(navigator, 'mediaDevices')
+  })
+  const opening = openMicrophone()
+  FakeMicrophone.opening = opening
+  return {
+    allow: async () => {
+      asking.resolve({ getTracks: () => [] } as unknown as MediaStream)
+      await act(settle)
+    },
+  }
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The learner starts reading `sentence`; the microphone that records it. */
+async function startReading(view: Awaited<ReturnType<typeof openSpeedCheck>>, sentence: string) {
+  await view.user.click(view.section.getByRole('button', { name: `Read: ${sentence}` }))
+  const microphone = FakeMicrophone.current
+  if (!microphone) throw new Error('no microphone')
+  return microphone
+}
+
+describe('Leaving the app while reading a sentence', () => {
+  it('stops the recording at once and sends nothing; back, the sentence reads again', async () => {
+    const api = phoneApi()
+    api.heard = [GOED]
+    const view = await openSpeedCheck(api)
+    await runCheck(view)
+    const microphone = await startReading(view, GOED)
+    await waitFor(() => {
+      expect(microphone.recording).toBe(true)
+    })
+    microphone.speak(50)
+
+    setVisibility('hidden')
+
+    expect(microphone.recording).toBe(false)
+    await act(settle)
+    // Frames late from the microphone send nothing either.
+    microphone.speak(5)
+    await act(settle)
+    expect(api.calls('POST /v1/speech/heard')).toBe(0)
+    expect(api.recordings).toEqual([])
+
+    setVisibility('visible')
+    await act(settle)
+    expect(view.section.getByRole('button', { name: `Read: ${GOED}` })).toBeEnabled()
+    expect(
+      view.section.queryByRole('button', { name: `Stop reading: ${GOED}` }),
+    ).not.toBeInTheDocument()
+    expect(view.section.queryByRole('alert')).not.toBeInTheDocument()
+    expect(api.recordings).toEqual([])
+
+    // Read again: only the new recording is sent.
+    await read(view, GOED, 30)
+    expect(api.recordings.map((recording) => recording.bytes.length)).toEqual([30 * 640])
+    expect(view.section.getByText(`Mistake kept: ${GOED}`)).toBeInTheDocument()
+  })
+
+  it('Android’s microphone prompt hiding the app is not leaving: once allowed, reading goes on', async () => {
+    const api = phoneApi()
+    api.heard = [GOED]
+    const view = await openSpeedCheck(api)
+    await runCheck(view)
+    const prompt = microphonePromptUp()
+    const microphone = await startReading(view, GOED)
+
+    setVisibility('hidden')
+    await prompt.allow()
+    setVisibility('visible')
+    await waitFor(() => {
+      expect(microphone.recording).toBe(true)
+    })
+    // Past the second the app has to come back.
+    await act(() => wait(1_200))
+
+    expect(microphone.recording).toBe(true)
+    microphone.speak(40)
+    await view.user.click(view.section.getByRole('button', { name: `Stop reading: ${GOED}` }))
+    await act(settle)
+    expect(api.recordings.map((recording) => recording.bytes.length)).toEqual([40 * 640])
+  })
+
+  it('still hidden 1 s after the prompt is answered: the learner left, and nothing is sent', async () => {
+    const api = phoneApi()
+    api.heard = [GOED]
+    const view = await openSpeedCheck(api)
+    await runCheck(view)
+    const prompt = microphonePromptUp()
+    const microphone = await startReading(view, GOED)
+    setVisibility('hidden')
+
+    await prompt.allow()
+    await waitFor(() => {
+      expect(microphone.recording).toBe(true)
+    })
+    microphone.speak(20)
+    await act(() => wait(1_200))
+
+    expect(microphone.recording).toBe(false)
+    expect(api.calls('POST /v1/speech/heard')).toBe(0)
+    setVisibility('visible')
+    await act(settle)
+    expect(view.section.getByRole('button', { name: `Read: ${GOED}` })).toBeEnabled()
+    expect(api.recordings).toEqual([])
   })
 })
 
