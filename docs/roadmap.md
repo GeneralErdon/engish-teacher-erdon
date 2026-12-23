@@ -102,9 +102,12 @@ The reason for the Rust api: the Android app runs the same api in-process, so a 
   - [x] The master key wrapped by the Android Keystore; a database it can no longer open is moved aside, the notes kept
   - [x] Settings → Backend on the phone: "This phone" (the api inside) or "Another server"; typed practice through an AI provider's key; leaving the app ends the conversation and writes its note
   - [x] A test APK per milestone, as a GitHub prerelease (tag `android-m<N>`, [what to try](android-m1-try-this.md))
-- [ ] Milestone 2: measure the small speech recognizers on the phone and pick one
-- [ ] Milestone 3: Kokoro for the voice and the chosen recognizer on the phone, with a speed check; never a big model download by default
-- [ ] Milestone 4: end-to-end tests on an Android emulator in CI, and the docs
+- [ ] Milestone 2, live calls on the phone (first priority, 2026-12-21): Kokoro for the voice and a small recognizer, both inside the APK; the conversation through an AI provider's key (Gemini, OpenRouter and others)
+  - [x] The small speech recognizers measured: Moonshine base (int8), which keeps the most mistakes in the memory a phone has
+  - [x] Kokoro and Moonshine on the phone, the Call button, and the speed check
+  - [ ] Tried on a real phone, and its speed recorded
+- [ ] Milestone 3: end-to-end tests on an Android emulator in CI, and the docs
+- [ ] Last, much later: a small chat model (such as Gemma) running on the phone
 
 ## Later / maybe
 - Python 3.15 once torch, onnxruntime and ctranslate2 publish cp315 wheels (one-line change: `.python-version` + `requires-python`)

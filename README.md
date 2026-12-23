@@ -213,7 +213,7 @@ Adding dependencies, code conventions, testing strategy and typing rules: [docs/
 |---|---|---|
 | Windows | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-windows-x64.msi) | [Installer (.exe)](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-windows-x64-setup.exe) · [.msi](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-windows-x64.msi) |
 | Linux | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-linux-x86_64.rpm) | [.AppImage](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-x86_64.AppImage) · [.deb](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-amd64.deb) · [.rpm](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-client-linux-x86_64.rpm) |
-| Android (arm64) | — | [.apk](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) |
+| Android (arm64) | From the next release; [test builds](docs/android-m2-try-this.md) until then | [.apk](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) |
 
 The latest release, v0.1.0, predates the all-in-one app and holds the client only: these links give both flavours from the next release.
 
@@ -221,7 +221,7 @@ The latest release, v0.1.0, predates the all-in-one app and holds the client onl
 - **All-in-one** (`voice-tutor`, the main download): install it, open it and talk, with no Docker, no terminal and no settings to fill in first. The app starts the backend itself: the api (one small binary), llama.cpp for the chat model and the tutor's voice (Kokoro), and whisper.cpp for speech recognition, on your GPU through Vulkan or on the CPU. Its first launch shows your computer's GPU, RAM and free disk, recommends a chat model on this computer or an API ([how it decides](docs/hardware.md#what-the-first-run-recommends)), and downloads the voice models (about 0.5 GB) and, if you keep the chat on your computer, a chat model (0.8 to 7 GB), with progress. After that it works offline when the chat model is local. Closing the window stops everything it started. **Settings → Backend** can still point it at another server.
 - **Client** (`voice-tutor Client`): the window and the UI only, for a computer too light for the models. It connects to a voice-tutor server on your network, set in **Settings → Backend**.
 
-Both install side by side. Phones are clients only. Linux and Windows for now; macOS later ([why and how](docs/architecture.md#distribution)).
+Both install side by side. The Android app runs the api inside itself, so it needs no computer. Linux and Windows for now; macOS later ([why and how](docs/architecture.md#distribution)).
 
 The installers are not code-signed yet, so Windows SmartScreen asks for confirmation. To try a branch between releases, build it on GitHub's machines: `gh workflow run apps.yml --ref <branch>` (or **Run workflow** on the [Apps workflow](https://github.com/GeneralErdon/engish-teacher-erdon/actions/workflows/apps.yml)), then download the apps from the run's **Artifacts** (signed in to GitHub, kept 30 days).
 
@@ -234,7 +234,9 @@ just bundle-client    # the client app
 
 Output goes to `target/release/bundle/`: `.deb`, `.rpm` and `.AppImage` on Linux; `.msi` and `.exe` (NSIS) on Windows. The client talks to the backend at `http://localhost:8080` by default, so start it with Docker or `just dev-api` first. To use a backend on another computer of your network, set its address in **Settings → Backend** (the app checks it before switching) and run the api there with `just dev-api 0.0.0.0`: it then listens on the network, which has no login, so only do it on networks you trust.
 
-**On an Android phone:**
+**On an Android phone, on its own** (test builds, on the [Releases](https://github.com/GeneralErdon/engish-teacher-erdon/releases) page as `android-m<N>`): the tutor's voice and the speech recognition run on the phone, and the conversation goes through your AI provider's key. [What to try](docs/android-m2-try-this.md).
+
+**On an Android phone, with your computer's backend:**
 
 1. On the computer: `just voice` once, then `just dev-api 0.0.0.0`, so the api listens on your network (no login: trusted networks only).
 2. On the phone: download the [`.apk`](https://github.com/GeneralErdon/engish-teacher-erdon/releases/latest/download/voice-tutor-android-arm64.apk) and open it. Android asks to allow installing apps from that source, the first time.
