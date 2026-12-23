@@ -1070,6 +1070,7 @@ async fn a_store_that_cannot_be_read_is_a_storage_error() {
         let (service, defaults) = match mode {
             SpeechMode::Services => (fakes.service(), speech_defaults()),
             SpeechMode::Local => (fakes.local(), local_defaults()),
+            SpeechMode::Device => unreachable!("the phone's speech has a suite of its own"),
         };
         fakes.repository.fail_loads(true);
 
@@ -1114,6 +1115,7 @@ async fn a_save_that_changes_the_gpu_model_tells_the_engines() {
                 speech_defaults(),
                 MEDIUM_Q5,
             ),
+            SpeechMode::Device => unreachable!("the phone has no whisper.cpp"),
         };
         fakes.installed.add(other);
         let other_model = with(&defaults, |s| s.stt_gpu_model = other.to_owned());
@@ -1488,6 +1490,7 @@ async fn a_gpu_model_that_does_not_load_is_logged() {
                 deps.defaults = with(&speech_defaults(), |s| s.stt_engine = SttEngine::Whispercpp);
             }),
             SpeechMode::Local => fakes.local(),
+            SpeechMode::Device => unreachable!("the phone has no whisper.cpp"),
         };
         fakes.installed.add(SMALL_Q8);
         fakes.gpu.set_load_error(Some(load_failed()));

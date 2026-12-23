@@ -8,6 +8,8 @@ import type { VoiceDetector, VoiceDetectorEvents } from '@/lib/audio/vad'
 export class FakeMicrophone implements AudioSource {
   static current: FakeMicrophone | undefined
   static failWith: Error | undefined
+  /** When set, `start()` waits for it (Android asks for the microphone), and fails with it. */
+  static opening: Promise<unknown> | undefined
 
   recording = false
   private onFrame: ((pcm: ArrayBuffer) => void) | undefined
@@ -17,6 +19,12 @@ export class FakeMicrophone implements AudioSource {
   }
 
   start(onFrame: (pcm: ArrayBuffer) => void): Promise<void> {
+    const opening = FakeMicrophone.opening
+    if (opening) return opening.then(() => this.open(onFrame))
+    return this.open(onFrame)
+  }
+
+  private open(onFrame: (pcm: ArrayBuffer) => void): Promise<void> {
     if (FakeMicrophone.failWith) return Promise.reject(FakeMicrophone.failWith)
     this.onFrame = onFrame
     this.recording = true
@@ -40,6 +48,7 @@ export class FakeMicrophone implements AudioSource {
   static reset() {
     FakeMicrophone.current = undefined
     FakeMicrophone.failWith = undefined
+    FakeMicrophone.opening = undefined
   }
 }
 

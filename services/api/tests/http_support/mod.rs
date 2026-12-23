@@ -679,6 +679,7 @@ pub fn container_with(
         system: None,
         setup: None,
         local_models: None,
+        speech_check: None,
     }
 }
 

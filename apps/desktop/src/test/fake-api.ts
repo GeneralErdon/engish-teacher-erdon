@@ -547,6 +547,103 @@ export const KOKORO_VOICES: Schemas['Voice'][] = [
   { id: 'bm_george', name: 'bm_george', accent: 'british', gender: 'male' },
 ]
 
+// ------------------------------------------------------------ the phone app (device mode)
+
+/** The phone's recognizer, inside the api (`vt_device_speech::hearing::RECOGNIZER_ID`). */
+export const DEVICE_RECOGNIZER = 'device/moonshine-base'
+/** The phone's voice, inside the api (`vt_device_speech::voice::KOKORO_ID`). */
+export const DEVICE_VOICE = 'device/kokoro'
+
+/**
+ * `GET /v1/speech/models` on the phone (`SpeechMode::Device`): its two models, which come with the
+ * app, installed and in use; no engines, nothing to download or remove.
+ */
+export const DEVICE_SPEECH_MODELS: Schemas['SpeechModels'] = {
+  mode: 'device',
+  recognition_manageable: false,
+  voice_manageable: false,
+  engines: [],
+  last_error: null,
+  models: [
+    entry({
+      key: 'moonshine-base',
+      kind: 'recognition',
+      model_id: DEVICE_RECOGNIZER,
+      label: 'Moonshine base (English)',
+      hint: 'Your voice never leaves this phone',
+      approx_mb: 63,
+      state: 'installed',
+      default: true,
+      selected: true,
+    }),
+    entry({
+      key: 'kokoro',
+      kind: 'voice',
+      model_id: DEVICE_VOICE,
+      label: 'Kokoro',
+      hint: 'Natural; American and British voices, on this phone',
+      approx_mb: 86,
+      state: 'installed',
+      default: true,
+      selected: true,
+    }),
+  ],
+}
+
+/** `GET /v1/speech/settings` on the phone before anything is saved. */
+export const DEVICE_SPEECH_SETTINGS: Schemas['SpeechSettingsView'] = {
+  stt_model: DEVICE_RECOGNIZER,
+  stt_engine: 'openai',
+  stt_gpu_model: STT_GPU_DEFAULT,
+  tts_model: DEVICE_VOICE,
+  tts_voice: 'af_heart',
+  tts_speed: 0.95,
+  max_turn_s: 120,
+  source: 'environment',
+  missing: [],
+  pending: [],
+}
+
+/** `GET /v1/speech/status` on the phone: both ready, at no address (they run inside the api). */
+export const DEVICE_SPEECH_STATUS: Schemas['SpeechStatus'] = {
+  recognition: {
+    base_url: '',
+    model: DEVICE_RECOGNIZER,
+    reachable: true,
+    model_ready: true,
+    detail: null,
+  },
+  recognition_engine: 'openai',
+  synthesis: {
+    base_url: '',
+    model: DEVICE_VOICE,
+    reachable: true,
+    model_ready: true,
+    detail: null,
+  },
+}
+
+/** `POST /v1/speech/check`: what the phone's speed check measured. */
+export const SPEECH_CHECK: Schemas['SpeechCheck'] = {
+  voice_load_ms: 1840,
+  first_audio_ms: 730,
+  voice_real_time_factor: 0.42,
+  recognition_load_ms: 960,
+  recognition_ms: 1270,
+  clip_s: 5.2,
+  heard: 'The quick brown fox jumps over the lazy dog.',
+  resident_mb: 412,
+}
+
+/** The api's speech on the phone: `api` with the phone's models, settings, status and voices. */
+export function onDeviceSpeech(api: FakeApi): FakeApi {
+  api.speechModels = structuredClone(DEVICE_SPEECH_MODELS)
+  api.speechSettings = structuredClone(DEVICE_SPEECH_SETTINGS)
+  api.speech = structuredClone(DEVICE_SPEECH_STATUS)
+  api.voices = structuredClone(VOICES)
+  return api
+}
+
 /** `VT_NOTES_DIR` in the Compose defaults: the learning folder until another one is saved. */
 export const NOTES_DIR = '/data/notes'
 
@@ -793,6 +890,10 @@ interface Overrides {
   speechModels?: Reply
   voices?: Reply
   preview?: Reply
+  /** `POST /v1/speech/check` (the phone's speed check) */
+  speechCheck?: Reply
+  /** `POST /v1/speech/heard` (the phone's "Read these 5 sentences") */
+  heard?: Reply
   /** `GET /v1/notebook` */
   notebook?: Reply
   /** `PUT /v1/notebook` */
@@ -855,6 +956,12 @@ export interface FakeApi {
   speechSettings: Schemas['SpeechSettingsView']
   speechModels: Schemas['SpeechModels']
   voices: Schemas['Voice'][]
+  /** What `POST /v1/speech/check` answers on the phone. */
+  speechCheck: Schemas['SpeechCheck']
+  /** What `POST /v1/speech/heard` answers on the phone, one recording after another. */
+  heard: string[]
+  /** Each recording `POST /v1/speech/heard` got: its content type and its bytes. */
+  recordings: { type: string | null; bytes: Uint8Array }[]
   /** Keys of downloads the fake moves on with every poll of the catalogue. */
   advancing: Set<string>
   /** What `GET /v1/notebook` answers; saving and dismissing change it as the api would. */
@@ -1764,6 +1871,9 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
     },
     speechModels: structuredClone(SPEECH_MODELS),
     voices: structuredClone(VOICES),
+    speechCheck: structuredClone(SPEECH_CHECK),
+    heard: [],
+    recordings: [],
     advancing: new Set(),
     notebook: structuredClone(NOTEBOOK),
     unusableFolders: new Set(),
@@ -2528,6 +2638,20 @@ export function fakeApi(overrides: Overrides = {}): FakeApi {
           overrides.preview,
           () => new Response(new Blob(['RIFF']), { headers: { 'Content-Type': 'audio/wav' } }),
         )
+      case 'POST /v1/speech/check':
+        return reply(request, body, overrides.speechCheck, () =>
+          // Only the phone's api has the route.
+          api.speechModels.mode === 'device' ? json(api.speechCheck) : problem(404, 'Not Found'),
+        )
+      case 'POST /v1/speech/heard': {
+        const bytes = new Uint8Array(await request.clone().arrayBuffer())
+        api.recordings.push({ type: request.headers.get('Content-Type'), bytes })
+        return reply(request, body, overrides.heard, () =>
+          api.speechModels.mode === 'device'
+            ? json({ text: api.heard.shift() ?? '' } satisfies Schemas['HeardSpeech'])
+            : problem(404, 'Not Found'),
+        )
+      }
       case 'GET /v1/notebook':
         return reply(request, body, overrides.notebook, () => json(api.notebook))
       case 'PUT /v1/notebook':

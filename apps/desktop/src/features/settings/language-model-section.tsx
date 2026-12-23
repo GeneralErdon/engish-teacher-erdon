@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
-import { localBackend } from '@/lib/platform'
+import { localBackend, onThisPhone } from '@/lib/platform'
 
 import { LocalModelsBlock } from './local-models-block'
 import { ProvidersBlock } from './providers-block'
@@ -38,7 +38,11 @@ export function LanguageModelSettings({
         onSuccess: (restored) => {
           setSettings(restored)
           setResets((count) => count + 1)
-          setNotice('Back to the defaults from the environment. Saved keys were deleted.')
+          setNotice(
+            onThisPhone()
+              ? 'Your providers and their keys were deleted.'
+              : 'Back to the defaults from the environment. Saved keys were deleted.',
+          )
         },
       },
     )
@@ -103,7 +107,7 @@ export function LanguageModelSettings({
             <ListRestart /> Reset to defaults
           </Button>
         )}
-        {settings.source === 'environment' && (
+        {settings.source === 'environment' && !onThisPhone() && (
           <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
             <RotateCcw className="size-3" aria-hidden="true" />
             Using the defaults from the environment (<code>VT_LLM_*</code>) until you save.

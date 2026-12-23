@@ -18,7 +18,7 @@ literal_enum! {
 }
 
 literal_enum! {
-    pub enum SpeechMode { Services = "services", Local = "local" }
+    pub enum SpeechMode { Services = "services", Local = "local", Device = "device" }
 }
 
 literal_enum! {
@@ -150,7 +150,8 @@ pub struct SpeechModels {
     /// The last failed download, until the next one starts.
     pub last_error: Option<String>,
     /// `local`: the all-in-one app, where whisper.cpp and Kokoro run on this computer and the only
-    /// engine is `whispercpp`. `services`: Speaches and whisper.cpp as separate servers.
+    /// engine is `whispercpp`. `device`: the phone app, whose two models run inside the api and come
+    /// with the app. `services`: Speaches and whisper.cpp as separate servers.
     #[serde(default = "services_mode")]
     pub mode: SpeechMode,
 }
@@ -182,6 +183,31 @@ pub struct VoicePreview {
     pub model: String,
     pub voice: String,
     pub speed: f64,
+}
+
+/// `POST /v1/speech/check`: how fast the phone speaks and listens, both models freshly loaded.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpeechCheck {
+    pub voice_load_ms: i64,
+    /// From the text to the first sound.
+    pub first_audio_ms: i64,
+    /// Time to speak, over the length of what was said: under 1 keeps up.
+    pub voice_real_time_factor: f64,
+    pub recognition_load_ms: i64,
+    pub recognition_ms: i64,
+    /// Length of what was said and then recognized.
+    pub clip_s: f64,
+    pub heard: String,
+    /// The app's memory with both models loaded, when the system tells.
+    pub resident_mb: Option<i64>,
+}
+
+/// `POST /v1/speech/heard`: what the recognizer made of a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeardSpeech {
+    pub text: String,
 }
 
 mod validation {

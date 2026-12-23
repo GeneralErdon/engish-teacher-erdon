@@ -38,18 +38,26 @@ export function useRecorder(onFrame: (pcm: ArrayBuffer) => void) {
         frameHandler.current(pcm)
         if (++frames % LEVEL_EVERY_FRAMES === 0) setMeter(level(pcm))
       })
+      // Stopped while the microphone was opening (the learner left the app): it closes again.
+      if (source.current !== next) {
+        await next.stop()
+        return
+      }
       setState('recording')
     } catch (failure) {
+      if (source.current !== next) return
       source.current = null
       setState('idle')
       setError(microphoneError(failure))
     }
   }, [])
 
-  // Never leave the microphone on after leaving the page.
+  // Never leave the microphone on after leaving the page, one still opening included (`start`).
   useEffect(
     () => () => {
-      void source.current?.stop()
+      const current = source.current
+      source.current = null
+      void current?.stop()
     },
     [],
   )

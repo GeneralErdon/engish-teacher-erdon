@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { RealTimeVADOptions } from '@ricky0123/vad-web'
 
+import { fakeStream } from '@/test/fake-browser-audio'
+
 import { createVoiceDetector, toPcm16Frames, VAD_ASSETS, type VoiceDetectorEvents } from './vad'
 
 const micVad = {
@@ -32,7 +34,7 @@ function events(): VoiceDetectorEvents & Record<string, ReturnType<typeof vi.fn>
 }
 
 const getUserMedia = vi.fn<(constraints: MediaStreamConstraints) => Promise<MediaStream>>(() =>
-  Promise.resolve({} as MediaStream),
+  Promise.resolve(fakeStream().stream),
 )
 
 afterEach(() => {

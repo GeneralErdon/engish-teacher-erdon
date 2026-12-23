@@ -1,3 +1,5 @@
+import { onPhone } from '@/lib/platform'
+
 /**
  * Where microphone audio comes from. The web implementation works in browsers, WebView2 and
  * WebKitGTK; a native (Rust) source can replace it if a webview cannot capture.
@@ -25,7 +27,9 @@ export function level(pcm: ArrayBuffer): number {
 export function microphoneError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
   if (name === 'NotAllowedError') {
-    return 'Microphone access was denied. Allow it in your browser or system settings.'
+    return onPhone()
+      ? 'Microphone access was denied. Allow it in Android’s settings: Apps → voice-tutor → Permissions.'
+      : 'Microphone access was denied. Allow it in your browser or system settings.'
   }
   if (name === 'NotFoundError') return 'No microphone was found.'
   const detail = error instanceof Error ? error.message : String(error)

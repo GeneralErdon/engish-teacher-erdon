@@ -77,6 +77,8 @@ enum Handler {
     Voices,
     PreviewVoice,
     SpeechStatus,
+    CheckSpeech,
+    HearSpeech,
 }
 
 impl Handler {
@@ -100,7 +102,7 @@ impl Handler {
 /// health, LLM, local-mode (when mounted), learner, library, notebook and speech routers), with
 /// its methods: the first route whose path matches names the methods of a 405. The document is a plain Starlette route, which answers HEAD with GET;
 /// `FastAPI`'s own routes answer only their method.
-const TABLE: [(&[Method], &str, Handler); 45] = [
+const TABLE: [(&[Method], &str, Handler); 47] = [
     (
         &[Method::GET, Method::HEAD],
         "/openapi.json",
@@ -210,6 +212,8 @@ const TABLE: [(&[Method], &str, Handler); 45] = [
     (&[Method::GET], "/v1/speech/voices", Handler::Voices),
     (&[Method::POST], "/v1/speech/preview", Handler::PreviewVoice),
     (&[Method::GET], "/v1/speech/status", Handler::SpeechStatus),
+    (&[Method::POST], "/v1/speech/check", Handler::CheckSpeech),
+    (&[Method::POST], "/v1/speech/heard", Handler::HearSpeech),
 ];
 
 struct AppState {
@@ -524,6 +528,12 @@ async fn call(
         Handler::Voices => speech::get_voices(container, request.uri().query()).await,
         Handler::PreviewVoice => speech::preview_voice(container, request).await,
         Handler::SpeechStatus => speech::speech_status(container).await,
+        Handler::CheckSpeech => {
+            speech::check_speech(container, state.conversations.any_open()).await
+        }
+        Handler::HearSpeech => {
+            speech::hear_speech(container, state.conversations.any_open(), request).await
+        }
     }
 }
 

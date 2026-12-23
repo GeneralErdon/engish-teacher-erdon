@@ -6,8 +6,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use vt_api::config::LogLevel;
+use vt_api::container::Overrides;
 use vt_api::logs::LogGuard;
 use vt_api::server::RunningApi;
+use vt_device_speech::ModelSource;
+use vt_device_speech::models::device_speech;
 
 use crate::backend::choice::{self, SavedChoice};
 use crate::backend::state::{Choice, LocalBackend, State};
@@ -31,6 +34,7 @@ pub struct EmbeddedManager {
     choice_file: PathBuf,
     vault: Arc<dyn KeyVault>,
     emit: Box<dyn Fn(&LocalBackend) + Send + Sync>,
+    models: Arc<dyn ModelSource>,
     backend: Mutex<LocalBackend>,
     /// The running api. Held for a whole switch: a start never overlaps the stop before it.
     api: tokio::sync::Mutex<Option<RunningApi>>,
@@ -38,7 +42,7 @@ pub struct EmbeddedManager {
 
 impl EmbeddedManager {
     /// The manager for the data folder `data_dir` and the saved choice in `choice_file`; `emit`
-    /// tells the UI each change. Until [`start`](Self::start) runs, "This phone" reads as
+    /// tells the UI each change. The api speaks and listens with `models`. Until [`start`](Self::start) runs, "This phone" reads as
     /// starting, since it is about to.
     #[must_use]
     pub fn new(
@@ -46,6 +50,7 @@ impl EmbeddedManager {
         choice_file: PathBuf,
         vault: Arc<dyn KeyVault>,
         emit: Box<dyn Fn(&LocalBackend) + Send + Sync>,
+        models: Arc<dyn ModelSource>,
     ) -> Self {
         let saved = saved_choice(&choice_file);
         let backend = LocalBackend {
@@ -66,6 +71,7 @@ impl EmbeddedManager {
             choice_file,
             vault,
             emit,
+            models,
             backend: Mutex::new(backend),
             api: tokio::sync::Mutex::new(None),
         }
@@ -180,7 +186,11 @@ impl EmbeddedManager {
         let token = key::new_token();
         let shown = token.expose().to_owned();
         let settings = embedded_settings(&self.data_dir, master.into_key(), token);
-        let running = vt_api::server::start(settings)
+        let overrides = Overrides {
+            device_speech: Some(device_speech(&self.models)),
+            ..Overrides::default()
+        };
+        let running = vt_api::server::start_with(settings, overrides)
             .await
             .map_err(|error| format!("The tutor could not start: {error}"))?;
         Ok(Launched {

@@ -104,6 +104,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
+    // The speech models: they hardly compress, and are read faster as they are.
+    androidResources {
+        noCompress += "onnx"
+    }
     buildFeatures {
         buildConfig = true
     }

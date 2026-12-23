@@ -1,3 +1,4 @@
+import { openMicrophone } from './permission'
 import { rms } from './source'
 
 /** Where vite.config.ts serves the worklet, the Silero model and ONNX Runtime. */
@@ -43,6 +44,10 @@ export function toPcm16Frames(audio: Float32Array): ArrayBuffer[] {
   return frames
 }
 
+/**
+ * The learner's voice, turn by turn. MicVAD neither expects a call while another one runs nor
+ * closes a microphone that opens after `destroy`, so both are seen to here.
+ */
 export async function createVoiceDetector(events: VoiceDetectorEvents): Promise<VoiceDetector> {
   // Undefined outside secure contexts: the microphone needs HTTPS or localhost.
   if (!(navigator.mediaDevices as MediaDevices | undefined)) {
@@ -50,6 +55,17 @@ export async function createVoiceDetector(events: VoiceDetectorEvents): Promise<
   }
   // Loaded on first call only: ONNX Runtime and the model are megabytes the chat never needs.
   const { MicVAD } = await import('@ricky0123/vad-web')
+  let destroyed = false
+  let microphone: MediaStream | undefined
+  const release = () => {
+    for (const track of microphone?.getTracks() ?? []) track.stop()
+  }
+  const open = async () => {
+    microphone = await openMicrophone()
+    // Destroyed while it was opening. MicVAD still gets it, silent, to finish and clean up.
+    if (destroyed) release()
+    return microphone
+  }
   const vad = await MicVAD.new({
     model: 'v5',
     baseAssetPath: VAD_ASSETS,
@@ -62,31 +78,45 @@ export async function createVoiceDetector(events: VoiceDetectorEvents): Promise<
     startOnLoad: false,
     // No sample rate here: Firefox and WebKit refuse to connect a microphone at another rate than
     // the AudioContext's. The worklet resamples to 16 kHz itself.
-    getStream: () =>
-      navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      }),
-    onSpeechStart: events.onSpeechStart,
-    onSpeechRealStart: events.onSpeechConfirmed,
-    onSpeechEnd: (audio) => {
-      events.onSpeechEnd(toPcm16Frames(audio))
+    getStream: open,
+    resumeStream: open,
+    onSpeechStart: () => {
+      if (!destroyed) events.onSpeechStart()
     },
-    onVADMisfire: events.onMisfire,
+    onSpeechRealStart: () => {
+      if (!destroyed) events.onSpeechConfirmed()
+    },
+    onSpeechEnd: (audio) => {
+      if (!destroyed) events.onSpeechEnd(toPcm16Frames(audio))
+    },
+    onVADMisfire: () => {
+      if (!destroyed) events.onMisfire()
+    },
     onFrameProcessed: (_probabilities, frame) => {
-      events.onLevel(rms(frame))
+      if (!destroyed) events.onLevel(rms(frame))
     },
   })
+  let running: Promise<unknown> = Promise.resolve()
+  /** One call at a time, whether or not the one before it worked. */
+  const next = (call: () => Promise<void>) => {
+    const done = running.then(call, call)
+    running = done
+    return done
+  }
   return {
-    start: () => vad.start(),
-    pause: () => vad.pause(),
+    start: () =>
+      next(async () => {
+        if (!destroyed) await vad.start()
+      }),
+    pause: () => next(() => vad.pause()),
     setStrict: (strict) => {
       vad.setOptions(strict ? STRICT : NORMAL)
     },
-    destroy: () => vad.destroy(),
+    destroy: () => {
+      destroyed = true
+      release()
+      // MicVAD refuses to be destroyed when its microphone never opened: nothing is on then.
+      return next(() => vad.destroy()).catch(() => undefined)
+    },
   }
 }

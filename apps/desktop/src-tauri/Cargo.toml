@@ -32,6 +32,7 @@ embedded-backend = [
     "dep:serde_json",
     "dep:tokio",
     "dep:vt-api",
+    "dep:vt-device-speech",
     "dep:vt-os",
     "dep:ring",
     "dep:base64",
@@ -50,8 +51,9 @@ process-wrap = { version = "=10.0.1", optional = true, default-features = false,
 tokio = { version = "=1.54.1", optional = true, features = ["process", "sync", "time"] }
 # A second launch focuses the running window instead of starting a second api.
 tauri-plugin-single-instance = { version = "=2.5.5", optional = true }
-# The phone's api, linked in (embedded-backend), and its JNI calls.
+# The phone's api, linked in (embedded-backend), its speech models' engine and its JNI calls.
 vt-api = { path = "../../../services/api", optional = true }
+vt-device-speech = { path = "../../../packages/device-speech", optional = true }
 vt-os = { path = "../../../packages/os", optional = true }
 # The phone's master key and per-launch token: random bytes, base64.
 ring = { version = "=0.17.14", optional = true }

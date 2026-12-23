@@ -2,6 +2,12 @@
 //! the app (`EmbeddedManager`), with a fake Keystore (`KeyVault`), over real loopback sockets.
 //! A stand-in OpenAI-compatible provider (wiremock) answers the conversation.
 //!
+//! Its speech (milestone 2, Task 6) runs inside the api, with the models the app carries: here an
+//! empty folder that counts every read ([`Models`]). No test here has the models themselves
+//! (`packages/device-speech/tests/real_models.rs` does): they check that nothing is read at the
+//! start, that the api says `device` with both models ready, and that a missing model fails the
+//! voice turn readably while typed turns go on.
+//!
 //! The api's logger is installed once per process by the first start, so no test here reads
 //! `api.log`: which test's folder holds it depends on the order they run in.
 
@@ -10,6 +16,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -22,6 +29,9 @@ use voice_tutor_lib::backend::choice::{self, SavedChoice};
 use voice_tutor_lib::backend::state::{Choice, LocalBackend, State};
 use voice_tutor_lib::embedded::key::KeyVault;
 use voice_tutor_lib::embedded::manager::EmbeddedManager;
+use vt_device_speech::hearing::RECOGNIZER_ID;
+use vt_device_speech::voice::{KOKORO_ID, VOICES};
+use vt_device_speech::{Folder, ModelSource};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -93,6 +103,40 @@ impl KeyVault for BrokenVault {
     }
 }
 
+// ---------------------------------------------------------------- the models the app carries
+
+/// A folder of models (empty unless a test puts files in it), and every name read from it.
+struct Models {
+    folder: Folder,
+    read: Mutex<Vec<String>>,
+}
+
+impl Models {
+    fn in_folder(folder: PathBuf) -> Arc<Self> {
+        Arc::new(Self {
+            folder: Folder(folder),
+            read: Mutex::default(),
+        })
+    }
+
+    fn read(&self) -> Vec<String> {
+        self.read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl ModelSource for Models {
+    fn read(&self, name: &str) -> io::Result<Vec<u8>> {
+        self.read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(name.to_owned());
+        self.folder.read(name)
+    }
+}
+
 // ---------------------------------------------------------------- the phone
 
 /// One app's embedded backend in a folder of its own, with every state it announced.
@@ -100,6 +144,8 @@ struct Phone {
     _folder: TempDir,
     data_dir: PathBuf,
     choice_file: PathBuf,
+    /// The speech models the app carries: none.
+    models: Arc<Models>,
     manager: EmbeddedManager,
     emitted: Arc<Mutex<Vec<LocalBackend>>>,
 }
@@ -116,11 +162,13 @@ impl Phone {
         let data_dir = folder.path().join(data);
         let choice_file = folder.path().join("config").join("backend.json");
         prepare(&data_dir, &choice_file);
-        let (manager, emitted) = manager(&data_dir, &choice_file, vault);
+        let models = Models::in_folder(folder.path().join("models"));
+        let (manager, emitted) = manager(&data_dir, &choice_file, vault, &models);
         Self {
             _folder: folder,
             data_dir,
             choice_file,
+            models,
             manager,
             emitted,
         }
@@ -153,6 +201,7 @@ fn manager(
     data_dir: &Path,
     choice_file: &Path,
     vault: Arc<dyn KeyVault>,
+    models: &Arc<Models>,
 ) -> (EmbeddedManager, Arc<Mutex<Vec<LocalBackend>>>) {
     let emitted = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&emitted);
@@ -166,6 +215,7 @@ fn manager(
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(backend.clone());
         }),
+        Arc::clone(models) as Arc<dyn ModelSource>,
     );
     (manager, emitted)
 }
@@ -668,7 +718,12 @@ async fn a_replaced_key_is_told_to_the_learner() {
 
     // The Keystore lost its key (a reinstall): the same data, a fresh choice.
     let fresh_choice = phone.choice_file.with_file_name("fresh.json");
-    let (relaunched, _) = manager(&phone.data_dir, &fresh_choice, Arc::new(LostVault));
+    let (relaunched, _) = manager(
+        &phone.data_dir,
+        &fresh_choice,
+        Arc::new(LostVault),
+        &phone.models,
+    );
     relaunched.start().await;
 
     let current = relaunched.current();
@@ -961,5 +1016,264 @@ async fn a_data_folder_with_spaces_accents_and_percents_holds_the_database() {
             .expect("the note is in the data folder's learning folder"),
         NOTE
     );
+    phone.stop().await;
+}
+
+// ---------------------------------------------------------------- speech on the phone
+
+/// Words no message on the phone says: the desktop's speech servers, how to start them, and what
+/// a crash or the system's errors look like.
+const NOT_FOR_A_LEARNER: [&str; 9] = [
+    "speaches",
+    "whisper.cpp",
+    "docker",
+    "`just",
+    "vt_",
+    "panicked",
+    "joinerror",
+    "os {",
+    "backtrace",
+];
+
+fn assert_readable(message: &str) {
+    assert!(!message.trim().is_empty(), "an empty message");
+    let lower = message.to_lowercase();
+    for word in NOT_FOR_A_LEARNER {
+        assert!(!lower.contains(word), "{word:?} in {message:?}");
+    }
+}
+
+/// Gives the conversation's tasks to `provider`, with [`API_KEY`].
+async fn use_stand_in(url: &str, token: &str, provider: &MockServer) {
+    let id = save_provider(url, token, "Stand-in", &format!("{}/v1", provider.uri())).await;
+    for task in ["conversation", "corrections", "notes"] {
+        let assigned = request(
+            "PUT",
+            &format!("{url}/v1/llm/tasks/{task}"),
+            Some(token),
+            Some(&json!({"provider_id": id, "model": "m"})),
+        )
+        .await;
+        assert_eq!(assigned.status, 200, "{task}: {}", assigned.body);
+    }
+}
+
+/// Half a second of a 440 Hz tone at a third of full scale, as 16 kHz PCM16: a voice to the
+/// recognizer, which skips silence without loading anything.
+fn half_a_second_of_voice() -> Vec<u8> {
+    (0..8_000_u16)
+        .flat_map(|at| {
+            let phase = f64::from(at) * 440.0 * std::f64::consts::TAU / 16_000.0;
+            #[allow(clippy::cast_possible_truncation, reason = "within 16 bits")]
+            let sample = (phase.sin() * 10_000.0) as i16;
+            sample.to_le_bytes()
+        })
+        .collect()
+}
+
+/// The events of one turn, up to its `turn.metrics`, or up to the error that ends it when
+/// `until_error` names that error's code.
+async fn turn_events(socket: &mut Socket, until_error: Option<&str>) -> Vec<Value> {
+    let mut events = Vec::new();
+    loop {
+        let event = next_event(socket)
+            .await
+            .unwrap_or_else(|| panic!("the socket closed mid-turn after {events:?}"));
+        let done = kind(&event) == "turn.metrics"
+            || (kind(&event) == "error" && event["code"].as_str() == until_error);
+        events.push(event);
+        if done {
+            return events;
+        }
+    }
+}
+
+fn reply_of(events: &[Value]) -> String {
+    events
+        .iter()
+        .filter(|event| kind(event) == "assistant.text.delta")
+        .filter_map(|event| event["text"].as_str())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn this_phone_speaks_and_listens_inside_its_api() {
+    let phone = Phone::new(Arc::new(XorVault));
+    phone.manager.start().await;
+    let (url, token) = phone.ready();
+
+    let models = get(&format!("{url}/v1/speech/models"), Some(&token)).await;
+    let status = get(&format!("{url}/v1/speech/status"), Some(&token)).await;
+    let voices = get(
+        &format!("{url}/v1/speech/voices?model={KOKORO_ID}"),
+        Some(&token),
+    )
+    .await;
+
+    assert_eq!(models.status, 200, "{}", models.body);
+    assert_eq!(models.body["mode"], "device", "{}", models.body);
+    assert_eq!(models.body["engines"], json!([]));
+    assert_eq!(models.body["recognition_manageable"], false);
+    assert_eq!(models.body["voice_manageable"], false);
+    let listed: Vec<(&str, &str, &str)> = models.body["models"]
+        .as_array()
+        .expect("the models")
+        .iter()
+        .map(|model| {
+            (
+                model["kind"].as_str().unwrap_or_default(),
+                model["model_id"].as_str().unwrap_or_default(),
+                model["state"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("recognition", RECOGNIZER_ID, "installed"),
+            ("voice", KOKORO_ID, "installed"),
+        ]
+    );
+    assert_eq!(status.status, 200, "{}", status.body);
+    for (side, model) in [("recognition", RECOGNIZER_ID), ("synthesis", KOKORO_ID)] {
+        let ready = &status.body[side];
+        assert_eq!(ready["model"], model, "{side}: {ready}");
+        assert_eq!(ready["base_url"], "", "{side}: inside the api: {ready}");
+        assert_eq!(ready["reachable"], true, "{side}: {ready}");
+        assert_eq!(ready["model_ready"], true, "{side}: {ready}");
+    }
+    assert_eq!(voices.status, 200, "{}", voices.body);
+    let ids: Vec<&str> = voices
+        .body
+        .as_array()
+        .expect("the voices")
+        .iter()
+        .filter_map(|voice| voice["id"].as_str())
+        .collect();
+    let kokoro: Vec<&str> = VOICES.iter().map(|voice| voice.id.as_str()).collect();
+    assert_eq!(ids, kokoro);
+    // Listing and asking cost nothing: the models load at the first turn.
+    assert!(phone.models.read().is_empty(), "{:?}", phone.models.read());
+
+    phone.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn this_phone_starts_and_types_without_reading_a_model() {
+    let provider = stand_in().await;
+    let phone = Phone::new(Arc::new(XorVault));
+    phone.manager.start().await;
+    let (url, token) = phone.ready();
+    use_stand_in(&url, &token, &provider).await;
+
+    let mut socket = open_session(&url, &token).await;
+    send(
+        &mut socket,
+        &json!({"type": "session.start", "v": 1, "speak": false}),
+    )
+    .await;
+    let ready_event = next_event(&mut socket).await.expect("session.ready");
+    assert_eq!(kind(&ready_event), "session.ready", "{ready_event}");
+    send(
+        &mut socket,
+        &json!({"type": "input.text", "v": 1, "text": "I like tea."}),
+    )
+    .await;
+    let turn = turn_events(&mut socket, None).await;
+
+    assert_eq!(reply_of(&turn), "Tea is lovely! What kind do you like?");
+    assert!(phone.models.read().is_empty(), "{:?}", phone.models.read());
+    send(&mut socket, &json!({"type": "session.end", "v": 1})).await;
+    while next_event(&mut socket).await.is_some() {}
+    phone.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_model_fails_the_voice_turn_readably_and_typed_turns_go_on() {
+    let provider = stand_in().await;
+    let phone = Phone::new(Arc::new(XorVault));
+    phone.manager.start().await;
+    let (url, token) = phone.ready();
+    use_stand_in(&url, &token, &provider).await;
+    let mut socket = open_session(&url, &token).await;
+    send(
+        &mut socket,
+        &json!({"type": "session.start", "v": 1, "speak": false}),
+    )
+    .await;
+    let ready_event = next_event(&mut socket).await.expect("session.ready");
+    assert_eq!(kind(&ready_event), "session.ready", "{ready_event}");
+
+    // The learner speaks: the recognizer's files are not there.
+    for frame in half_a_second_of_voice().chunks(640) {
+        socket
+            .send(Message::binary(frame.to_vec()))
+            .await
+            .expect("the microphone's frame is sent");
+    }
+    send(&mut socket, &json!({"type": "input.commit", "v": 1})).await;
+    let spoken = turn_events(&mut socket, Some("stt_failed")).await;
+
+    let failure = spoken.last().expect("an event");
+    assert_eq!(
+        (kind(failure), failure["code"].as_str()),
+        ("error", Some("stt_failed")),
+        "{spoken:?}"
+    );
+    assert_readable(failure["message"].as_str().unwrap_or_default());
+    assert!(
+        !spoken.iter().any(|event| kind(event) == "transcript.final"),
+        "nothing was heard: {spoken:?}"
+    );
+    assert!(
+        phone
+            .models
+            .read()
+            .iter()
+            .any(|name| name.starts_with("moonshine-base/")),
+        "the recognizer was looked for: {:?}",
+        phone.models.read()
+    );
+
+    // A typed turn still gets its reply, and the voice's missing files only cost the voice.
+    send(
+        &mut socket,
+        &json!({"type": "session.update", "v": 1, "speak": true}),
+    )
+    .await;
+    send(
+        &mut socket,
+        &json!({"type": "input.text", "v": 1, "text": "I like tea."}),
+    )
+    .await;
+    let typed = turn_events(&mut socket, None).await;
+
+    assert_eq!(
+        reply_of(&typed),
+        "Tea is lovely! What kind do you like?",
+        "{typed:?}"
+    );
+    let voice_failures: Vec<&Value> = typed
+        .iter()
+        .filter(|event| kind(event) == "error")
+        .collect();
+    assert_eq!(
+        voice_failures.len(),
+        1,
+        "one failure for the voice: {typed:?}"
+    );
+    assert_eq!(voice_failures[0]["code"], "tts_failed", "{typed:?}");
+    assert_readable(voice_failures[0]["message"].as_str().unwrap_or_default());
+    assert!(
+        phone
+            .models
+            .read()
+            .iter()
+            .any(|name| name.starts_with("kokoro/")),
+        "Kokoro was looked for: {:?}",
+        phone.models.read()
+    );
+    send(&mut socket, &json!({"type": "session.end", "v": 1})).await;
+    while next_event(&mut socket).await.is_some() {}
     phone.stop().await;
 }

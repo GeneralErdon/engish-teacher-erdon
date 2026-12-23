@@ -525,6 +525,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/speech/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Speech
+         * @description The phone's speed check: loads both models again, says a fixed text and recognizes it. 404
+         *     anywhere but on the phone; 409 during a conversation or another check.
+         */
+        post: operations["check_speech_v1_speech_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/speech/heard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hear Speech
+         * @description What the phone's recognizer hears in a recording of at most 30 s: PCM16 mono at 16 kHz, as a
+         *     conversation sends the microphone. 404 anywhere but on the phone.
+         */
+        post: operations["hear_speech_v1_speech_heard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/speech/models": {
         parameters: {
             query?: never;
@@ -1029,6 +1071,14 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * HeardSpeech
+         * @description What the recognizer made of a recording.
+         */
+        HeardSpeech: {
+            /** Text */
+            text: string;
         };
         /**
          * InputCommit
@@ -1619,6 +1669,40 @@ export interface components {
             /** Voice Ready */
             voice_ready: boolean;
         };
+        /**
+         * SpeechCheck
+         * @description How fast the phone speaks and listens, both models freshly loaded.
+         */
+        SpeechCheck: {
+            /**
+             * Clip S
+             * @description Length of what was said and then recognized.
+             */
+            clip_s: number;
+            /**
+             * First Audio Ms
+             * @description From the text to the first sound.
+             */
+            first_audio_ms: number;
+            /** Heard */
+            heard: string;
+            /** Recognition Load Ms */
+            recognition_load_ms: number;
+            /** Recognition Ms */
+            recognition_ms: number;
+            /**
+             * Resident Mb
+             * @description The app's memory with both models loaded, when the system tells.
+             */
+            resident_mb: number | null;
+            /** Voice Load Ms */
+            voice_load_ms: number;
+            /**
+             * Voice Real Time Factor
+             * @description Time to speak, over the length of what was said: under 1 keeps up.
+             */
+            voice_real_time_factor: number;
+        };
         /** SpeechEngineState */
         SpeechEngineState: {
             engine: components["schemas"]["SttEngine"];
@@ -1670,7 +1754,7 @@ export interface components {
              * @default services
              * @enum {string}
              */
-            mode: "services" | "local";
+            mode: "services" | "local" | "device";
             /** Models */
             models: components["schemas"]["SpeechModel"][];
             /** Recognition Manageable */
@@ -3139,6 +3223,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupState"];
+                };
+            };
+        };
+    };
+    check_speech_v1_speech_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechCheck"];
+                };
+            };
+        };
+    };
+    hear_speech_v1_speech_heard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeardSpeech"];
                 };
             };
         };

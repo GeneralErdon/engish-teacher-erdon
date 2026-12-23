@@ -137,9 +137,10 @@ export function ProviderForm({
       onSuccess: (saved: Parameters<typeof setSettings>[0]) => {
         setSettings(saved)
         // The name as the api stored it: the new provider, or this one renamed.
+        // Never the environment's, which a phone's `existing` leaves out.
         const stored = provider
           ? saved.providers.find((p) => p.id === provider.id)
-          : saved.providers.find((p) => !knownIds.has(p.id))
+          : saved.providers.find((p) => !p.from_environment && !knownIds.has(p.id))
         onDone({ action: provider ? 'saved' : 'added', name: stored?.name ?? body.name })
       },
     }

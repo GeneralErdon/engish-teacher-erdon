@@ -1,7 +1,14 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ANTHROPIC_AT_WORK, LLAMA_AT_HOME, fakeApi, savedSettings } from '@/test/fake-api'
+import {
+  ANTHROPIC_AT_WORK,
+  ENVIRONMENT_PROVIDER,
+  LLAMA_AT_HOME,
+  fakeApi,
+  onDeviceSpeech,
+  savedSettings,
+} from '@/test/fake-api'
 import { FakeSocket, installFakeSocket } from '@/test/fake-socket'
 import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
 import { setVisibility } from '@/test/visibility'
@@ -393,10 +400,10 @@ function wholeText(text: string) {
 describe('Practice in the phone app', () => {
   afterEach(resetTauri)
 
-  it('the phone types and does not speak', async () => {
+  it('on this phone, Practice offers the call, the microphone and the voice, and asks for the speech status', async () => {
     asPhone(THIS_PHONE)
-    // Voice replies were left on (the default): the phone has no voice yet all the same.
-    const api = withKey()
+    // Voice replies were left on (the default), and the phone's own voice is ready.
+    const api = onDeviceSpeech(withKey())
     renderApp('/practice', api)
     await screen.findByRole('heading', { name: 'Practice' })
     const socket = FakeSocket.last
@@ -405,13 +412,51 @@ describe('Practice in the phone app', () => {
     await act(settle)
 
     expect(socket.url).toBe('ws://127.0.0.1:43123/ws/session?token=fake-token-0123')
-    expect(socket.sent).toEqual([{ type: 'session.start', v: 1, topic: null, speak: false }])
-    expect(screen.queryByRole('button', { name: 'Speak' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Call' })).not.toBeInTheDocument()
+    expect(socket.sent).toEqual([{ type: 'session.start', v: 1, topic: null, speak: true }])
+    expect(await screen.findByRole('button', { name: 'Call' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: /start a call/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Speak' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Voice on' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /set up the tutor/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Voice on' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toBeEnabled()
-    expect(api.calls('GET /v1/speech/status')).toBe(0)
+    expect(api.calls('GET /v1/speech/status')).toBeGreaterThan(0)
+  })
+
+  it("on this phone, the voice switch turns the tutor's voice off for the next reply", async () => {
+    asPhone(THIS_PHONE)
+    const { user } = renderApp('/practice', onDeviceSpeech(withKey()))
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit(READY)
+
+    await user.click(await screen.findByRole('button', { name: 'Voice on' }))
+
+    expect(socket.sent.at(-1)).toEqual({ type: 'session.update', v: 1, speak: false })
+    expect(screen.getByRole('button', { name: 'Voice off' })).toBeInTheDocument()
+  })
+
+  it('on this phone without a key, the call waits for the key too', async () => {
+    asPhone(THIS_PHONE)
+    // The environment's provider runs the conversation, and has no key (`ENVIRONMENT`).
+    await practiseWith(onDeviceSpeech(fakeApi()))
+
+    expect(await screen.findByText(wholeText(NO_KEY))).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /start a call/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Call' })).toBeDisabled()
+  })
+
+  it('on this phone without a model for the conversation, the call waits for it too', async () => {
+    asPhone(THIS_PHONE)
+    const api = onDeviceSpeech(fakeApi())
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    await practiseWith(api)
+
+    expect(await screen.findByText(wholeText(CHOOSE_MODEL))).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /start a call/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Call' })).toBeDisabled()
   })
 
   it('the phone sends what is typed, and the tutor answers in text', async () => {
@@ -536,5 +581,163 @@ describe('Practice: a reply cut by a closed socket', () => {
 
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+  })
+})
+
+const CHOOSE_MODEL = "Choose your tutor's model in Settings to start practising."
+
+/** Practice with `api` behind it, the conversation started: only a notice can hold it back. */
+async function practiseWith(api: ReturnType<typeof fakeApi>) {
+  const view = renderApp('/practice', api)
+  await screen.findByRole('heading', { name: 'Practice' })
+  const socket = FakeSocket.last
+  socket.open()
+  socket.emit(READY)
+  await act(settle)
+  return { ...view, socket }
+}
+
+/** Neither a typed message nor a starter can go. */
+function expectHeldBack() {
+  expect(screen.getByLabelText('Message')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  for (const starter of screen.getAllByRole('button', { name: /weekend|restaurant|interview/ })) {
+    expect(starter).toBeDisabled()
+  }
+}
+
+describe("Practice on this phone: the api's environment provider is no provider", () => {
+  afterEach(resetTauri)
+
+  it('with only the environment provider: add a key first, and nothing can be sent', async () => {
+    asPhone(THIS_PHONE)
+    await practiseWith(fakeApi())
+
+    expect(await screen.findByText(wholeText(NO_KEY))).toBeInTheDocument()
+    expect(screen.queryByText(wholeText(CHOOSE_MODEL))).not.toBeInTheDocument()
+    expectHeldBack()
+  })
+
+  it('with only a provider without a key, the conversation unassigned: add a key first', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    api.settings = savedSettings([LLAMA_AT_HOME], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    await practiseWith(api)
+
+    expect(await screen.findByText(wholeText(NO_KEY))).toBeInTheDocument()
+    expect(screen.queryByText(wholeText(CHOOSE_MODEL))).not.toBeInTheDocument()
+    expectHeldBack()
+  })
+
+  it('with a key saved but the conversation on no provider: choose the model, in Settings', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    await practiseWith(api)
+
+    const notice = await screen.findByText(wholeText(CHOOSE_MODEL))
+    expect(within(notice).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/settings#language-model',
+    )
+    expect(screen.queryByText(wholeText(NO_KEY))).not.toBeInTheDocument()
+    expectHeldBack()
+  })
+
+  it('with the conversation on the provider with the key: no notice, and the learner can write', async () => {
+    asPhone(THIS_PHONE)
+    await practiseWith(withKey())
+
+    expect(screen.queryByText(wholeText(NO_KEY))).not.toBeInTheDocument()
+    expect(screen.queryByText(wholeText(CHOOSE_MODEL))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeEnabled()
+    expect(screen.getByRole('button', { name: /job interview/ })).toBeEnabled()
+  })
+})
+
+describe('Practice on this phone: the header while no provider is chosen', () => {
+  afterEach(resetTauri)
+
+  /** The api starts the session on what it runs the conversation on: the environment's. */
+  const ON_THE_ENVIRONMENT = {
+    ...READY,
+    provider: ENVIRONMENT_PROVIDER.name,
+    model: 'gemma-3-4b-it-q4',
+  } as const
+
+  it.each<[string, string, () => ReturnType<typeof fakeApi>]>([
+    ['with only the environment provider', NO_KEY, () => fakeApi()],
+    [
+      'with a key saved but the conversation on no provider',
+      CHOOSE_MODEL,
+      () => {
+        const api = fakeApi()
+        api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+          conversation: ['environment', 'gemma-3-4b-it-q4'],
+        })
+        return api
+      },
+    ],
+  ])('%s, it names no provider nor model', async (_case, notice, arrange) => {
+    asPhone(THIS_PHONE)
+    renderApp('/practice', arrange())
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit(ON_THE_ENVIRONMENT)
+
+    expect(await screen.findByText(wholeText(notice))).toBeInTheDocument()
+    await act(settle)
+    expect(document.body).not.toHaveTextContent(ENVIRONMENT_PROVIDER.name)
+    expect(document.body).not.toHaveTextContent('gemma-3-4b-it-q4')
+  })
+
+  it('once the conversation runs on the provider with the key, the header names it', async () => {
+    asPhone(THIS_PHONE)
+    renderApp('/practice', withKey())
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit({ ...READY, provider: ANTHROPIC_AT_WORK.name, model: 'claude-opus-5-5' })
+
+    expect(await screen.findByText('Anthropic at work · claude-opus-5-5')).toBeInTheDocument()
+  })
+})
+
+describe("Practice elsewhere: the server's environment provider runs the conversation", () => {
+  afterEach(resetTauri)
+
+  it.each<[string, () => void]>([
+    ['the phone on another server', () => asPhone(PHONE_ON_ANOTHER_SERVER)],
+    ['the browser and the client app', () => undefined],
+  ])('%s: no notice, and the learner can write', async (_where, arrange) => {
+    arrange()
+    const api = fakeApi()
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    await practiseWith(api)
+
+    expect(screen.queryByText(wholeText(NO_KEY))).not.toBeInTheDocument()
+    expect(screen.queryByText(wholeText(CHOOSE_MODEL))).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toBeEnabled()
+    expect(screen.getByRole('button', { name: /job interview/ })).toBeEnabled()
+  })
+
+  it('the phone on another server: the header names the environment provider it runs on', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    renderApp('/practice', fakeApi())
+    await screen.findByRole('heading', { name: 'Practice' })
+    const socket = FakeSocket.last
+    socket.open()
+    socket.emit({ ...READY, provider: ENVIRONMENT_PROVIDER.name, model: 'gemma-3-4b-it-q4' })
+
+    expect(
+      await screen.findByText(`${ENVIRONMENT_PROVIDER.name} · gemma-3-4b-it-q4`),
+    ).toBeInTheDocument()
   })
 })

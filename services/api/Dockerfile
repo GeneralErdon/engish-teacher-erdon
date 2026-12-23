@@ -68,11 +68,13 @@ COPY services/api/migrations services/api/migrations
 # The manifest names this [[bin]]: cargo reads every target's path, even one it does not build.
 COPY services/api/tests/fake_engine/fake_engine.rs services/api/tests/fake_engine/
 COPY apps/desktop/openapi.json apps/desktop/
-# The desktop shell is a workspace member: cargo loads its manifest and its targets' paths, so it
-# gets empty sources here. The image never builds it.
+# The desktop shell and the phone's speech are workspace members: cargo loads their manifests and
+# their targets' paths, so they get empty sources here. The image never builds them.
+COPY packages/device-speech/Cargo.toml packages/device-speech/
 COPY apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/
-RUN mkdir -p apps/desktop/src-tauri/src \
-    && touch apps/desktop/src-tauri/src/lib.rs apps/desktop/src-tauri/src/main.rs
+RUN mkdir -p apps/desktop/src-tauri/src packages/device-speech/src \
+    && touch apps/desktop/src-tauri/src/lib.rs apps/desktop/src-tauri/src/main.rs \
+        packages/device-speech/src/lib.rs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,id=vt-api-target-${TARGETARCH},target=/src/target \
     . /cross.env \

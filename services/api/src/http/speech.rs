@@ -1,10 +1,12 @@
 //! `/v1/speech`: the voice settings, the models that can be downloaded, and whether speech
-//! recognition and the tutor's voice are ready.
+//! recognition and the tutor's voice are ready. On the phone, also its speed check.
 
 use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
+use futures::StreamExt;
 use http::header::CONTENT_TYPE;
 use http::{HeaderValue, StatusCode};
+use vt_contracts::audio::{INPUT_SAMPLE_RATE_HZ, SAMPLE_WIDTH_BYTES};
 use vt_contracts::speech::{DownloadRequest, SpeechSettings, VoicePreview};
 use vt_contracts::validate::FromJson;
 
@@ -142,4 +144,70 @@ pub(crate) async fn preview_voice(container: &Container, request: Request) -> Re
 /// Whether each speech server answers and has the model a conversation would use.
 pub(crate) async fn speech_status(container: &Container) -> Response {
     answer(StatusCode::OK, container.speech.status().await)
+}
+
+/// The longest recording `/v1/speech/heard` takes: 30 s, for one sentence.
+const HEARD_MAX_BYTES: usize = 30 * INPUT_SAMPLE_RATE_HZ * SAMPLE_WIDTH_BYTES;
+
+fn only_on_the_phone() -> Response {
+    ApiError::Detail(StatusCode::NOT_FOUND, "Not Found".to_owned()).into_response()
+}
+
+/// A conversation is using the models.
+fn busy() -> Response {
+    ApiError::Detail(
+        StatusCode::CONFLICT,
+        "End the conversation first, then try again.".to_owned(),
+    )
+    .into_response()
+}
+
+/// The phone's speed check. Not during a conversation, whose models it would take away.
+pub(crate) async fn check_speech(container: &Container, in_conversation: bool) -> Response {
+    let Some(check) = &container.speech_check else {
+        return only_on_the_phone();
+    };
+    if in_conversation {
+        return busy();
+    }
+    answer(StatusCode::OK, check.check().await)
+}
+
+/// What the phone's recognizer hears in the body: PCM16 mono at 16 kHz, as a conversation sends
+/// the microphone.
+pub(crate) async fn hear_speech(
+    container: &Container,
+    in_conversation: bool,
+    request: Request,
+) -> Response {
+    let Some(check) = &container.speech_check else {
+        return only_on_the_phone();
+    };
+    if in_conversation {
+        return busy();
+    }
+    let mut pcm = Vec::new();
+    let mut body = request.into_body().into_data_stream();
+    while let Some(part) = body.next().await {
+        let Ok(part) = part else {
+            return ApiError::Detail(
+                StatusCode::BAD_REQUEST,
+                "The recording did not arrive whole.".to_owned(),
+            )
+            .into_response();
+        };
+        if pcm.len() + part.len() > HEARD_MAX_BYTES {
+            return ApiError::Detail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "That recording is too long: 30 seconds at most.".to_owned(),
+            )
+            .into_response();
+        }
+        pcm.extend_from_slice(&part);
+    }
+    if pcm.is_empty() || !pcm.len().is_multiple_of(SAMPLE_WIDTH_BYTES) {
+        return ApiError::Detail(StatusCode::BAD_REQUEST, "Nothing was recorded.".to_owned())
+            .into_response();
+    }
+    answer(StatusCode::OK, check.heard(&pcm).await)
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 
 import type { Schemas } from '@/lib/api/client'
 import { createVoicePlayer, type VoicePlayer } from '@/lib/audio/player'
+import { watchLeaving } from '@/lib/leaving'
 import { backendToken, backendUrl, onThisPhone } from '@/lib/platform'
 
 export type ServerEvent = Schemas['ServerEvent']
@@ -175,6 +176,8 @@ export interface ConversationOptions {
   /** The tutor reads its replies aloud. Can change during the conversation. */
   speak?: boolean
   url?: string
+  /** On the phone: the learner left the app, which ended this conversation. */
+  onLeave?: () => void
 }
 
 /**
@@ -184,6 +187,7 @@ export interface ConversationOptions {
 export function useConversation({
   speak = false,
   url = sessionUrl(backendUrl()),
+  onLeave,
 }: ConversationOptions = {}) {
   const [state, dispatch] = useReducer(reducer, initial)
   const socket = useRef<WebSocket | null>(null)
@@ -198,6 +202,11 @@ export function useConversation({
   const lastTurn = useRef<string | null>(null)
   /** A turn the learner interrupted: its audio may still be on the way, and must not play. */
   const muted = useRef<string | null>(null)
+  const leaveHandler = useRef(onLeave)
+
+  useEffect(() => {
+    leaveHandler.current = onLeave
+  }, [onLeave])
 
   const getPlayer = useCallback(() => (player.current ??= createVoicePlayer(setSpeaking)), [])
 
@@ -269,26 +278,16 @@ export function useConversation({
   // (the note is written) and closes the socket; coming back starts a new one.
   useEffect(() => {
     if (!onThisPhone()) return
-    let ended = false
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        if (ended) return
-        ended = true
-        if (started.current) send({ type: 'session.end', v: 1 })
-        socket.current?.close()
-        // Closed now, not when the browser's close event comes: the reconnect on return detaches
-        // this socket first, and a reply it was streaming would stay unfinished.
-        dispatch({ type: 'status', status: 'closed' })
-      } else if (ended) {
-        ended = false
-        nextAttempt()
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [send])
+    return watchLeaving(() => {
+      silence()
+      leaveHandler.current?.()
+      if (started.current) send({ type: 'session.end', v: 1 })
+      socket.current?.close()
+      // Closed now, not when the browser's close event comes: the reconnect on return detaches
+      // this socket first, and a reply it was streaming would stay unfinished.
+      dispatch({ type: 'status', status: 'closed' })
+    }, nextAttempt)
+  }, [send, silence])
 
   // Never leave audio playing after leaving the page.
   useEffect(

@@ -1,18 +1,24 @@
 //! The phone app's calls into Android, over JNI: the platform's certificate verifier (so the api
-//! trusts what the phone trusts, user-installed roots included) and the Android Keystore, which
-//! wraps the api's master key with a key that never leaves the phone's secure hardware.
+//! trusts what the phone trusts, user-installed roots included), the Android Keystore, which wraps
+//! the api's master key with a key that never leaves the phone's secure hardware, and the APK's
+//! assets, where the speech models are.
 //!
 //! The Java VM and the application context come from `ndk-context`, which the app's activity sets
 //! up before any Rust runs. The Keystore side is the app's Kotlin class
 //! `io.github.generalerdon.voicetutor.KeyVault`.
 #![allow(unsafe_code)]
 
+use std::ffi::CString;
+use std::io::{self, Read as _};
+use std::ptr::NonNull;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use jni::objects::{JByteArray, JClassLoader, JObject, JValue};
-use jni::refs::LoaderContext;
+use jni::objects::{JByteArray, JClassLoader, JObject, JString, JValue};
+use jni::refs::{Global, LoaderContext};
 use jni::strings::JNIStr;
 use jni::{Env, JavaVM, jni_sig, jni_str};
+use ndk::asset::AssetManager;
 
 /// `init_trust` has succeeded: the verifier can be used.
 static TRUST_READY: AtomicBool = AtomicBool::new(false);
@@ -129,5 +135,101 @@ fn key_vault(method: &'static JNIStr, input: &[u8]) -> Result<Vec<u8>, AndroidEr
             .l()?;
         let output = env.cast_local::<JByteArray>(output)?;
         Ok(env.convert_byte_array(&output)?)
+    })
+}
+
+/// The phone, as the speed check's result names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Phone {
+    /// `Build.MODEL`, the maker's name for it.
+    pub model: String,
+    /// Android's version, "15".
+    pub android: String,
+}
+
+/// This phone's model and Android version.
+///
+/// # Errors
+/// A JNI call failed.
+pub fn phone() -> Result<Phone, AndroidError> {
+    with_context(|env, _context| {
+        Ok(Phone {
+            model: constant(env, jni_str!("android/os/Build"), jni_str!("MODEL"))?,
+            android: constant(
+                env,
+                jni_str!("android/os/Build$VERSION"),
+                jni_str!("RELEASE"),
+            )?,
+        })
+    })
+}
+
+/// A class's static `String` field.
+fn constant(
+    env: &mut Env<'_>,
+    class: &'static JNIStr,
+    field: &'static JNIStr,
+) -> Result<String, AndroidError> {
+    let value = env
+        .get_static_field(class, field, jni_sig!(java.lang.String))?
+        .l()?;
+    let value = env.cast_local::<JString>(value)?;
+    Ok(value.try_to_string(env)?)
+}
+
+/// The app's assets, and the Java object that keeps the native one alive.
+struct Assets {
+    manager: AssetManager,
+    _java: Global<JObject<'static>>,
+}
+
+/// The whole asset `name`, a path inside the APK's `assets/`. Nothing is copied to the phone's
+/// storage.
+///
+/// # Errors
+/// The APK has no such asset, or it could not be read.
+pub fn read_asset(name: &str) -> io::Result<Vec<u8>> {
+    static ASSETS: OnceLock<Assets> = OnceLock::new();
+    let assets = if let Some(assets) = ASSETS.get() {
+        assets
+    } else {
+        let opened = open_assets().map_err(io::Error::other)?;
+        ASSETS.get_or_init(|| opened)
+    };
+    let path =
+        CString::new(name).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    let mut asset = assets.manager.open(&path).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, format!("{name} is not in the app"))
+    })?;
+    // Its own length: a model grown by doubling would take twice its memory for a moment.
+    let mut bytes = Vec::with_capacity(asset.length());
+    asset.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn open_assets() -> Result<Assets, AndroidError> {
+    with_context(|env, context| {
+        let java = env
+            .call_method(
+                &context,
+                jni_str!("getAssets"),
+                jni_sig!(() -> android.content.res.AssetManager),
+                &[],
+            )?
+            .l()?;
+        let java = env.new_global_ref(&java)?;
+        // SAFETY: `env` is this thread's JNI environment and `java` an `AssetManager`, both valid
+        // for the call.
+        let manager =
+            unsafe { ndk_sys::AAssetManager_fromJava(env.get_raw().cast(), java.as_raw().cast()) };
+        let manager = NonNull::new(manager)
+            .ok_or_else(|| AndroidError::Jni("the app has no asset manager".to_owned()))?;
+        // SAFETY: a native manager lives as long as its Java object, which `_java` keeps for the
+        // life of the process.
+        let manager = unsafe { AssetManager::from_ptr(manager) };
+        Ok(Assets {
+            manager,
+            _java: java,
+        })
     })
 }

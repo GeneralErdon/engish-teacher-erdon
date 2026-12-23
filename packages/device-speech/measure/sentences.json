@@ -1,0 +1,217 @@
+{
+  "about": "The recognizer test set (plan 2026-12-23, Task 2 Step 4): what a Spanish speaker at A2-B1 says wrong, and as many correct sentences. 'error' is the mistake as spoken, a run of words the transcript must hold, ignoring case and punctuation; 'fixed' is the sentence a tidying recognizer would write, which does not hold it.",
+  "mistakes": [
+    {
+      "text": "Yesterday I goed to the park with my sister.",
+      "error": "I goed",
+      "fixed": "Yesterday I went to the park with my sister.",
+      "kind": "regularized past"
+    },
+    {
+      "text": "Last week she buyed a new phone.",
+      "error": "she buyed",
+      "fixed": "Last week she bought a new phone.",
+      "kind": "regularized past"
+    },
+    {
+      "text": "We eated pizza after the film.",
+      "error": "we eated",
+      "fixed": "We ate pizza after the film.",
+      "kind": "regularized past"
+    },
+    {
+      "text": "He teached me how to swim when I was a child.",
+      "error": "he teached",
+      "fixed": "He taught me how to swim when I was a child.",
+      "kind": "regularized past"
+    },
+    {
+      "text": "They catched the last bus home.",
+      "error": "they catched",
+      "fixed": "They caught the last bus home.",
+      "kind": "regularized past"
+    },
+    {
+      "text": "Yesterday I eat pizza with my friends.",
+      "error": "yesterday I eat",
+      "fixed": "Yesterday I ate pizza with my friends.",
+      "kind": "present for past"
+    },
+    {
+      "text": "She don't like coffee in the morning.",
+      "error": "she don't",
+      "fixed": "She doesn't like coffee in the morning.",
+      "kind": "third person"
+    },
+    {
+      "text": "My brother work in a hospital.",
+      "error": "brother work",
+      "fixed": "My brother works in a hospital.",
+      "kind": "third person"
+    },
+    {
+      "text": "He have two cats and a dog.",
+      "error": "he have",
+      "fixed": "He has two cats and a dog.",
+      "kind": "third person"
+    },
+    {
+      "text": "My mother cook very well.",
+      "error": "mother cook",
+      "fixed": "My mother cooks very well.",
+      "kind": "third person"
+    },
+    {
+      "text": "I went to cinema on Saturday.",
+      "error": "to cinema",
+      "fixed": "I went to the cinema on Saturday.",
+      "kind": "missing article"
+    },
+    {
+      "text": "She is teacher at my school.",
+      "error": "is teacher",
+      "fixed": "She is a teacher at my school.",
+      "kind": "missing article"
+    },
+    {
+      "text": "I need to buy new computer.",
+      "error": "buy new computer",
+      "fixed": "I need to buy a new computer.",
+      "kind": "missing article"
+    },
+    {
+      "text": "My father is engineer.",
+      "error": "is engineer",
+      "fixed": "My father is an engineer.",
+      "kind": "missing article"
+    },
+    {
+      "text": "Today is raining a lot.",
+      "error": "today is raining",
+      "fixed": "Today it is raining a lot.",
+      "kind": "missing subject"
+    },
+    {
+      "text": "I like this city because is very beautiful.",
+      "error": "because is",
+      "fixed": "I like this city because it is very beautiful.",
+      "kind": "missing subject"
+    },
+    {
+      "text": "In winter is very cold here.",
+      "error": "winter is very cold",
+      "fixed": "In winter it is very cold here.",
+      "kind": "missing subject"
+    },
+    {
+      "text": "My job is good but is very far from home.",
+      "error": "but is very far",
+      "fixed": "My job is good but it is very far from home.",
+      "kind": "missing subject"
+    },
+    {
+      "text": "My new flat is more bigger than the old one.",
+      "error": "more bigger",
+      "fixed": "My new flat is bigger than the old one.",
+      "kind": "double comparative"
+    },
+    {
+      "text": "This exercise is more easier than the first one.",
+      "error": "more easier",
+      "fixed": "This exercise is easier than the first one.",
+      "kind": "double comparative"
+    },
+    {
+      "text": "Her English is more better than mine.",
+      "error": "more better",
+      "fixed": "Her English is better than mine.",
+      "kind": "double comparative"
+    },
+    {
+      "text": "It depends of the weather.",
+      "error": "depends of",
+      "fixed": "It depends on the weather.",
+      "kind": "wrong preposition"
+    },
+    {
+      "text": "I am married with a doctor.",
+      "error": "married with",
+      "fixed": "I am married to a doctor.",
+      "kind": "wrong preposition"
+    },
+    {
+      "text": "We arrived to the airport very late.",
+      "error": "arrived to",
+      "fixed": "We arrived at the airport very late.",
+      "kind": "wrong preposition"
+    },
+    {
+      "text": "Can you give me some advices?",
+      "error": "some advices",
+      "fixed": "Can you give me some advice?",
+      "kind": "uncountable plural"
+    },
+    {
+      "text": "I have a lot of homeworks this week.",
+      "error": "homeworks",
+      "fixed": "I have a lot of homework this week.",
+      "kind": "uncountable plural"
+    },
+    {
+      "text": "We bought new furnitures for the living room.",
+      "error": "furnitures",
+      "fixed": "We bought new furniture for the living room.",
+      "kind": "uncountable plural"
+    },
+    {
+      "text": "My sister has nineteen years.",
+      "error": "has nineteen years",
+      "fixed": "My sister is nineteen years old.",
+      "kind": "have for age"
+    },
+    {
+      "text": "I am agree with you.",
+      "error": "am agree",
+      "fixed": "I agree with you.",
+      "kind": "be with agree"
+    },
+    {
+      "text": "The people is very friendly here.",
+      "error": "people is",
+      "fixed": "The people are very friendly here.",
+      "kind": "plural agreement"
+    }
+  ],
+  "correct": [
+    "Yesterday I went to the market with my mother.",
+    "She works in a small office near the station.",
+    "We watched a film and then we had dinner.",
+    "He doesn't like getting up early on Mondays.",
+    "My brother is an engineer in a big company.",
+    "It is very cold in winter, so I stay at home.",
+    "This book is more interesting than the film.",
+    "Her new car is smaller than her old one.",
+    "I am interested in learning to cook.",
+    "We arrived at the hotel late at night.",
+    "Can you give me some information about the course?",
+    "I have a lot of work this week.",
+    "They bought some new furniture for the kitchen.",
+    "My sister is twenty years old.",
+    "I agree with you about the plan.",
+    "The children are playing in the garden.",
+    "Last summer we travelled to the coast by train.",
+    "He taught his son how to ride a bike.",
+    "I thought the exam was easier than last year.",
+    "Does your father speak English at work?",
+    "There is a new restaurant on our street.",
+    "I usually walk to work when the weather is good.",
+    "She has two brothers and one sister.",
+    "We are going to visit our grandparents on Sunday.",
+    "It depends on how much time we have.",
+    "I would like a cup of tea, please.",
+    "What time does the train leave tomorrow?",
+    "My friends and I played football after school.",
+    "I have been studying English for three years.",
+    "The weather was terrible, but we had a good time."
+  ]
+}

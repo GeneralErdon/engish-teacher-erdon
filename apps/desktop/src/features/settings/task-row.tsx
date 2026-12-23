@@ -21,7 +21,8 @@ import {
   type TaskView,
 } from './use-llm'
 
-const SAME_AS_CONVERSATION = ''
+/** No provider of its own: follows the conversation, or, for the conversation, none chosen yet. */
+const UNASSIGNED = ''
 
 /**
  * One AI task: which registered provider it runs on, and which model. Every task but the
@@ -42,15 +43,15 @@ export function TaskRow({
   const setSettings = useSetLlmSettings()
   const label = taskLabel(task.task)
   const canFollow = task.task !== 'conversation'
-  const [providerId, setProviderId] = useState(task.provider_id ?? SAME_AS_CONVERSATION)
+  const [providerId, setProviderId] = useState(task.provider_id ?? UNASSIGNED)
   const form = useForm<TaskModelValues>({
     resolver: zodResolver(taskModelSchema),
     defaultValues: { model: task.model ?? '' },
     mode: 'onTouched',
   })
   const model = useWatch({ control: form.control, name: 'model' })
-  const following = providerId === SAME_AS_CONVERSATION
-  const models = useQuery({ ...providerModelsQuery(providerId), enabled: !following })
+  const unassigned = providerId === UNASSIGNED
+  const models = useQuery({ ...providerModelsQuery(providerId), enabled: !unassigned })
   const test = api.useMutation('post', '/v1/llm/test')
   const assign = api.useMutation('put', '/v1/llm/tasks/{task}')
   const busy = test.isPending || assign.isPending
@@ -64,14 +65,14 @@ export function TaskRow({
     test.reset()
     assign.reset()
     setProviderId(next)
-    if (next === SAME_AS_CONVERSATION) {
+    if (next === UNASSIGNED) {
       assign.mutate(
         { params: { path: { task: task.task } }, body: { same_as_conversation: true } },
         {
           onSuccess: saved,
           // Refused: show what is still saved, with the reason.
           onError: () => {
-            setProviderId(task.provider_id ?? SAME_AS_CONVERSATION)
+            setProviderId(task.provider_id ?? UNASSIGNED)
           },
         },
       )
@@ -120,7 +121,12 @@ export function TaskRow({
             choose(event.target.value)
           }}
         >
-          {canFollow && <option value={SAME_AS_CONVERSATION}>Same as conversation</option>}
+          {canFollow && <option value={UNASSIGNED}>Same as conversation</option>}
+          {!canFollow && unassigned && (
+            <option value={UNASSIGNED} disabled>
+              Choose a provider
+            </option>
+          )}
           {providers.map((provider) => (
             <option key={provider.id} value={provider.id}>
               {provider.name}
@@ -128,10 +134,16 @@ export function TaskRow({
           ))}
         </NativeSelect>
 
-        {following ? (
+        {unassigned ? (
           <>
             <p className="text-muted-foreground text-sm">
-              Runs on the conversation&rsquo;s provider and model.
+              {canFollow ? (
+                <>Runs on the conversation&rsquo;s provider and model.</>
+              ) : providers.length === 0 ? (
+                'Add a provider above, then choose it here.'
+              ) : (
+                'Choose the provider your tutor talks with.'
+              )}
             </p>
             {failure && <Failure {...failure} />}
           </>

@@ -6,6 +6,7 @@ resolver = "3"
 members = [
     "apps/desktop/src-tauri",
     "packages/contracts",
+    "packages/device-speech",
     "packages/libyaml-events",
     "packages/os",
     "services/api",
@@ -28,6 +29,37 @@ pedantic = { level = "warn", priority = -1 }
 
 # Debug builds check multi-GB model downloads with SHA-256: optimised, or it takes minutes.
 [profile.dev.package.sha2]
+opt-level = 3
+
+# The phone's speech engine: a hundred times slower unoptimised.
+[profile.dev.package.rten]
+opt-level = 3
+
+[profile.dev.package.rten-base]
+opt-level = 3
+
+[profile.dev.package.rten-gemm]
+opt-level = 3
+
+[profile.dev.package.rten-onnx]
+opt-level = 3
+
+[profile.dev.package.rten-parallel]
+opt-level = 3
+
+[profile.dev.package.rten-shape-inference]
+opt-level = 3
+
+[profile.dev.package.rten-simd]
+opt-level = 3
+
+[profile.dev.package.rten-tensor]
+opt-level = 3
+
+[profile.dev.package.rten-vecmath]
+opt-level = 3
+
+[profile.dev.package.rustfft]
 opt-level = 3
 
 # No `panic = "abort"`: the api catches a handler's panic (`app.rs`), and the phone app runs the

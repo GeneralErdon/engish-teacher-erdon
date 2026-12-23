@@ -25,6 +25,8 @@ pub fn run() {
     // The phone app: the api inside the app, under the same commands.
     #[cfg(all(feature = "embedded-backend", target_os = "android"))]
     let builder = crate::embedded::register(builder);
+    #[cfg(target_os = "android")]
+    let builder = builder.on_page_load(|_webview, load| page::loaded(load.url()));
     builder
         // Links in notes open in the system browser (`opener:allow-open-url`, http(s)/mailto).
         .plugin(tauri_plugin_opener::init())
@@ -57,7 +59,31 @@ fn on_permission_request<R: Runtime>(
     } else {
         None
     };
-    permissions::respond(kind, webview.url().ok().as_ref(), dev_url)
+    // Android asks on its UI thread, which `webview.url()` would wait for: a 10 s freeze, then a
+    // refusal. The page noted as it loaded answers instead.
+    #[cfg(target_os = "android")]
+    let page = page::current();
+    #[cfg(not(target_os = "android"))]
+    let page = webview.url().ok();
+    permissions::respond(kind, page.as_ref(), dev_url)
+}
+
+/// The page the phone app's only webview shows, noted as each load starts and ends.
+#[cfg(target_os = "android")]
+mod page {
+    use std::sync::{Mutex, PoisonError};
+
+    use tauri::Url;
+
+    static PAGE: Mutex<Option<Url>> = Mutex::new(None);
+
+    pub fn loaded(url: &Url) {
+        *PAGE.lock().unwrap_or_else(PoisonError::into_inner) = Some(url.clone());
+    }
+
+    pub fn current() -> Option<Url> {
+        PAGE.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
 /// Per-webview settings that cannot be expressed through the builder. On Linux, turns on

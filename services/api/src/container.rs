@@ -40,14 +40,17 @@ use crate::domain::engines::{EngineBinary, executable};
 use crate::domain::llm::environment_config;
 use crate::domain::local_models::{LOCAL_CHAT, chat_single_file_repos};
 use crate::domain::speech::{
-    DEFAULT_GPU_MODEL, KOKORO_ALIAS, LOCAL_VOICE, LOCAL_VOICE_SPEED_FACTOR, single_file_repos,
+    CatalogEntry, DEFAULT_GPU_MODEL, KOKORO_ALIAS, LOCAL_VOICE, LOCAL_VOICE_SPEED_FACTOR,
+    single_file_repos,
 };
 use crate::ports::StorageError;
 use crate::ports::engines::{Engines, HealthProbe, ProcessLauncher};
 use crate::ports::notebook::{
     FolderStore, FolderStoreFactory, Homes, NotebookSettingsRepository, ProviderWait,
 };
-use crate::ports::speech::ModelFiles;
+use crate::ports::speech::{
+    ModelFiles, SpeechMeasure, SpeechModelServer, SpeechToText, TextToSpeech,
+};
 use crate::ports::system::SystemProbe;
 use crate::pydatetime::system_zone;
 use crate::secret::Secret;
@@ -67,6 +70,7 @@ use crate::services::notebook_worker::{NotebookWorker, WRITES_GRACE, WorkerDeps}
 use crate::services::provider_gate::ProviderGate;
 use crate::services::setup::SetupService;
 use crate::services::speech::{Clock, SpeechDeps, SpeechService, SpeechServiceError};
+use crate::services::speech_check::SpeechCheckService;
 use crate::services::system::SystemService;
 
 /// Per read for the speech servers (the first sentence loads the voice model if the server
@@ -78,6 +82,8 @@ pub struct Container {
     pub llm: Arc<LlmService>,
     pub learner: Arc<LearnerService>,
     pub speech: Arc<SpeechService>,
+    /// On the phone: its speed check.
+    pub speech_check: Option<Arc<SpeechCheckService>>,
     /// Keeps the note-taker off a provider a conversation is using.
     pub gate: Arc<ProviderGate>,
     /// The learning folder's settings, status and requests; conversations save their notes
@@ -210,6 +216,21 @@ pub struct Overrides {
     pub system: Option<Arc<dyn SystemProbe>>,
     /// Local mode: the models folder (`HfModelFiles` over `local_files_spec`).
     pub files: Option<Arc<dyn ModelFiles>>,
+    /// The phone: speech that runs inside the api, in place of the speech servers.
+    pub device_speech: Option<DeviceSpeech>,
+}
+
+/// Speech inside the api's own process, with models that come with the app. This crate has none:
+/// the phone's app gives them (`packages/device-speech`).
+pub struct DeviceSpeech {
+    pub stt: Arc<dyn SpeechToText>,
+    pub tts: Arc<dyn TextToSpeech>,
+    /// Lists both models and Kokoro's voices.
+    pub models: Arc<dyn SpeechModelServer>,
+    /// Times both models, for the speed check.
+    pub measure: Arc<dyn SpeechMeasure>,
+    pub recognizer: CatalogEntry,
+    pub voice: CatalogEntry,
 }
 
 /// The api cannot start. The message says what to fix.
@@ -327,9 +348,14 @@ pub async fn build_container_with(
         (Some(engines_dir), Some(models_dir)) => {
             local(settings, engines_dir, models_dir, &database, &mut overrides).await
         }
-        _ => services(settings, &database).await,
+        _ => services(settings, &database, overrides.device_speech.take()).await,
     };
-    let Wired { llm, speech, local } = match wired {
+    let Wired {
+        llm,
+        speech,
+        speech_check,
+        local,
+    } = match wired {
         Ok(wired) => wired,
         Err(error) => {
             database.close();
@@ -371,6 +397,7 @@ pub async fn build_container_with(
         llm,
         learner,
         speech,
+        speech_check,
         gate,
         notebook,
         library,
@@ -386,6 +413,7 @@ pub async fn build_container_with(
 struct Wired {
     llm: Arc<LlmService>,
     speech: Arc<SpeechService>,
+    speech_check: Option<Arc<SpeechCheckService>>,
     local: Option<LocalServices>,
 }
 
@@ -405,9 +433,20 @@ fn clock() -> Clock {
     Arc::new(move || started.elapsed().as_secs_f64())
 }
 
-/// Docker, the client's backend and development, as `container.py`'s `_services`.
-async fn services(settings: &Settings, database: &Arc<Database>) -> Result<Wired, StartError> {
-    let speech = speech_service(settings, database).await?;
+/// Docker, the client's backend and development, as `container.py`'s `_services`; and the phone,
+/// which only brings its own speech.
+async fn services(
+    settings: &Settings,
+    database: &Arc<Database>,
+    device: Option<DeviceSpeech>,
+) -> Result<Wired, StartError> {
+    let (speech, speech_check) = match device {
+        Some(device) => {
+            let (speech, check) = device_speech(settings, database, device);
+            (speech, Some(check))
+        }
+        None => (speech_service(settings, database).await?, None),
+    };
     let llm = LlmService::new(LlmDeps {
         repository: Arc::new(SqlLlmConfigRepository::new(Arc::clone(database))),
         chat_models: Arc::new(HttpChatModelFactory::new(http_client::client(true), None)),
@@ -424,6 +463,7 @@ async fn services(settings: &Settings, database: &Arc<Database>) -> Result<Wired
     Ok(Wired {
         llm: Arc::new(llm),
         speech,
+        speech_check,
         local: None,
     })
 }
@@ -530,6 +570,7 @@ async fn local(
     Ok(Wired {
         llm,
         speech,
+        speech_check: None,
         local: Some(LocalServices {
             engines: supervisor,
             system,
@@ -781,6 +822,45 @@ fn learning(
         now,
     );
     Ok((notebook, library))
+}
+
+/// The phone's speech: no server, no models folder.
+fn device_speech(
+    settings: &Settings,
+    database: &Arc<Database>,
+    device: DeviceSpeech,
+) -> (Arc<SpeechService>, Arc<SpeechCheckService>) {
+    let deps = SpeechDeps {
+        repository: Arc::new(SqlSpeechSettingsRepository::new(Arc::clone(database))),
+        stt: Arc::clone(&device.stt),
+        tts: Arc::clone(&device.tts),
+        recognition_server: Arc::clone(&device.models),
+        voice_server: device.models,
+        files: None,
+        defaults: SpeechSettings {
+            stt_model: device.recognizer.model_id.clone(),
+            stt_engine: SttEngine::Openai,
+            stt_gpu_model: settings.stt_gpu_model.clone(),
+            tts_model: device.voice.model_id.clone(),
+            tts_voice: settings.tts_voice.clone(),
+            tts_speed: settings.tts_speed,
+            max_turn_s: i64::from(settings.max_turn_s),
+        },
+        gpu_stt: None,
+        clock: clock(),
+        mode: SpeechMode::Device,
+        models_changed: None,
+    };
+    let recognizer = device.recognizer.model_id.clone();
+    let speech = SpeechService::with_shipped(deps, vec![device.recognizer, device.voice]);
+    let check = SpeechCheckService::new(
+        device.stt,
+        device.tts,
+        device.measure,
+        Arc::clone(&speech),
+        recognizer,
+    );
+    (speech, Arc::new(check))
 }
 
 /// The speech service as `container.py`'s `_services` wires it: Speaches, OpenAI-compatible

@@ -1,7 +1,15 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { ANTHROPIC_AT_WORK, LLAMA_AT_HOME, fakeApi, pending, savedSettings } from '@/test/fake-api'
+import { setLocalBackend } from '@/lib/platform'
+import {
+  ANTHROPIC_AT_WORK,
+  LLAMA_AT_HOME,
+  fakeApi,
+  onDeviceSpeech,
+  pending,
+  savedSettings,
+} from '@/test/fake-api'
 import {
   ENVIRONMENT_NOTE,
   TEST_KEY,
@@ -9,12 +17,21 @@ import {
   fullText,
   modelField,
   openLanguageModel,
+  optionsOf,
   providerForm,
   providerSelect,
   providersBlock,
   taskRow,
 } from '@/test/language-model'
-import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
+import {
+  PHONE_ON_ANOTHER_SERVER,
+  READY,
+  THIS_PHONE,
+  asPhone,
+  fakeTauri,
+  resetTauri,
+  settle,
+} from '@/test/fake-tauri'
 import { renderApp } from '@/test/render-app'
 
 const failure = (status: number, detail: unknown) => () => Response.json({ detail }, { status })
@@ -433,22 +450,97 @@ function voiceSection() {
 describe('Settings in the phone app', () => {
   afterEach(resetTauri)
 
-  it('the phone hides the speech section and says why', async () => {
-    asPhone(THIS_PHONE)
-    const api = fakeApi()
-    renderApp('/settings', api)
+  it('on the desktop, the Voice section still says your own machine', async () => {
+    renderApp('/settings', fakeApi())
 
-    expect(await screen.findByText(PHONE_VOICE_LINE)).toBeInTheDocument()
-    await act(settle)
-    // No speech models, no voice picker, no engine choice: nothing of the voice is asked for.
-    expect(voiceSection().queryByRole('radiogroup')).not.toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Voice' })
+
     expect(
-      voiceSection().queryByText('Systran/faster-distil-whisper-small.en'),
+      voiceSection().getByText(/on your own machine: your voice never leaves it\./),
+    ).toBeInTheDocument()
+    expect(voiceSection().queryByText(/this phone/)).not.toBeInTheDocument()
+  })
+
+  it('on this phone, the Voice section has the voices, their previews, the speed and the turn, and nothing to install', async () => {
+    asPhone(THIS_PHONE)
+    const api = onDeviceSpeech(fakeApi())
+    const { user } = renderApp('/settings', api)
+
+    const voices = await screen.findByRole('radiogroup', { name: 'Voice' })
+    expect(within(voices).getByRole('radio', { name: 'Heart' })).toBeChecked()
+    expect(voiceSection().getByRole('radiogroup', { name: 'Speed' })).toBeInTheDocument()
+    expect(voiceSection().getByRole('radiogroup', { name: 'Longest turn' })).toBeInTheDocument()
+    await user.click(voiceSection().getByRole('button', { name: 'Preview Emma' }))
+    await waitFor(() => {
+      expect(api.sent.get('POST /v1/speech/preview')?.at(-1)).toMatchObject({
+        model: 'device/kokoro',
+        voice: 'bf_emma',
+      })
+    })
+    // Both ready, with nothing to start and no server to name.
+    expect(voiceSection().getAllByLabelText('Ready')).toHaveLength(2)
+    expect(api.calls('GET /v1/speech/status')).toBeGreaterThan(0)
+    // No model lists, engines or downloads: the phone's two models come with the app.
+    expect(
+      voiceSection().queryByRole('radiogroup', { name: 'Speech recognition model' }),
     ).not.toBeInTheDocument()
+    expect(
+      voiceSection().queryByRole('radiogroup', { name: 'Speech recognition engine' }),
+    ).not.toBeInTheDocument()
+    expect(
+      voiceSection().queryByRole('radiogroup', { name: 'Voice model' }),
+    ).not.toBeInTheDocument()
+    expect(voiceSection().queryByRole('button', { name: /download|uninstall|remove/i })).toBeNull()
     expect(voiceSection().queryByText('One-time setup')).not.toBeInTheDocument()
-    expect(api.requests.filter((request) => request.includes('/v1/speech/'))).toEqual([])
+    expect(screen.queryByText(PHONE_VOICE_LINE)).not.toBeInTheDocument()
+    // It says where the voice stays: on this phone, not "your own machine".
+    expect(
+      voiceSection().getByText(/on this phone: your voice never leaves it\./),
+    ).toBeInTheDocument()
+    expect(voiceSection().queryByText(/your own machine/)).not.toBeInTheDocument()
+    const card = screen.getByRole('heading', { name: 'Voice' }).closest('[data-slot="card"]')
+    expect(card?.textContent).not.toMatch(/just voice|Speaches|docker|127\.0\.0\.1|http:\/\//i)
     // The rest of Settings is there.
     expect(screen.getByRole('heading', { name: 'Language model' })).toBeInTheDocument()
+  })
+
+  it('on this phone, a voice chosen, the speed and the turn length are saved', async () => {
+    asPhone(THIS_PHONE)
+    const api = onDeviceSpeech(fakeApi())
+    const { user } = renderApp('/settings', api)
+
+    const voices = await screen.findByRole('radiogroup', { name: 'Voice' })
+    await user.click(within(voices).getByRole('radio', { name: 'George' }))
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/speech/settings')?.at(-1)).toMatchObject({
+        tts_model: 'device/kokoro',
+        tts_voice: 'bm_george',
+      })
+    })
+    await user.click(
+      within(voiceSection().getByRole('radiogroup', { name: 'Speed' })).getByRole('radio', {
+        name: '1.2×',
+      }),
+    )
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/speech/settings')?.at(-1)).toMatchObject({ tts_speed: 1.2 })
+    })
+    await user.click(
+      within(voiceSection().getByRole('radiogroup', { name: 'Longest turn' })).getByRole('radio', {
+        name: '1 min',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/speech/settings')?.at(-1)).toMatchObject({
+        stt_model: 'device/moonshine-base',
+        stt_engine: 'openai',
+        tts_model: 'device/kokoro',
+        tts_voice: 'bm_george',
+        tts_speed: 1.2,
+        max_turn_s: 60,
+      })
+    })
   })
 
   it('the phone on another server keeps the speech section, as the client app does', async () => {
@@ -457,5 +549,199 @@ describe('Settings in the phone app', () => {
 
     expect(await screen.findByText('Systran/faster-distil-whisper-small.en')).toBeInTheDocument()
     expect(screen.queryByText(PHONE_VOICE_LINE)).not.toBeInTheDocument()
+  })
+})
+
+/** The api's built-in provider (`VT_LLM_*`), at the Compose default http://llm:8080/v1. */
+const ENVIRONMENT_NAME = 'OpenAI-compatible (environment)'
+/** Asking the environment's provider for its models: on a phone nothing answers there. */
+const ENVIRONMENT_MODELS = 'GET /v1/llm/providers/environment/models'
+const TASKS = ['Conversation', 'Corrections', 'Notes', 'Material'] as const
+/** The conversation's select while it runs on no provider. */
+const CHOOSE = 'Choose a provider'
+const ADD_FIRST = 'Add a provider above, then choose it here.'
+const CHOOSE_HINT = 'Choose the provider your tutor talks with.'
+/** What a task following the conversation says (with a typographic apostrophe, or not). */
+const FOLLOWS = /Runs on the conversation.s provider and model/
+const PHONE_RESET_NOTICE = 'Your providers and their keys were deleted.'
+
+describe("Language model on this phone: the api's environment provider is left out", () => {
+  afterEach(resetTauri)
+
+  it('neither lists it, nor offers it to a task, nor asks it for models, nor notes it', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    await openLanguageModel(api)
+    await act(settle)
+
+    expect(providersBlock().queryByText(ENVIRONMENT_NAME)).not.toBeInTheDocument()
+    expect(providersBlock().queryByText('built-in')).not.toBeInTheDocument()
+    for (const task of TASKS) {
+      expect(optionsOf(providerSelect(task))).not.toContain(ENVIRONMENT_NAME)
+    }
+    expect(screen.queryByText(fullText(ENVIRONMENT_NOTE))).not.toBeInTheDocument()
+    expect(api.calls(ENVIRONMENT_MODELS)).toBe(0)
+  })
+
+  it('the conversation on no provider asks for one, and offers nothing to test or save', async () => {
+    asPhone(THIS_PHONE)
+    await openLanguageModel()
+
+    const select = providerSelect('Conversation')
+    expect(select).toHaveValue('')
+    expect(select).toHaveDisplayValue(CHOOSE)
+    expect(optionsOf(select)).toEqual([CHOOSE])
+    const placeholder = within(select).getByRole('option', { name: CHOOSE })
+    expect(placeholder).toBeDisabled()
+    expect(placeholder).toHaveValue('')
+
+    const row = taskRow('Conversation')
+    expect(row.getByText(ADD_FIRST)).toBeInTheDocument()
+    expect(row.queryByText(CHOOSE_HINT)).not.toBeInTheDocument()
+    expect(row.queryByText(FOLLOWS)).not.toBeInTheDocument()
+    expect(row.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Test conversation' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save conversation' })).not.toBeInTheDocument()
+
+    // The other tasks still follow the conversation.
+    for (const task of ['Corrections', 'Notes', 'Material'] as const) {
+      expect(providerSelect(task)).toHaveDisplayValue('Same as conversation')
+      expect(optionsOf(providerSelect(task))).toEqual(['Same as conversation'])
+      expect(taskRow(task).getByText(FOLLOWS)).toBeInTheDocument()
+    }
+  })
+
+  it('a task the api still runs on it shows as unassigned, beside the providers added', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+      corrections: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    await openLanguageModel(api)
+    await act(settle)
+
+    expect(providerSelect('Conversation')).toHaveDisplayValue(CHOOSE)
+    expect(optionsOf(providerSelect('Conversation'))).toEqual([CHOOSE, 'Anthropic at work'])
+    const row = taskRow('Conversation')
+    expect(row.getByText(CHOOSE_HINT)).toBeInTheDocument()
+    expect(row.queryByText(ADD_FIRST)).not.toBeInTheDocument()
+    expect(row.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(providerSelect('Corrections')).toHaveDisplayValue('Same as conversation')
+    expect(optionsOf(providerSelect('Corrections'))).toEqual([
+      'Same as conversation',
+      'Anthropic at work',
+    ])
+    expect(providersBlock().getByText('Anthropic at work')).toBeInTheDocument()
+    expect(api.calls(ENVIRONMENT_MODELS)).toBe(0)
+  })
+
+  it('a provider added on the phone is offered to the conversation: its models load, Save assigns it', async () => {
+    asPhone(THIS_PHONE)
+    const { user, api } = await openLanguageModel()
+
+    await user.click(screen.getByRole('button', { name: /add provider/i }))
+    await user.click(screen.getByRole('radio', { name: /^Ollama Cloud/ }))
+    await user.type(field('API key'), TEST_KEY)
+    await user.click(providerForm().getByRole('button', { name: 'Save' }))
+    const providers = providersBlock()
+    expect(await providers.findByRole('button', { name: 'Edit Ollama Cloud' })).toBeInTheDocument()
+    const id = String(api.settings.providers.at(-1)?.id)
+
+    // The api answered with the whole view, the environment's provider in it: still left out,
+    // and not taken for the provider just added.
+    expect(providers.getByText('Added Ollama Cloud.')).toBeInTheDocument()
+    expect(screen.queryByText(/OpenAI-compatible \(environment\)/)).not.toBeInTheDocument()
+    expect(providers.queryByText(ENVIRONMENT_NAME)).not.toBeInTheDocument()
+    expect(within(providers.getByRole('list')).getAllByRole('listitem')).toHaveLength(1)
+    const select = providerSelect('Conversation')
+    expect(optionsOf(select)).toEqual([CHOOSE, 'Ollama Cloud'])
+    expect(select).toHaveDisplayValue(CHOOSE)
+    expect(taskRow('Conversation').getByText(CHOOSE_HINT)).toBeInTheDocument()
+    expect(taskRow('Conversation').queryByRole('textbox')).not.toBeInTheDocument()
+
+    // Chosen: the model picker comes, with the provider's models loaded on their own.
+    await user.selectOptions(select, 'Ollama Cloud')
+    await user.click(await taskRow('Conversation').findByRole('button', { name: 'gpt-oss:120b' }))
+    expect(modelField('Conversation')).toHaveValue('gpt-oss:120b')
+    expect(api.calls(`GET /v1/llm/providers/${id}/models`)).toBe(1)
+    expect(taskRow('Conversation').queryByText(CHOOSE_HINT)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save conversation' }))
+
+    expect(await screen.findByText(SAVED_NOTICE)).toBeInTheDocument()
+    expect(api.sent.get('PUT /v1/llm/tasks/conversation')).toEqual([
+      { provider_id: id, model: 'gpt-oss:120b', same_as_conversation: false },
+    ])
+    expect(providerSelect('Conversation')).toHaveDisplayValue('Ollama Cloud')
+    expect(modelField('Conversation')).toHaveValue('gpt-oss:120b')
+    for (const task of TASKS) {
+      expect(optionsOf(providerSelect(task))).not.toContain(ENVIRONMENT_NAME)
+    }
+    expect(api.calls(ENVIRONMENT_MODELS)).toBe(0)
+  })
+
+  it('a reset says the providers were deleted, and goes back to no provider', async () => {
+    asPhone(THIS_PHONE)
+    const api = saved()
+    const { user } = await openLanguageModel(api)
+
+    await user.click(resetButton())
+    await user.click(screen.getByRole('button', { name: 'Yes, reset' }))
+
+    expect(await screen.findByText(PHONE_RESET_NOTICE)).toBeInTheDocument()
+    expect(screen.queryByText(RESET_NOTICE)).not.toBeInTheDocument()
+    // The api is back on its environment defaults: none of them shows on the phone.
+    expect(screen.queryByText(fullText(ENVIRONMENT_NOTE))).not.toBeInTheDocument()
+    expect(providersBlock().queryByText(ENVIRONMENT_NAME)).not.toBeInTheDocument()
+    expect(providersBlock().queryByText('Anthropic at work')).not.toBeInTheDocument()
+    expect(providerSelect('Conversation')).toHaveDisplayValue(CHOOSE)
+    expect(taskRow('Conversation').getByText(ADD_FIRST)).toBeInTheDocument()
+    await act(settle)
+    expect(api.calls(ENVIRONMENT_MODELS)).toBe(0)
+  })
+})
+
+describe("Language model elsewhere: the server's environment provider shows as before", () => {
+  afterEach(resetTauri)
+
+  it('the phone on another server lists it, runs the conversation on it, and notes it', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    const { api } = await openLanguageModel()
+
+    expect(providersBlock().getByText(ENVIRONMENT_NAME)).toBeInTheDocument()
+    expect(providersBlock().getByText('built-in')).toBeInTheDocument()
+    expect(providerSelect('Conversation')).toHaveDisplayValue(ENVIRONMENT_NAME)
+    expect(modelField('Conversation')).toHaveValue('gemma-3-4b-it-q4')
+    expect(optionsOf(providerSelect('Corrections'))).toEqual([
+      'Same as conversation',
+      ENVIRONMENT_NAME,
+    ])
+    expect(screen.queryByText(ADD_FIRST)).not.toBeInTheDocument()
+    expect(screen.getByText(fullText(ENVIRONMENT_NOTE))).toBeInTheDocument()
+    await waitFor(() => {
+      expect(api.calls(ENVIRONMENT_MODELS)).toBe(1)
+    })
+  })
+
+  it('the phone on another server: a reset goes back to the environment, and says so', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    const { user } = await openLanguageModel(saved())
+
+    await resetToDefaults(user)
+
+    expect(screen.queryByText(PHONE_RESET_NOTICE)).not.toBeInTheDocument()
+    expect(providerSelect('Conversation')).toHaveDisplayValue(ENVIRONMENT_NAME)
+    expect(screen.getByText(fullText(ENVIRONMENT_NOTE))).toBeInTheDocument()
+  })
+
+  it('the all-in-one desktop app lists it and runs the conversation on it', async () => {
+    setLocalBackend(READY)
+    fakeTauri(READY)
+    await openLanguageModel()
+
+    expect(providersBlock().getByText(ENVIRONMENT_NAME)).toBeInTheDocument()
+    expect(providerSelect('Conversation')).toHaveDisplayValue(ENVIRONMENT_NAME)
+    expect(screen.getByText(fullText(ENVIRONMENT_NOTE))).toBeInTheDocument()
   })
 })

@@ -9,6 +9,9 @@
 //! engine, and Kokoro on the llama.cpp router. Both are managed with the models folder, which
 //! alone says what is installed; no Speaches exists to ask, or to stand in when whisper.cpp
 //! fails.
+//!
+//! On the phone (`SpeechMode::Device`) the api runs both models itself. They come with the app, so
+//! there is one of each, always there, and nothing to choose, download or remove.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -61,6 +64,7 @@ const NOT_RUNNING_GPU: &str = "whisper.cpp (GPU) is not running: start it with `
                                (Linux, AMD or Intel GPU).";
 const NO_SPEACHES_HERE: &str =
     "Speech recognition runs on whisper.cpp in this app: there is no Speaches to switch to.";
+const COMES_WITH_THE_APP: &str = "This phone's speech models come with the app.";
 const GPU_NEEDS_FILES: &str = "whisper.cpp (GPU) needs VT_SPEECH_MODELS_DIR, the models folder \
                                it shares with the api (see docs/configuration.md).";
 
@@ -308,7 +312,9 @@ pub struct SpeechService {
     defaults: SpeechSettings,
     gpu_stt: Option<Arc<dyn GpuSpeechToText>>,
     clock: Clock,
-    local: bool,
+    mode: SpeechMode,
+    /// On the phone, the models that come with the app; empty elsewhere.
+    shipped: Vec<CatalogEntry>,
     tracks: &'static [Track],
     models_changed: Option<ModelsChanged>,
     /// Held across each read-modify-write of the saved settings, so none overwrites another.
@@ -325,7 +331,12 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl SpeechService {
     #[must_use]
     pub fn new(deps: SpeechDeps) -> Arc<Self> {
-        let local = deps.mode == SpeechMode::Local;
+        Self::with_shipped(deps, Vec::new())
+    }
+
+    /// The phone's: `deps` in `SpeechMode::Device`, with the models that come with the app.
+    #[must_use]
+    pub fn with_shipped(deps: SpeechDeps, shipped: Vec<CatalogEntry>) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             repository: deps.repository,
@@ -337,11 +348,12 @@ impl SpeechService {
             defaults: deps.defaults,
             gpu_stt: deps.gpu_stt,
             clock: deps.clock,
-            local,
-            tracks: if local {
-                &[Track::Gpu, Track::Voice]
-            } else {
-                &[Track::Speaches, Track::Gpu, Track::Voice]
+            mode: deps.mode,
+            shipped,
+            tracks: match deps.mode {
+                SpeechMode::Local => &[Track::Gpu, Track::Voice],
+                SpeechMode::Device => &[Track::Speaches, Track::Voice],
+                SpeechMode::Services => &[Track::Speaches, Track::Gpu, Track::Voice],
             },
             models_changed: deps.models_changed,
             settings_lock: tokio::sync::Mutex::new(()),
@@ -443,7 +455,21 @@ impl SpeechService {
     /// The settings store failed.
     pub async fn models(&self) -> Result<SpeechModels, SpeechServiceError> {
         let settings = self.settings().await?;
-        if self.local {
+        if self.mode == SpeechMode::Device {
+            let (recognition, voice) = futures::join!(
+                self.track_models(Track::Speaches, &settings.stt_model),
+                self.track_models(Track::Voice, &settings.tts_model),
+            );
+            return Ok(SpeechModels {
+                models: [recognition.rows, voice.rows].concat(),
+                recognition_manageable: false,
+                voice_manageable: false,
+                engines: Vec::new(),
+                last_error: None,
+                mode: SpeechMode::Device,
+            });
+        }
+        if self.mode == SpeechMode::Local {
             let (gpu, voice, gpu_running) = futures::join!(
                 self.track_models(Track::Gpu, &settings.stt_gpu_model),
                 self.track_models(Track::Voice, &settings.tts_model),
@@ -500,6 +526,7 @@ impl SpeechService {
         key: &str,
         activate: bool,
     ) -> Result<SpeechModels, SpeechServiceError> {
+        self.check_manageable()?;
         let entry = self.entry(key)?;
         let track = Track::of(&entry);
         let installed = self.is_installed(&entry, track).await;
@@ -556,6 +583,7 @@ impl SpeechService {
     /// # Errors
     /// `Settings`: 404 for an unknown key, 409 while another model downloads.
     pub async fn cancel_download(&self, key: &str) -> Result<(), SpeechServiceError> {
+        self.check_manageable()?;
         let entry = self.entry(key)?;
         if let Some(running) = self.running()
             && running.entry != entry
@@ -580,6 +608,7 @@ impl SpeechService {
     /// model, or one that cannot be managed here; 500 when its files cannot be removed.
     /// `Storage` when the settings store fails.
     pub async fn uninstall(&self, key: &str) -> Result<(), SpeechServiceError> {
+        self.check_manageable()?;
         let entry = self.entry(key)?;
         let track = Track::of(&entry);
         let refused = |message: String| -> SpeechServiceError {
@@ -612,7 +641,7 @@ impl SpeechService {
         };
         // The GPU server keeps no file loaded.
         if track != Track::Gpu
-            && !self.local
+            && self.mode != SpeechMode::Local
             && let Err(error) = self.server(entry.kind).unload(&entry.model_id).await
         {
             // Not fatal: the files still go.
@@ -749,12 +778,41 @@ impl SpeechService {
     /// chosen (`""`): the configured one stands in, so neither the UI nor a conversation ever
     /// sees `""`.
     async fn saved(&self) -> Result<Option<SpeechSettings>, StorageError> {
-        Ok(self.repository.load().await?.map(|mut saved| {
-            if saved.stt_gpu_model.is_empty() {
-                saved.stt_gpu_model.clone_from(&self.defaults.stt_gpu_model);
-            }
-            saved
-        }))
+        let Some(mut saved) = self.repository.load().await? else {
+            return Ok(None);
+        };
+        if saved.stt_gpu_model.is_empty() {
+            saved.stt_gpu_model.clone_from(&self.defaults.stt_gpu_model);
+        }
+        if self.mode == SpeechMode::Device {
+            self.with_the_apps_models(&mut saved).await;
+        }
+        Ok(Some(saved))
+    }
+
+    /// On the phone only the app's own models are in use, whatever an earlier version saved: the
+    /// learner never chose those. A voice Kokoro lacks goes with them.
+    async fn with_the_apps_models(&self, saved: &mut SpeechSettings) {
+        let defaults = &self.defaults;
+        saved.stt_engine = defaults.stt_engine;
+        saved.stt_model.clone_from(&defaults.stt_model);
+        saved.stt_gpu_model.clone_from(&defaults.stt_gpu_model);
+        saved.tts_model.clone_from(&defaults.tts_model);
+        let voices = self.voices(&defaults.tts_model).await;
+        if !voices.iter().any(|voice| voice.id == saved.tts_voice) {
+            saved.tts_voice.clone_from(&defaults.tts_voice);
+        }
+    }
+
+    /// Refuses (409) to download or remove models on the phone.
+    fn check_manageable(&self) -> Result<(), SpeechSettingsError> {
+        if self.mode == SpeechMode::Device {
+            return Err(SpeechSettingsError {
+                status: 409,
+                message: COMES_WITH_THE_APP.to_owned(),
+            });
+        }
+        Ok(())
     }
 
     fn view_of(
@@ -796,7 +854,7 @@ impl SpeechService {
         settings: &SpeechSettings,
         load: bool,
     ) -> Result<SessionSpeech, SpeechServiceError> {
-        if self.local {
+        if self.mode == SpeechMode::Local {
             return self.local_session(settings, load).await;
         }
         let (stt_model, tts_model, on_the_gpu) = futures::join!(
@@ -1007,7 +1065,10 @@ impl SpeechService {
             status: 409,
             message: message.to_owned(),
         };
-        if self.local {
+        if self.mode == SpeechMode::Device {
+            return Err(refused(COMES_WITH_THE_APP));
+        }
+        if self.mode == SpeechMode::Local {
             if engine != SttEngine::Whispercpp {
                 return Err(refused(NO_SPEACHES_HERE));
             }
@@ -1091,7 +1152,7 @@ impl SpeechService {
 
     /// The track's models that are there, the one downloading included.
     async fn listed(&self, track: Track) -> Result<BTreeSet<String>, SpeechError> {
-        if track.engine() == SttEngine::Whispercpp || self.local {
+        if track.engine() == SttEngine::Whispercpp || self.mode == SpeechMode::Local {
             let ids: Vec<String> = self
                 .catalog(track)
                 .into_iter()
@@ -1188,7 +1249,7 @@ impl SpeechService {
         // The server itself, not `installed()`: that leaves out the model still downloading.
         // The GPU server never lists its files: they are found in the models folder.
         let track = Track::of(entry);
-        if !self.local && track != Track::Gpu {
+        if self.mode != SpeechMode::Local && track != Track::Gpu {
             let listed = self
                 .server(entry.kind)
                 .installed()
@@ -1321,7 +1382,8 @@ impl SpeechService {
         SpeechModel {
             default: entry.model_id == self.default(track),
             selected: entry.model_id == selected,
-            from_configuration: entry_for(&entry.model_id).is_none(),
+            from_configuration: self.mode != SpeechMode::Device
+                && entry_for(&entry.model_id).is_none(),
             key: entry.key,
             kind: entry.kind,
             engine: entry.engine,
@@ -1345,7 +1407,7 @@ impl SpeechService {
     /// The model files when the track is manageable: with `VT_SPEECH_MODELS_DIR`, on Speaches
     /// and on the GPU engine (whose server need not be running).
     async fn files_for(&self, track: Track) -> Option<Arc<dyn ModelFiles>> {
-        if self.local {
+        if self.mode == SpeechMode::Local {
             return self.files.clone();
         }
         if track == Track::Gpu {
@@ -1377,11 +1439,15 @@ impl SpeechService {
     }
 
     fn catalog(&self, track: Track) -> Vec<CatalogEntry> {
+        if self.mode == SpeechMode::Device {
+            let of_the_track = |entry: &&CatalogEntry| Track::of(entry) == track;
+            return self.shipped.iter().filter(of_the_track).cloned().collect();
+        }
         catalog(
             track.kind(),
             self.default(track),
             track.engine(),
-            self.local,
+            self.mode == SpeechMode::Local,
         )
     }
 

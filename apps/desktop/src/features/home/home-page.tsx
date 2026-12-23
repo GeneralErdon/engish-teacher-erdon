@@ -34,11 +34,12 @@ export function HomePage() {
   const health = useHealth()
   const online = health.isSuccess
   const settings = useLlmSettings({ enabled: online })
-  // The phone's own api has no voice yet: nothing to ask about speech there.
   const phone = onThisPhone()
-  const speech = useSpeechStatus({ enabled: online && !phone })
+  const speech = useSpeechStatus({ enabled: online })
   const { provider, model } = settings.data ? conversationOf(settings.data) : {}
-  const modelChosen = settings.data?.source === 'saved'
+  // On the phone the api's own provider is left out: with none added there is nothing to talk with.
+  const unassigned = phone && !provider
+  const modelChosen = settings.data?.source === 'saved' && !unassigned
   const hearing = speech.data?.recognition.model_ready
   const speaking = speech.data?.synthesis.model_ready
 
@@ -127,7 +128,8 @@ export function HomePage() {
             icon={<Bot />}
             title="Language model"
             badge={
-              settings.data && (
+              settings.data &&
+              !unassigned && (
                 <Badge variant="secondary">{modelChosen ? 'Saved in the app' : 'From .env'}</Badge>
               )
             }
@@ -174,9 +176,8 @@ export function HomePage() {
               ))
             }
           >
-            {phone && <p>The tutor&apos;s voice comes to this phone in the next update.</p>}
-            {!phone && !online && <p>Waiting for the backend.</p>}
-            {!phone && online && !speech.data && <Skeleton className="h-4 w-40" />}
+            {!online && <p>Waiting for the backend.</p>}
+            {online && !speech.data && <Skeleton className="h-4 w-40" />}
             {speech.data && (
               <div className="flex flex-col items-start gap-2">
                 <p>
