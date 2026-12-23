@@ -123,7 +123,7 @@ To fill in from the speed check on the Poco X7 Pro.
 - Int8 or f16 Kokoro, by what RTen runs correctly.
 - The emulator e2e harness.
 - How the shell passes the files folder and the unwrapped master key to the api (start arguments or a small Tauri plugin).
-- Milestones: suggested order: (1) the app runs the api inside, with the token, trust, keys and Settings → Backend, typed conversation through an API key (no voice yet, so no audio leaves the phone), APK to try; (2) the recognizer measurement; (3) Kokoro and the chosen recognizer on device, and the speed check, APK to try; (4) the emulator e2e in CI and docs.
+- Milestones, in the maintainer's order of 2026-12-21: (1) the app runs the api inside, with typed conversation through an API key (done, `android-m1`); (2) live calls: the recognizer measurement, Kokoro and the chosen recognizer on the device, and the speed check ([plan](../plans/2026-12-23-android-m2-live-calls.md)); (3) the emulator e2e in CI and docs. A small chat model on the phone comes last, as a project of its own.
 
 ## Rulings during milestone 1
 
@@ -133,3 +133,34 @@ Decisions the builder took while building milestone 1 ([plan](../plans/2026-12-1
 - **`server::start`, not `start_with`.** The phone's api is the ordinary one, started with its own settings: no engines folder, no speech models folder, no UI folder, the token set, everything under the app's data folder. With no engines folder the api already reports the engines as unavailable, so no Android implementations of the ports were needed in this milestone.
 - **The master key is wrapped from Rust, through the app's `KeyVault` Kotlin class.** The shell calls it over JNI at start, makes and wraps a new key when there is none, and passes the opened key to the api in its settings.
 - **The prerelease runs on a tag push**, not by hand: pushing `android-m<N>` runs the workflow file of the tagged commit, so it works from the feature branch (a workflow run by hand must already be on the default branch).
+
+## Rulings during milestone 2
+
+### The recognizer: Moonshine base
+
+Measured on 2026-12-23 with `packages/device-speech/examples/measure/` on the laptop: 60 sentences (30 with a mistake) in three English voices and three Spanish ones speaking English, all synthetic. "Kept" is the mistake word for word; WER is on the correct sentences.
+
+| Recognizer | Kept, English voices | WER | Kept, Spanish voices | WER | Memory (peak) |
+|---|---|---|---|---|---|
+| Moonshine tiny, int8 | 72 % | 1.1 % | 72 % | 1.0 % | 140 MB (147 MB) |
+| Moonshine tiny, f32 | 73 % | 0.7 % | 73 % | 0.8 % | 209 MB (263 MB) |
+| **Moonshine base, int8** | **78 %** | **1.0 %** | **77 %** | **0.9 %** | **223 MB (247 MB)** |
+| Moonshine base, f32 | 80 % | 0.9 % | 78 % | 0.7 % | 374 MB (511 MB) |
+| Whisper tiny.en, f32 | 63 % | 1.5 % | 58 % | 1.2 % | 392 MB (443 MB) |
+| Whisper tiny.en, f32, prompted with learner English | 62 % | 1.6 % | 62 % | 1.5 % | 412 MB (463 MB) |
+| Whisper base.en, f32 | 62 % | 1.0 % | 59 % | 1.0 % | 583 MB (692 MB) |
+
+- None keeps 90 %, so the maintainer decided, on 2026-12-23: **Moonshine base, int8**. In about 90 % of its sentences the transcript still shows a mistake, though not always the one made: "I goed" becomes "I go", "he teached" becomes "He teach". What it does tidy away: "because is" ("because it's") and "they catched" ("They catch").
+- Whisper's int8 encoder gives garbage on RTen (measured on an x86 laptop), so only its full-size builds were scored.
+- No recordings of real learners were used (L2-ARCTIC and Speak & Improve were not looked into). The "read these 5 sentences" check stands in for them.
+
+### Kokoro's build: q8f16
+
+| Build | Size | WER as Moonshine base hears it | Memory (peak) | Seconds per second of audio |
+|---|---|---|---|---|
+| **q8f16** | 86 MB | 0 % | 250 MB (398 MB) | 0.33 |
+| quantized | 92 MB | 0 % | 253 MB (425 MB) | 0.34 |
+| f32 | 326 MB | 0 % | 485 MB (635 MB) | 0.34 |
+
+- The memory includes loqui-g2p with both dialects. With the recognizer it is about 475 MB, just under the 500 MB limit: the phone's own number decides.
+- `scripts/device_models.py` changes two things in these files so that RTen can run them: an operator only Microsoft's runtime has, and one sample of a window whose exact zero made all the audio NaN. The script explains both.
