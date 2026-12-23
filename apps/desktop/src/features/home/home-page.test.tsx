@@ -127,3 +127,75 @@ describe('HomePage in the phone app', () => {
     expect(api.calls('GET /v1/speech/status')).toBeGreaterThan(0)
   })
 })
+
+const NOT_CHOSEN = 'No model chosen for the conversation yet.'
+
+/** Step 2 of Getting started, "Pick a language model". */
+function pickStep() {
+  const steps = within(screen.getByRole('list', { name: 'Getting started' }))
+  const step = steps.getByText('Pick a language model').closest('li')
+  if (!(step instanceof HTMLElement)) throw new Error('no step 2')
+  return within(step)
+}
+
+describe("HomePage on this phone: the api's environment provider is not a choice", () => {
+  afterEach(resetTauri)
+
+  it('with only the environment provider, no model is chosen yet', async () => {
+    asPhone(THIS_PHONE)
+    renderApp('/', fakeApi())
+
+    const status = await screen.findByRole('region', { name: 'Status' })
+    expect(await within(status).findByText(NOT_CHOSEN)).toBeInTheDocument()
+    expect(within(status).getByRole('link', { name: 'Choose one' })).toBeInTheDocument()
+    expect(status).not.toHaveTextContent(ENVIRONMENT_PROVIDER.name)
+    expect(within(status).queryByText('From .env')).not.toBeInTheDocument()
+    expect(pickStep().queryByLabelText('Done')).not.toBeInTheDocument()
+    expect(pickStep().getByText('2')).toHaveAttribute('data-pending')
+  })
+
+  it('with a provider added but the conversation still on the environment, none is chosen', async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['environment', 'gemma-3-4b-it-q4'],
+    })
+    renderApp('/', api)
+
+    const status = await screen.findByRole('region', { name: 'Status' })
+    expect(await within(status).findByText(NOT_CHOSEN)).toBeInTheDocument()
+    expect(status).not.toHaveTextContent(ENVIRONMENT_PROVIDER.name)
+    expect(status).not.toHaveTextContent('Anthropic at work')
+    expect(within(status).queryByText('Saved in the app')).not.toBeInTheDocument()
+    expect(within(status).queryByText('From .env')).not.toBeInTheDocument()
+    expect(pickStep().queryByLabelText('Done')).not.toBeInTheDocument()
+  })
+
+  it("with the conversation on the learner's provider, that is the model chosen", async () => {
+    asPhone(THIS_PHONE)
+    const api = fakeApi()
+    api.settings = savedSettings([ANTHROPIC_AT_WORK], {
+      conversation: ['anthropic-work', 'claude-sonnet-4-5'],
+    })
+    renderApp('/', api)
+
+    const status = await screen.findByRole('region', { name: 'Status' })
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Anthropic at work · claude-sonnet-4-5')
+    })
+    expect(within(status).queryByText(NOT_CHOSEN)).not.toBeInTheDocument()
+    expect(pickStep().getByLabelText('Done')).toBeInTheDocument()
+  })
+
+  it('on another server, the environment provider runs the conversation, as in the client app', async () => {
+    asPhone(PHONE_ON_ANOTHER_SERVER)
+    renderApp('/', fakeApi())
+
+    const status = await screen.findByRole('region', { name: 'Status' })
+    await waitFor(() => {
+      expect(status).toHaveTextContent(`${ENVIRONMENT_PROVIDER.name} · gemma-3-4b-it-q4`)
+    })
+    expect(within(status).getByText('From .env')).toBeInTheDocument()
+    expect(within(status).queryByText(NOT_CHOSEN)).not.toBeInTheDocument()
+  })
+})

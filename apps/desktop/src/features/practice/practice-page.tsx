@@ -16,7 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Guilloche } from '@/components/guilloche'
 import { Button } from '@/components/ui/button'
-import { conversationOf, useLlmSettings } from '@/features/settings/use-llm'
+import { conversationOf, useLlmSettings, type LlmSettings } from '@/features/settings/use-llm'
 import { useSpeechStatus } from '@/features/settings/use-speech'
 import { inApp, onThisPhone } from '@/lib/platform'
 
@@ -34,6 +34,13 @@ const STARTERS = [
   'Can you help me prepare for a job interview?',
 ]
 
+/** What the learner still has to set up before talking through their own AI provider. */
+function missingSetup(settings: LlmSettings): 'key' | 'model' | undefined {
+  const { provider } = conversationOf(settings)
+  if (provider) return provider.api_key_set ? undefined : 'key'
+  return settings.providers.some((candidate) => candidate.api_key_set) ? 'model' : 'key'
+}
+
 export function PracticePage() {
   // The phone's own api has no voice yet: typed practice only, and nothing asked about speech.
   // The page reloads on every backend switch, so this holds for the page's life.
@@ -47,8 +54,7 @@ export function PracticePage() {
     : true
   // On the phone the conversation needs the learner's own key: say so before they type.
   const llm = useLlmSettings({ enabled: phone })
-  const conversationProvider = llm.data ? conversationOf(llm.data).provider : undefined
-  const needsKey = phone && llm.data !== undefined && !conversationProvider?.api_key_set
+  const missing = phone && llm.data ? missingSetup(llm.data) : undefined
   // Until the status arrives, assume the voice works: if it does not, the server says so.
   const conversation = useConversation({
     speak: !phone && (voiceReplies || inCall) && voiceReady !== false,
@@ -96,9 +102,12 @@ export function PracticePage() {
         {session && (
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <LevelStamp level={session.level} />
-            <Badge variant="outline" className="max-w-full font-mono break-all whitespace-normal">
-              {session.provider} · {session.model}
-            </Badge>
+            {/* On the phone, until a provider is chosen, the session names one that cannot work. */}
+            {!missing && (
+              <Badge variant="outline" className="max-w-full font-mono break-all whitespace-normal">
+                {session.provider} · {session.model}
+              </Badge>
+            )}
           </div>
         )}
         {!phone && (
@@ -135,12 +144,12 @@ export function PracticePage() {
         )}
       </header>
 
-      {needsKey && (
+      {missing && (
         <Alert>
           <KeyRound />
           <AlertDescription>
             <span>
-              Add your AI provider&apos;s key in{' '}
+              {missing === 'key' ? "Add your AI provider's key in" : "Choose your tutor's model in"}{' '}
               <Link to="/settings" hash="language-model" className="underline underline-offset-4">
                 Settings
               </Link>{' '}
@@ -237,7 +246,7 @@ export function PracticePage() {
                 key={starter}
                 variant="outline"
                 size="sm"
-                disabled={!session || needsKey}
+                disabled={!session || missing !== undefined}
                 onClick={() => {
                   conversation.say(starter)
                 }}
@@ -272,7 +281,7 @@ export function PracticePage() {
           </Alert>
         )}
         <Composer
-          disabled={!session || status !== 'open' || needsKey}
+          disabled={!session || status !== 'open' || missing !== undefined}
           offline={status === 'closed'}
           replying={busy}
           recorder={recorder.state}

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, type Schemas } from '@/lib/api/client'
+import { onThisPhone } from '@/lib/platform'
 
 export type Preset = Schemas['ProviderInfo']
 export type ProviderKind = Schemas['ProviderKind']
@@ -32,8 +33,32 @@ export function usePresets({ enabled = true } = {}) {
   return useQuery({ ...presetsQuery, enabled })
 }
 
+/**
+ * The settings without the api's environment provider (`VT_LLM_*`): a phone has no environment to
+ * set it in, and nothing listens at its default address. The tasks it ran are left unassigned.
+ */
+function withoutEnvironment(settings: LlmSettings): LlmSettings {
+  const dropped = new Set(
+    settings.providers.filter((provider) => provider.from_environment).map(({ id }) => id),
+  )
+  return {
+    ...settings,
+    providers: settings.providers.filter(({ id }) => !dropped.has(id)),
+    tasks: settings.tasks.map((task) =>
+      task.provider_id && dropped.has(task.provider_id)
+        ? { ...task, provider_id: null, model: null }
+        : task,
+    ),
+  }
+}
+
+/** The settings as the screens show them; the cache keeps the api's own view. */
 export function useLlmSettings({ enabled = true } = {}) {
-  return useQuery({ ...settingsQuery, enabled })
+  return useQuery({
+    ...settingsQuery,
+    enabled,
+    ...(onThisPhone() && { select: withoutEnvironment }),
+  })
 }
 
 /** Replace the cached settings with what a change returned (no refetch needed). */
@@ -56,7 +81,7 @@ export function taskLabel(task: LlmTask) {
   return TASK_LABELS[task]
 }
 
-/** The provider and model the conversation runs on (the Home card, the Practice header). */
+/** What the conversation runs on (Home, Practice); no provider until one is chosen on a phone. */
 export function conversationOf(settings: LlmSettings) {
   const task = settings.tasks.find((candidate) => candidate.task === 'conversation')
   const provider = settings.providers.find((candidate) => candidate.id === task?.provider_id)
