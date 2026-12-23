@@ -159,11 +159,42 @@ def _window(number: str) -> bytes:
     return dict(device_models.WINDOWS)[number]
 
 
+# The phase of Kokoro's harmonic source: `atan2(imag, real)`, which the export spells out where
+# `real < 0` as `Where(Greater(imag, 0), atan + pi, atan - pi)`. A bin whose imaginary part is
+# exactly 0 gets -pi where torch's `atan2` gives +pi: a steady tone at 4800 and 9600 Hz on `RTen`.
+GENERATOR = "/decoder/decoder/generator/"
+IMAG = f"{GENERATOR}Gather_5_output_0"
+ZERO = f"{GENERATOR}Constant_20_output_0"
+ABOVE = f"{GENERATOR}Greater_output_0"
+PLUS_PI = f"{GENERATOR}Add_1_output_0"
+MINUS_PI = f"{GENERATOR}Sub_output_0"
+
+
+def _inputs(*names: str) -> bytes:
+    """A node's inputs as ONNX writes them: field 1 (0x0a), the length, the name."""
+    return b"".join(bytes([0x0A, len(name)]) + name.encode() for name in names)
+
+
+def _node(inputs: bytes, output: str, op: str) -> bytes:
+    """The rest of a node after its inputs: output (field 2), name (3) and operator (4)."""
+    fields = ((0x12, f"{GENERATOR}{output}_output_0"), (0x1A, f"{GENERATOR}{output}"), (0x22, op))
+    return inputs + b"".join(bytes([tag, len(text)]) + text.encode() for tag, text in fields)
+
+
+# As the export has them: imag > 0, then imag > 0 ? atan + pi : atan - pi.
+GREATER = _inputs(IMAG, ZERO)
+WHERE = _inputs(ABOVE, PLUS_PI, MINUS_PI)
+# As torch's `atan2` means them: 0 > imag, then imag < 0 ? atan - pi : atan + pi.
+LESS = _inputs(ZERO, IMAG)
+WHERE_FIXED = _inputs(ABOVE, MINUS_PI, PLUS_PI)
+
+
 def _kokoro_like() -> bytes:
-    """Bytes shaped like a Kokoro build where it matters: the fused node twice, and the window in
-    both number formats, among other bytes."""
+    """Bytes shaped like a Kokoro build where it matters: the fused node twice, the window in both
+    number formats, and the phase's two nodes, among other bytes."""
     fused, full, half = device_models.FUSED, _window("<f"), _window("<e")
-    return b"graph" + fused + b"weights" + full + b"more" + half + b"more" + fused + b"end"
+    phase = _node(GREATER, "Greater", "Greater") + b"\n\xd5\x01" + _node(WHERE, "Where", "Where")
+    return b"graph" + fused + b"weights" + full + b"more" + half + b"more" + phase + fused + b"end"
 
 
 def test_the_einsum_node_takes_exactly_the_fused_nodes_place() -> None:
@@ -217,6 +248,86 @@ def test_a_build_without_the_window_or_the_node_is_kept(tmp_path: Path) -> None:
     assert kokoro.read_bytes() == raw
 
 
+def test_an_empty_bins_phase_is_plus_pi_as_in_torch(tmp_path: Path) -> None:
+    greater = _node(GREATER, "Greater", "Greater")
+    where = _node(WHERE, "Where", "Where")
+    raw = b"graph" + greater + b"\n\xd5\x01" + where + b"end"
+    kokoro = tmp_path / "kokoro.onnx"
+    kokoro.write_bytes(raw)
+
+    device_models.adapt(kokoro)
+
+    adapted = kokoro.read_bytes()
+    assert len(adapted) == len(raw)
+    # The inputs change places where they are; the rest of each node stays as it was.
+    expected = raw.replace(GREATER, LESS).replace(WHERE, WHERE_FIXED)
+    assert adapted == expected
+    assert adapted.index(LESS) == raw.index(GREATER)
+    assert adapted.index(WHERE_FIXED) == raw.index(WHERE)
+
+
+def test_the_phases_inputs_change_places_and_keep_their_length() -> None:
+    assert len(LESS) == len(GREATER)
+    assert len(WHERE_FIXED) == len(WHERE)
+    # Every name fits a one-byte length, as in the fixture's fields.
+    assert all(len(name) < 0x80 for name in (IMAG, ZERO, ABOVE, PLUS_PI, MINUS_PI))
+
+
+def test_the_phase_is_fixed_along_with_the_node_and_the_window(tmp_path: Path) -> None:
+    raw = _kokoro_like()
+    kokoro = tmp_path / "kokoro.onnx"
+    kokoro.write_bytes(raw)
+
+    device_models.adapt(kokoro)
+
+    adapted = kokoro.read_bytes()
+    assert len(adapted) == len(raw)
+    assert b"FusedMatMul" not in adapted
+    assert adapted.count(device_models.STANDARD) == 2
+    assert _window("<f") not in adapted
+    assert _window("<e") not in adapted
+    assert GREATER not in adapted
+    assert WHERE not in adapted
+    assert adapted.count(LESS) == 1
+    assert adapted.count(WHERE_FIXED) == 1
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # Already as torch means it: adapting is not a toggle.
+        pytest.param(b"graph" + LESS + b"between" + WHERE_FIXED + b"end", id="already-fixed"),
+        # The same names, but not as a node's inputs.
+        pytest.param(
+            b"names " + IMAG.encode() + ZERO.encode() + ABOVE.encode() + PLUS_PI.encode(),
+            id="bare-names",
+        ),
+        # The inputs apart, in other nodes, or of other nodes.
+        pytest.param(
+            _inputs(IMAG)
+            + b"x"
+            + _inputs(ZERO)
+            + _inputs(ABOVE, PLUS_PI)
+            + b"y"
+            + _inputs(MINUS_PI),
+            id="apart",
+        ),
+        pytest.param(
+            _inputs(f"{GENERATOR}Gather_50_output_0", ZERO)
+            + _inputs(f"{GENERATOR}Greater_1_output_0", PLUS_PI, MINUS_PI),
+            id="other-nodes",
+        ),
+    ],
+)
+def test_bytes_without_the_phases_nodes_are_left_alone(tmp_path: Path, raw: bytes) -> None:
+    kokoro = tmp_path / "kokoro.onnx"
+    kokoro.write_bytes(raw)
+
+    device_models.adapt(kokoro)
+
+    assert kokoro.read_bytes() == raw
+
+
 @pytest.mark.parametrize(("name", "path"), KOKORO_BUILDS)
 def test_every_kokoro_build_is_made_to_run_on_rten(
     hub: Hub, tmp_path: Path, name: str, path: str
@@ -238,6 +349,10 @@ def test_every_kokoro_build_is_made_to_run_on_rten(
     assert b"FusedMatMul" not in content
     assert _window("<f") not in content
     assert _window("<e") not in content
+    assert GREATER not in content
+    assert WHERE not in content
+    assert LESS in content
+    assert WHERE_FIXED in content
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,9 @@
 //! cargo test --offline -p vt-device-speech --test real_models -- --ignored --test-threads=1
 //! ```
 //!
+//! `VT_DEVICE_MODELS` names another folder laid out the same way, to try a build before it
+//! replaces the one in `models/`.
+//!
 //! Kokoro says the test set's correct sentences (`measure/sentences.json`) and each recognizer
 //! must hear them as said. A learner's mistakes are the measurement's business: every recognizer
 //! tidies some of them. Whisper's int8 build is left out: its encoder gives garbage on `RTen`.
@@ -17,6 +20,8 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use loqui_g2p::{Dialect, G2p, OovFallback};
+use rustfft::FftPlanner;
+use rustfft::num_complex::Complex;
 use serde_json::Value;
 use vt_api::domain::audio::to_wav;
 use vt_api::domain::speech::VoiceChoice;
@@ -36,10 +41,20 @@ const SENTENCES: &str = include_str!("../measure/sentences.json");
 /// Unvoiced stretches ("s", "f", "sh", pauses): where Kokoro's spectrum is empty.
 const HISSING: &str = "Sit still, she said softly; the fish is fresh.";
 
+/// What the tutor asks about a learner's weekend: the sentence the phone's whistle was heard in.
+const WEEKEND: &str =
+    "That sounds like a lovely weekend. What did you enjoy the most about the trip?";
+
+/// `packages/device-speech/models`, or the folder `VT_DEVICE_MODELS` names.
+fn folder() -> PathBuf {
+    std::env::var_os("VT_DEVICE_MODELS").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models"),
+        PathBuf::from,
+    )
+}
+
 fn models() -> Arc<dyn ModelSource> {
-    Arc::new(Folder(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models"),
-    ))
+    Arc::new(Folder(folder()))
 }
 
 fn correct_sentences() -> Vec<String> {
@@ -150,6 +165,116 @@ async fn the_phones_voice_speaks_american_and_british() {
         let samples = say(HISSING, voice).await;
         assert_audible(voice, &samples);
     }
+}
+
+/// The spectrum's frame and hop, in samples, and the bins on each side a bin is compared with.
+const FRAME: usize = 2048;
+const HOP: usize = 512;
+const AROUND: usize = 20;
+
+/// The middle value; the mean of the two middle ones for an even count.
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let middle = values.len() / 2;
+    if values.len().is_multiple_of(2) {
+        f64::midpoint(values[middle - 1], values[middle])
+    } else {
+        values[middle]
+    }
+}
+
+/// How far a steady tone near `hz` (within 30 Hz) stands above the spectrum around it, in dB.
+///
+/// Each bin's level over the whole sentence is its median over time: speech comes and goes, a
+/// tone stays. That level is compared with the median of the 41 bins around it. A Hann window of
+/// 2048 samples every 512, padded as `scipy.signal.stft` pads.
+#[allow(clippy::cast_precision_loss, reason = "sample and bin counts")]
+fn steady_tone_db(samples: &[f32], hz: f64) -> f64 {
+    let mut padded = vec![0.0; FRAME / 2];
+    padded.extend(samples.iter().copied().map(f64::from));
+    padded.resize(padded.len() + FRAME / 2, 0.0);
+    let short = (padded.len() - FRAME) % HOP;
+    if short > 0 {
+        padded.resize(padded.len() + HOP - short, 0.0);
+    }
+    let hann: Vec<f64> = (0..FRAME)
+        .map(|n| 0.5 - 0.5 * (std::f64::consts::TAU * n as f64 / FRAME as f64).cos())
+        .collect();
+    let scale: f64 = hann.iter().sum();
+    let fft = FftPlanner::new().plan_fft_forward(FRAME);
+    let bins = FRAME / 2 + 1;
+    let mut levels = vec![Vec::new(); bins];
+    let mut spectrum = vec![Complex::default(); FRAME];
+    for frame in padded.windows(FRAME).step_by(HOP) {
+        for ((value, sample), weight) in spectrum.iter_mut().zip(frame).zip(&hann) {
+            *value = Complex::new(sample * weight, 0.0);
+        }
+        fft.process(&mut spectrum);
+        for (level, value) in levels.iter_mut().zip(&spectrum) {
+            level.push(20.0 * (value.norm() / scale + 1e-9).log10());
+        }
+    }
+    let typical: Vec<f64> = levels.iter_mut().map(|level| median(level)).collect();
+    let bin_hz = OUTPUT_SAMPLE_RATE_HZ as f64 / FRAME as f64;
+    (AROUND..bins - AROUND)
+        .filter(|&bin| (bin as f64 * bin_hz - hz).abs() < 30.0)
+        .map(|bin| typical[bin] - median(&mut typical[bin - AROUND..=bin + AROUND].to_vec()))
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+#[test]
+fn a_steady_tone_stands_out_of_noise_and_nothing_else_does() {
+    // Noise, and a tone at 4800 Hz 6 dB under it, for 3 s: the tone stands out, 9600 Hz does not.
+    let mut seed = 0x2545_f491_u32;
+    let samples: Vec<f32> = (0..3 * OUTPUT_SAMPLE_RATE_HZ)
+        .map(|n| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            #[allow(clippy::cast_precision_loss, reason = "a test signal")]
+            let (noise, t) = (
+                seed as f32 / u32::MAX as f32 - 0.5,
+                n as f32 / OUTPUT_SAMPLE_RATE_HZ as f32,
+            );
+            0.2 * noise + 0.04 * (std::f32::consts::TAU * 4_800.0 * t).sin()
+        })
+        .collect();
+
+    let tone = steady_tone_db(&samples, 4_800.0);
+    let none = steady_tone_db(&samples, 9_600.0);
+
+    assert!(
+        tone > WHISTLE_DB + 3.0,
+        "the tone stands {tone:.1} dB above the noise"
+    );
+    assert!(none.abs() < 3.0, "nothing at 9600 Hz, yet {none:.1} dB");
+}
+
+/// A steady tone this far above its neighbours is a whistle. In these three voices, Kokoro on
+/// `RTen` with the export's `atan2` stood 18.5 to 24.6 dB above them; with torch's, 2.4 to 9.6.
+const WHISTLE_DB: f64 = 14.0;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the models: scripts/device_models.py"]
+async fn the_phones_voice_has_no_whistle() {
+    let mut whistles = Vec::new();
+    for voice in ["af_heart", "am_michael", "bf_emma"] {
+        let samples = say(WEEKEND, voice).await;
+        assert_audible(voice, &samples);
+        // Kokoro's last STFT steps 5 samples at a time, 4800 times a second: a phase wrong at
+        // every step is a tone at 4800 Hz, and its harmonic at 9600.
+        for hz in [4_800.0, 9_600.0] {
+            let tone = steady_tone_db(&samples, hz);
+            println!("{voice}: {tone:.1} dB at {hz} Hz");
+            if tone > WHISTLE_DB {
+                whistles.push(format!("{voice}: {tone:.1} dB at {hz} Hz"));
+            }
+        }
+    }
+    assert!(
+        whistles.is_empty(),
+        "a steady tone in the phone's voice: {whistles:#?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -284,7 +409,7 @@ impl ModelSource for Counted {
 #[ignore = "needs the models: scripts/device_models.py"]
 async fn the_speed_check_loads_both_models_again_after_a_call() {
     let counted = Arc::new(Counted {
-        folder: Folder(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")),
+        folder: Folder(folder()),
         read: Mutex::default(),
     });
     let source = Arc::clone(&counted) as Arc<dyn ModelSource>;
