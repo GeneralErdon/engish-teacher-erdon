@@ -1,0 +1,33 @@
+[package]
+name = "vt-device-speech"
+description = "The phone's own voice and hearing: Kokoro and a small recognizer in pure Rust, behind vt-api's speech ports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+vt-api = { path = "../../services/api" }
+vt-contracts = { path = "../contracts" }
+async-trait = "=0.1.92"
+bytes = "=1.12.2"
+futures = "=0.3.34"
+loqui-g2p = "=0.4.0"
+# `fft`: Kokoro's STFT. `contrib`: the operators of quantized models.
+rten = { version = "=0.28.0", default-features = false, features = ["contrib", "fft", "onnx_format"] }
+rten-tensor = "=0.28.0"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+tokio = { version = "=1.54.1", features = ["rt", "sync", "time"] }
+tracing = "=0.1.44"
+
+[dev-dependencies]
+# The measurement's Whisper.
+rustfft = "=6.4.1"
+tokio = { version = "=1.54.1", features = ["macros", "rt", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

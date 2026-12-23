@@ -826,6 +826,21 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "HeardSpeech": {
+        "additionalProperties": false,
+        "description": "What the recognizer made of a recording.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "HeardSpeech",
+        "type": "object"
+      },
       "InputCommit": {
         "additionalProperties": false,
         "description": "The learner finished speaking (push-to-talk released): transcribe the audio sent so far.\n\nAudio travels before this event as binary frames: PCM16 little-endian, mono, 16 kHz\n(`vt_contracts.audio`).",
@@ -2232,6 +2247,67 @@
         "title": "SetupState",
         "type": "object"
       },
+      "SpeechCheck": {
+        "additionalProperties": false,
+        "description": "How fast the phone speaks and listens, both models freshly loaded.",
+        "properties": {
+          "clip_s": {
+            "description": "Length of what was said and then recognized.",
+            "title": "Clip S",
+            "type": "number"
+          },
+          "first_audio_ms": {
+            "description": "From the text to the first sound.",
+            "title": "First Audio Ms",
+            "type": "integer"
+          },
+          "heard": {
+            "title": "Heard",
+            "type": "string"
+          },
+          "recognition_load_ms": {
+            "title": "Recognition Load Ms",
+            "type": "integer"
+          },
+          "recognition_ms": {
+            "title": "Recognition Ms",
+            "type": "integer"
+          },
+          "resident_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app's memory with both models loaded, when the system tells.",
+            "title": "Resident Mb"
+          },
+          "voice_load_ms": {
+            "title": "Voice Load Ms",
+            "type": "integer"
+          },
+          "voice_real_time_factor": {
+            "description": "Time to speak, over the length of what was said: under 1 keeps up.",
+            "title": "Voice Real Time Factor",
+            "type": "number"
+          }
+        },
+        "required": [
+          "voice_load_ms",
+          "first_audio_ms",
+          "voice_real_time_factor",
+          "recognition_load_ms",
+          "recognition_ms",
+          "clip_s",
+          "heard",
+          "resident_mb"
+        ],
+        "title": "SpeechCheck",
+        "type": "object"
+      },
       "SpeechEngineState": {
         "additionalProperties": false,
         "properties": {
@@ -2377,7 +2453,8 @@
             "default": "services",
             "enum": [
               "services",
-              "local"
+              "local",
+              "device"
             ],
             "title": "Mode",
             "type": "string"
@@ -4696,6 +4773,61 @@
         "summary": "Start Setup",
         "tags": [
           "local"
+        ]
+      }
+    },
+    "/v1/speech/check": {
+      "post": {
+        "description": "The phone's speed check: loads both models again, says a fixed text and recognizes it. 404\nanywhere but on the phone; 409 during a conversation or another check.",
+        "operationId": "check_speech_v1_speech_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Speech",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/v1/speech/heard": {
+      "post": {
+        "description": "What the phone's recognizer hears in a recording of at most 30 s: PCM16 mono at 16 kHz, as a\nconversation sends the microphone. 404 anywhere but on the phone.",
+        "operationId": "hear_speech_v1_speech_heard_post",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeardSpeech"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Hear Speech",
+        "tags": [
+          "speech"
         ]
       }
     },

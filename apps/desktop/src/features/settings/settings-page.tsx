@@ -43,15 +43,9 @@ export function SettingsPage() {
           <Section
             id="voice"
             icon={<AudioLines />}
-            description="Turns what you say into text, and the tutor's replies into speech, on your own machine: your voice never leaves it."
+            description={`Turns what you say into text, and the tutor's replies into speech, on ${onThisPhone() ? 'this phone' : 'your own machine'}: your voice never leaves it.`}
           >
-            {onThisPhone() ? (
-              <p className="text-muted-foreground text-sm">
-                The tutor&apos;s voice comes to this phone in the next update.
-              </p>
-            ) : (
-              <SpeechSection />
-            )}
+            <SpeechSection />
           </Section>
 
           <Section

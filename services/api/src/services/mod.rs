@@ -16,6 +16,7 @@ pub mod provider_gate;
 pub mod session_notebook;
 pub mod setup;
 pub mod speech;
+pub mod speech_check;
 pub mod system;
 
 use crate::domain::llm::{ProviderError, SettingsError};

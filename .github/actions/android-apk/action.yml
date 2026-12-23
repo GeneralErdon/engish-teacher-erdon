@@ -55,6 +55,19 @@ runs:
           pnpm --filter @voice-tutor/desktop tauri icon app-icon.svg
           echo "generated=true" >> "$GITHUB_OUTPUT"
         fi
+    # Kokoro, its voices and the recognizer, inside the APK: the app downloads nothing.
+    - id: models
+      name: Speech models (cache)
+      if: steps.project.outputs.generated == 'false' && inputs.cache != 'false'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/desktop/src-tauri/gen/android/app/src/main/assets/models
+        key: device-models-${{ hashFiles('scripts/device_models.py') }}
+    # It checks every file's SHA-256, cached or not.
+    - name: Speech models
+      if: steps.project.outputs.generated == 'false'
+      shell: bash
+      run: python3 scripts/device_models.py apps/desktop/src-tauri/gen/android/app/src/main/assets/models
     # The same key signs every build, so a new APK installs over the previous one.
     - name: Signing key
       if: steps.project.outputs.generated == 'false'
@@ -74,3 +87,22 @@ runs:
       if: steps.project.outputs.generated == 'false'
       shell: bash
       run: NDK_HOME="$ANDROID_NDK_LATEST_HOME" pnpm --filter @voice-tutor/desktop tauri android build --apk --target aarch64
+    - name: The APK has every model, and at most 250 MB
+      if: steps.project.outputs.generated == 'false'
+      shell: bash
+      run: |
+        android=apps/desktop/src-tauri/gen/android/app
+        while IFS= read -r apk; do
+          size=$(stat --format=%s "$apk")
+          echo "$apk: $((size / 1000000)) MB"
+          if ((size > 250000000)); then
+            echo "::error::The APK is over 250 MB"
+            exit 1
+          fi
+          unzip -Z1 "$apk" | sort > "$RUNNER_TEMP/apk-files"
+          missing=$(cd "$android/src/main" && find assets/models -type f | sort | comm -23 - "$RUNNER_TEMP/apk-files")
+          if [[ -n "$missing" ]]; then
+            echo "::error::Not in the APK: ${missing//$'\n'/, }"
+            exit 1
+          fi
+        done < <(find "$android/build/outputs/apk" -name '*.apk')

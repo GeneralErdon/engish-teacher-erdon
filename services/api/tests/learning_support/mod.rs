@@ -269,6 +269,7 @@ pub fn container(
         system: None,
         setup: None,
         local_models: None,
+        speech_check: None,
     }
 }
 

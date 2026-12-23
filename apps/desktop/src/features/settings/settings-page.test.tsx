@@ -2,7 +2,14 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { setLocalBackend } from '@/lib/platform'
-import { ANTHROPIC_AT_WORK, LLAMA_AT_HOME, fakeApi, pending, savedSettings } from '@/test/fake-api'
+import {
+  ANTHROPIC_AT_WORK,
+  LLAMA_AT_HOME,
+  fakeApi,
+  onDeviceSpeech,
+  pending,
+  savedSettings,
+} from '@/test/fake-api'
 import {
   ENVIRONMENT_NOTE,
   TEST_KEY,
@@ -443,22 +450,97 @@ function voiceSection() {
 describe('Settings in the phone app', () => {
   afterEach(resetTauri)
 
-  it('the phone hides the speech section and says why', async () => {
-    asPhone(THIS_PHONE)
-    const api = fakeApi()
-    renderApp('/settings', api)
+  it('on the desktop, the Voice section still says your own machine', async () => {
+    renderApp('/settings', fakeApi())
 
-    expect(await screen.findByText(PHONE_VOICE_LINE)).toBeInTheDocument()
-    await act(settle)
-    // No speech models, no voice picker, no engine choice: nothing of the voice is asked for.
-    expect(voiceSection().queryByRole('radiogroup')).not.toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Voice' })
+
     expect(
-      voiceSection().queryByText('Systran/faster-distil-whisper-small.en'),
+      voiceSection().getByText(/on your own machine: your voice never leaves it\./),
+    ).toBeInTheDocument()
+    expect(voiceSection().queryByText(/this phone/)).not.toBeInTheDocument()
+  })
+
+  it('on this phone, the Voice section has the voices, their previews, the speed and the turn, and nothing to install', async () => {
+    asPhone(THIS_PHONE)
+    const api = onDeviceSpeech(fakeApi())
+    const { user } = renderApp('/settings', api)
+
+    const voices = await screen.findByRole('radiogroup', { name: 'Voice' })
+    expect(within(voices).getByRole('radio', { name: 'Heart' })).toBeChecked()
+    expect(voiceSection().getByRole('radiogroup', { name: 'Speed' })).toBeInTheDocument()
+    expect(voiceSection().getByRole('radiogroup', { name: 'Longest turn' })).toBeInTheDocument()
+    await user.click(voiceSection().getByRole('button', { name: 'Preview Emma' }))
+    await waitFor(() => {
+      expect(api.sent.get('POST /v1/speech/preview')?.at(-1)).toMatchObject({
+        model: 'device/kokoro',
+        voice: 'bf_emma',
+      })
+    })
+    // Both ready, with nothing to start and no server to name.
+    expect(voiceSection().getAllByLabelText('Ready')).toHaveLength(2)
+    expect(api.calls('GET /v1/speech/status')).toBeGreaterThan(0)
+    // No model lists, engines or downloads: the phone's two models come with the app.
+    expect(
+      voiceSection().queryByRole('radiogroup', { name: 'Speech recognition model' }),
     ).not.toBeInTheDocument()
+    expect(
+      voiceSection().queryByRole('radiogroup', { name: 'Speech recognition engine' }),
+    ).not.toBeInTheDocument()
+    expect(
+      voiceSection().queryByRole('radiogroup', { name: 'Voice model' }),
+    ).not.toBeInTheDocument()
+    expect(voiceSection().queryByRole('button', { name: /download|uninstall|remove/i })).toBeNull()
     expect(voiceSection().queryByText('One-time setup')).not.toBeInTheDocument()
-    expect(api.requests.filter((request) => request.includes('/v1/speech/'))).toEqual([])
+    expect(screen.queryByText(PHONE_VOICE_LINE)).not.toBeInTheDocument()
+    // It says where the voice stays: on this phone, not "your own machine".
+    expect(
+      voiceSection().getByText(/on this phone: your voice never leaves it\./),
+    ).toBeInTheDocument()
+    expect(voiceSection().queryByText(/your own machine/)).not.toBeInTheDocument()
+    const card = screen.getByRole('heading', { name: 'Voice' }).closest('[data-slot="card"]')
+    expect(card?.textContent).not.toMatch(/just voice|Speaches|docker|127\.0\.0\.1|http:\/\//i)
     // The rest of Settings is there.
     expect(screen.getByRole('heading', { name: 'Language model' })).toBeInTheDocument()
+  })
+
+  it('on this phone, a voice chosen, the speed and the turn length are saved', async () => {
+    asPhone(THIS_PHONE)
+    const api = onDeviceSpeech(fakeApi())
+    const { user } = renderApp('/settings', api)
+
+    const voices = await screen.findByRole('radiogroup', { name: 'Voice' })
+    await user.click(within(voices).getByRole('radio', { name: 'George' }))
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/speech/settings')?.at(-1)).toMatchObject({
+        tts_model: 'device/kokoro',
+        tts_voice: 'bm_george',
+      })
+    })
+    await user.click(
+      within(voiceSection().getByRole('radiogroup', { name: 'Speed' })).getByRole('radio', {
+        name: '1.2×',
+      }),
+    )
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/speech/settings')?.at(-1)).toMatchObject({ tts_speed: 1.2 })
+    })
+    await user.click(
+      within(voiceSection().getByRole('radiogroup', { name: 'Longest turn' })).getByRole('radio', {
+        name: '1 min',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(api.sent.get('PUT /v1/speech/settings')?.at(-1)).toMatchObject({
+        stt_model: 'device/moonshine-base',
+        stt_engine: 'openai',
+        tts_model: 'device/kokoro',
+        tts_voice: 'bm_george',
+        tts_speed: 1.2,
+        max_turn_s: 60,
+      })
+    })
   })
 
   it('the phone on another server keeps the speech section, as the client app does', async () => {

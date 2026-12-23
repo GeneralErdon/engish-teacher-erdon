@@ -1,3 +1,4 @@
+import { openMicrophone } from './permission'
 import type { AudioSource } from './source'
 
 const WORKLET_URL = '/pcm-recorder.worklet.js'
@@ -17,19 +18,8 @@ export function createWebAudioSource(workletUrl = WORKLET_URL): AudioSource {
 
   return {
     async start(onFrame) {
-      // Undefined outside secure contexts: the microphone needs HTTPS or localhost.
-      if (!(navigator.mediaDevices as MediaDevices | undefined)) {
-        throw new Error('the microphone needs HTTPS or localhost')
-      }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        })
+        stream = await openMicrophone()
         context = new AudioContext()
         await context.audioWorklet.addModule(workletUrl)
         const recorder = new AudioWorkletNode(context, 'pcm-recorder')

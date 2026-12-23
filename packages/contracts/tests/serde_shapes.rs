@@ -3,7 +3,9 @@
 //!
 //! The samples are `tests/golden/samples.json`, recorded from the Python models by
 //! `tests/golden/record_samples.py`: one entry per component name of the API contract (every model, every
-//! `Literal` alias, and `ClientEvent` and `ServerEvent`). A WebSocket event's samples go through
+//! `Literal` alias, and `ClientEvent` and `ServerEvent`). Added by hand since (Android milestone 2,
+//! 2026-12-23): the phone's speed check (`SpeechCheck`, `HeardSpeech`) and a `SpeechModels` in
+//! `device` mode, which the Python api never had. A WebSocket event's samples go through
 //! its union (`ws::ClientEvent` or `ws::ServerEvent`), never the bare struct, because the union
 //! owns the `type` field.
 
@@ -108,6 +110,8 @@ golden_types! {
         speech::Voice,
         speech::DownloadRequest,
         speech::VoicePreview,
+        speech::SpeechCheck,
+        speech::HeardSpeech,
         local::LocalTier,
         local::EngineStatus,
         local::GpuInfo,

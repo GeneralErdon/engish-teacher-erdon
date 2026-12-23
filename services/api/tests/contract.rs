@@ -4,7 +4,9 @@
 //!
 //! - The routes: every route listed in `vt_api::http::openapi::ROUTES` is documented and served,
 //!   and so is every route of `LOCAL_ROUTES` with the local routes mounted (local mode), and only
-//!   then. Every documented operation is one of them: `NOT_YET_PORTED` below is empty.
+//!   then. Every documented operation is one of them: `NOT_YET_PORTED` below is empty. The phone's
+//!   speed check ([`PHONE_ROUTES`], Android milestone 2) answers only with the phone's own speech
+//!   (`device_support`'s fakes): a 404 "Not Found" elsewhere, as an unserved route.
 //! - The document served: the committed one, without the local-mode paths unless they are
 //!   mounted.
 //! - The answers: every JSON answer of every route, succeeding and failing, validates against the
@@ -28,6 +30,7 @@
 //!   `FastAPI` app by `tests/golden/record_http_app.py`: broken JSON, an empty body, a body that is
 //!   JSON but not an object, the `Content-Type`s `FastAPI` reads as JSON and the ones it does not.
 
+mod device_support;
 mod http_support;
 mod local_api_support;
 mod local_services_support;
@@ -40,6 +43,8 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
+use device_support::Adapters;
+
 use http_support::{
     FakeContainer, KOKORO, OPENAPI, Recorded, Reply, TestApp, contract_violations, fake_container,
     serve, serve_on_stacks, spawn_app, spawn_app_with, speech_app, speech_defaults,
@@ -48,6 +53,7 @@ use local_api_support::LocalWorld;
 use local_services_support::chat;
 use serde_json::{Value, json};
 use vt_api::config::Settings;
+use vt_api::container::{Overrides, Resources, build_container_with};
 use vt_api::domain::llm::{ProviderError, ProviderErrorReason};
 use vt_api::domain::notebook::state::{FailedRequest, NotebookState, dump_state};
 use vt_api::http::body::PathLiteral;
@@ -62,6 +68,9 @@ const KEY: &str = concat!("fake", "fake", "fake", "3456");
 
 /// Documented operations this build does not serve: none since milestone 4 ported local mode's.
 const NOT_YET_PORTED: &[(&str, &str)] = &[];
+
+/// The phone's speed check: served only with the phone's own speech, a 404 elsewhere.
+const PHONE_ROUTES: &[(&str, &str)] = &[("POST", "/v1/speech/check"), ("POST", "/v1/speech/heard")];
 
 /// Documented answers no request can bring about, and Python never gave:
 /// - `FastAPI` listed a 422 on every route; these have no body and their one parameter is any
@@ -132,6 +141,28 @@ fn default_app() -> (TestApp, FakeContainer) {
     let fake = fake_container();
     let app = spawn_app(&Settings::defaults(), fake.container.clone());
     (app, fake)
+}
+
+/// The phone's api: its speech is `device_support`'s fakes, its database in `folder`.
+async fn phone_app(folder: &Path) -> (TestApp, Resources) {
+    let settings = http_support::settings_in(folder);
+    let overrides = Overrides {
+        device_speech: Some(Adapters::default().device_speech()),
+        ..Overrides::default()
+    };
+    let (container, resources) = build_container_with(&settings, overrides)
+        .await
+        .unwrap_or_else(|error| panic!("the phone's api does not start: {error}"));
+    (spawn_app(&settings, container), resources)
+}
+
+/// `routes` but the phone's.
+fn off_the_phone(routes: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    routes
+        .iter()
+        .filter(|route| !PHONE_ROUTES.contains(route))
+        .copied()
+        .collect()
 }
 
 // ---------------------------------------------------------------- the routes
@@ -226,7 +257,31 @@ async fn unserved(app: &TestApp, routes: &[(&str, &str)]) -> Vec<String> {
 async fn every_listed_route_is_served() {
     let (app, _fake) = default_app();
 
-    assert_eq!(unserved(&app, ROUTES).await, Vec::<String>::new());
+    assert_eq!(
+        unserved(&app, &off_the_phone(ROUTES)).await,
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn every_listed_route_is_served_on_the_phone() {
+    let folder = tempfile::TempDir::new().expect("a temporary folder");
+    let (phone, _resources) = phone_app(folder.path()).await;
+
+    assert_eq!(unserved(&phone, ROUTES).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn the_phones_routes_are_not_served_elsewhere() {
+    let (app, _fake) = default_app();
+    let world = LocalWorld::new();
+    let local = world.spawn();
+
+    assert_eq!(unserved(&app, PHONE_ROUTES).await.len(), PHONE_ROUTES.len());
+    assert_eq!(
+        unserved(&local, PHONE_ROUTES).await.len(),
+        PHONE_ROUTES.len()
+    );
 }
 
 #[tokio::test]
@@ -234,7 +289,10 @@ async fn every_route_is_served_with_the_local_routes() {
     let world = LocalWorld::new();
     let app = world.spawn();
 
-    assert_eq!(unserved(&app, &all_routes()).await, Vec::<String>::new());
+    assert_eq!(
+        unserved(&app, &off_the_phone(&all_routes())).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -1035,6 +1093,19 @@ async fn run(app: &TestApp, calls: &[(&str, &str, Option<Value>, u16)]) {
     }
 }
 
+/// The phone's speed check, and what its recognizer hears in a recording (raw PCM16, 16 kHz).
+async fn phone_answers(phone: &TestApp) {
+    let checked = phone.post("/v1/speech/check", &json!({})).await;
+    assert_eq!(checked.status, 200, "{}", checked.text());
+    let request = phone
+        .client
+        .post(phone.url("/v1/speech/heard"))
+        .header("content-type", "application/octet-stream")
+        .body(vec![0_u8; 16_000]);
+    let heard = phone.send(request).await;
+    assert_eq!(heard.status, 200, "{}", heard.text());
+}
+
 /// The documented answers of the routes served, the local ones included, `(method, path,
 /// status)` → the media types of the answer's body (none for a 204).
 fn documented_answers() -> BTreeMap<(String, String, u16), BTreeSet<String>> {
@@ -1064,8 +1135,11 @@ async fn responses_validate_against_their_schemas() {
     let speech = speech_app().await;
     let world = LocalWorld::new();
     let local = world.spawn();
+    let folder = tempfile::TempDir::new().expect("a temporary folder");
+    let (phone, _resources) = phone_app(folder.path()).await;
 
     learner_and_providers(&app).await;
+    phone_answers(&phone).await;
     provider_failures(&app, &fake).await;
     tasks_tests_and_removals(&app).await;
     speech_answers(&speech.app).await;
@@ -1077,6 +1151,7 @@ async fn responses_validate_against_their_schemas() {
         .into_iter()
         .chain(speech.app.recorded())
         .chain(local.recorded())
+        .chain(phone.recorded())
         .collect();
     assert_eq!(contract_violations(&recorded), Vec::<String>::new());
     // Every documented answer of every route served was reached, and checked.

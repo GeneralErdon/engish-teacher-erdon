@@ -39,8 +39,7 @@ export function onPhone(): boolean {
 }
 
 /**
- * The phone's own api is in use: no voice yet, no engines, no folder picker, and a key for the
- * AI provider is needed before practising. The page reloads on every switch, so this holds for
+ * The phone's own api is in use: no engines, no folder picker, and a key for the AI provider is needed before practising. The page reloads on every switch, so this holds for
  * the page's life.
  */
 export function onThisPhone(): boolean {

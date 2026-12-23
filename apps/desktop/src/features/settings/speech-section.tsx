@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, CircleDashed, RotateCw, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -8,6 +9,7 @@ import type { Schemas } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 
 import { LoadError } from '@/components/load-error'
+import { SpeedCheck } from './speed-check'
 import { speechModelsQuery, useSpeechStatus } from './use-speech'
 import { VoiceSettings } from './voice-settings'
 
@@ -23,11 +25,46 @@ function Command({ children }: { children: string }) {
 
 /** Readiness first, then the choice of models, voice and turn length. */
 export function SpeechSection() {
+  const device = useQuery(speechModelsQuery).data?.mode === 'device'
   return (
     <div className="flex flex-col gap-6">
       <Readiness />
       <VoiceSettings />
+      {device && (
+        <>
+          <SpeedCheck />
+          <Notices />
+        </>
+      )}
     </div>
+  )
+}
+
+/** The licences of what speaks and listens inside the phone app, which ships with it. */
+function Notices() {
+  const [open, setOpen] = useState(false)
+  const notices = useQuery({
+    queryKey: ['phone-speech-notices'],
+    queryFn: async () => {
+      const response = await fetch('/phone-speech-notices.txt')
+      if (!response.ok) throw new Error('The licences could not be read.')
+      return response.text()
+    },
+    enabled: open,
+    staleTime: Infinity,
+  })
+  return (
+    <details
+      className="text-muted-foreground text-xs"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open)
+      }}
+    >
+      <summary className="cursor-pointer">Licences of the voice and the recognizer</summary>
+      <pre className="bg-muted mt-2 max-h-80 overflow-auto rounded-md p-3 whitespace-pre-wrap">
+        {notices.data ?? (notices.isError ? notices.error.message : 'Loading…')}
+      </pre>
+    </details>
   )
 }
 
@@ -39,7 +76,10 @@ function Readiness() {
   const speech = useSpeechStatus()
   // The all-in-one app runs whisper.cpp and Kokoro itself, maybe on the processor: no Speaches, no
   // Docker commands, no GPU promised. Each row's detail says why it is not ready.
-  const local = useQuery(speechModelsQuery).data?.mode === 'local'
+  const mode = useQuery(speechModelsQuery).data?.mode
+  const local = mode === 'local'
+  // On the phone both run inside the app: there is no server to name or to start.
+  const device = mode === 'device'
 
   if (!speech.data) {
     return speech.isError ? (
@@ -67,7 +107,7 @@ function Readiness() {
         />
         <ModelRow label="Tutor's voice" status={synthesis} />
       </ul>
-      {missing.length > 0 && !local && (
+      {missing.length > 0 && !local && !device && (
         <Alert>
           <TriangleAlert className="text-warning" />
           <AlertTitle>One-time setup</AlertTitle>
@@ -109,11 +149,12 @@ function Readiness() {
         </Alert>
       )}
       <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-xs">
-        {servers.map((url) => (
-          <code key={url} className="bg-muted rounded-md px-2 py-1">
-            {url}
-          </code>
-        ))}
+        {!device &&
+          servers.map((url) => (
+            <code key={url} className="bg-muted rounded-md px-2 py-1">
+              {url}
+            </code>
+          ))}
         <Button
           size="sm"
           variant="outline"

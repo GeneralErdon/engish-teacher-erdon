@@ -31,6 +31,8 @@ API_RS_COVERAGE_MIN := "95"
 
 # Rust files that need a real window, webview or process tree: excluded from coverage (see
 # src-tauri/src/shell.rs and src/local/mod.rs).
+# The phone's engines: only real models reach them (tests/real_models.rs, not in CI's coverage).
+api_cov_ignore := 'device-speech/(src/(kokoro|moonshine|seq2seq)\.rs|examples/)'
 rust_cov_ignore := "((main|shell)|local[/\\\\](mod|process))\\.rs$"
 
 [private]
@@ -114,8 +116,8 @@ check-api-rs:
 [group('quality')]
 test-api-rs:
     cargo llvm-cov --workspace --exclude {{ desktop_crate }} --locked --no-report
-    cargo llvm-cov report --summary-only --fail-under-lines {{ API_RS_COVERAGE_MIN }}
-    cargo llvm-cov report --lcov --output-path target/lcov-api.info
+    cargo llvm-cov report --ignore-filename-regex '{{ api_cov_ignore }}' --summary-only --fail-under-lines {{ API_RS_COVERAGE_MIN }}
+    cargo llvm-cov report --ignore-filename-regex '{{ api_cov_ignore }}' --lcov --output-path target/lcov-api.info
     cargo deny --locked --exclude {{ desktop_crate }} check bans
 
 # Integration tests against containers (testcontainers; needs Docker): a recording mock stands in
@@ -301,8 +303,10 @@ bundle-client:
 # The phone app's APK (arm64): the api runs inside it (feature embedded-backend, from
 # tauri.android.conf.json). Needs the Android SDK and NDK (NDK_HOME); signed with
 # gen/android/keystore.properties when it exists (CI writes it from the repository's secrets).
+# The speech models are fetched into its assets first (about 160 MB, once).
 [group('release')]
 android-apk:
+    uv run --no-project scripts/device_models.py apps/desktop/src-tauri/gen/android/app/src/main/assets/models
     pnpm --filter {{ desktop }} tauri android build --apk --target aarch64
 
 # Set the release version in every package and lockfile: `just bump 0.2.0`, in the release PR

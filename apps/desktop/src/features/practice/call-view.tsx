@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 
 import { Guilloche } from '@/components/guilloche'
 import { Button } from '@/components/ui/button'
+import { useKeepAwake } from '@/lib/keep-awake'
 import { cn } from '@/lib/utils'
 
 import { correctionCount } from './corrections'
@@ -33,6 +34,7 @@ export function CallView({
   onEnd: () => void
 }) {
   const call = useCall(conversation)
+  useKeepAwake()
   const [captions, setCaptions] = useState(true)
   const seconds = useElapsedSeconds()
   const endButton = useRef<HTMLButtonElement>(null)

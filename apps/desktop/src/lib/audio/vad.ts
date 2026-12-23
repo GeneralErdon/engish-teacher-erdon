@@ -1,3 +1,4 @@
+import { openMicrophone } from './permission'
 import { rms } from './source'
 
 /** Where vite.config.ts serves the worklet, the Silero model and ONNX Runtime. */
@@ -62,15 +63,7 @@ export async function createVoiceDetector(events: VoiceDetectorEvents): Promise<
     startOnLoad: false,
     // No sample rate here: Firefox and WebKit refuse to connect a microphone at another rate than
     // the AudioContext's. The worklet resamples to 16 kHz itself.
-    getStream: () =>
-      navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      }),
+    getStream: openMicrophone,
     onSpeechStart: events.onSpeechStart,
     onSpeechRealStart: events.onSpeechConfirmed,
     onSpeechEnd: (audio) => {

@@ -63,3 +63,6 @@ apps/desktop/src-tauri/gen/schemas/
 *.swp
 .DS_Store
 Thumbs.db
+
+# The phone's speech models (scripts/device_models.py)
+packages/device-speech/models/

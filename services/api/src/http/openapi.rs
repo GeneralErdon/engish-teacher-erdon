@@ -51,6 +51,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/v1/speech/voices"),
     ("POST", "/v1/speech/preview"),
     ("GET", "/v1/speech/status"),
+    ("POST", "/v1/speech/check"),
+    ("POST", "/v1/speech/heard"),
 ];
 
 /// The documented operations only local mode serves (`local_routes`), in `local.py`'s order.

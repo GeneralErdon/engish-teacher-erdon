@@ -260,6 +260,11 @@ impl Conversations {
         self.changed.notify_waiters();
     }
 
+    /// Whether a conversation is open.
+    pub(crate) fn any_open(&self) -> bool {
+        !self.locked().is_empty()
+    }
+
     /// Close every open conversation's socket with 1012, as uvicorn's shutdown did; each then
     /// closes its session.
     pub fn restart_all(&self) {

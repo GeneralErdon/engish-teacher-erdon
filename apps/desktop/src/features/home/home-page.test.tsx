@@ -8,6 +8,7 @@ import {
   ENVIRONMENT_PROVIDER,
   LLAMA_AT_HOME,
   fakeApi,
+  onDeviceSpeech,
   savedSettings,
 } from '@/test/fake-api'
 import { PHONE_ON_ANOTHER_SERVER, THIS_PHONE, asPhone, resetTauri, settle } from '@/test/fake-tauri'
@@ -97,20 +98,24 @@ describe('HomePage', () => {
 })
 
 const PHONE_VOICE_LINE = "The tutor's voice comes to this phone in the next update."
+const VOICE_READY = 'Press the mic in Practice and speak: your tutor answers out loud.'
 
 describe('HomePage in the phone app', () => {
   afterEach(resetTauri)
 
-  it('on this phone, says the voice comes later, and asks nothing about speech', async () => {
+  it("on this phone, asks the phone's own speech, and says the voice is ready", async () => {
     asPhone(THIS_PHONE)
-    const api = fakeApi()
+    const api = onDeviceSpeech(fakeApi())
     renderApp('/', api)
 
     const status = await screen.findByRole('region', { name: 'Status' })
-    expect(await within(status).findByText(PHONE_VOICE_LINE)).toBeInTheDocument()
+    expect(await within(status).findByText(VOICE_READY)).toBeInTheDocument()
+    expect(api.calls('GET /v1/speech/status')).toBeGreaterThan(0)
     await act(settle)
     expect(screen.queryByRole('link', { name: 'Set it up' })).not.toBeInTheDocument()
-    expect(api.calls('GET /v1/speech/status')).toBe(0)
+    expect(screen.queryByText(PHONE_VOICE_LINE)).not.toBeInTheDocument()
+    expect(within(status).queryByText('Not set up')).not.toBeInTheDocument()
+    expect(within(status).queryByText('Half set up')).not.toBeInTheDocument()
   })
 
   it('on another server, the Voice card is as in the client app', async () => {

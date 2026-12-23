@@ -53,6 +53,27 @@ pub trait TextToSpeech: Send + Sync {
     async fn status(&self, model: &str) -> ModelStatus;
 }
 
+/// How long each of the phone's models took to load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadTimes {
+    pub voice: Duration,
+    pub recognition: Duration,
+}
+
+/// The phone's models, for the speed check.
+#[async_trait]
+pub trait SpeechMeasure: Send + Sync {
+    /// Free both models, so the next load is a real one.
+    fn unload(&self);
+
+    /// Load both models, with what `voice` needs to speak.
+    async fn load(&self, voice: &str) -> Result<LoadTimes, SpeechError>;
+
+    /// PCM16 as the voice speaks it (`OUTPUT_SAMPLE_RATE_HZ`), at the rate the recognizer hears
+    /// (`INPUT_SAMPLE_RATE_HZ`).
+    fn for_hearing(&self, spoken: &[u8]) -> Vec<u8>;
+}
+
 #[async_trait]
 pub trait SpeechSettingsRepository: Send + Sync {
     /// The saved settings, or `None` when nothing usable is saved.

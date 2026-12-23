@@ -53,6 +53,8 @@ export function VoiceSettings() {
   const view = settings.data
   const { models, engines, last_error: lastError } = catalogue.data
   const local = catalogue.data.mode === 'local'
+  // The phone's two models come with the app: only the voice, its speed and the turn are chosen.
+  const device = catalogue.data.mode === 'device'
   const running = (engine: Engine) => engines.find((state) => state.engine === engine)?.running
   // The saved engine, unless it is down: the api then transcribes with Speaches. In local mode
   // whisper.cpp is the only engine: nothing stands in, and its row says why it is not running.
@@ -61,7 +63,7 @@ export function VoiceSettings() {
     : running(view.stt_engine)
       ? view.stt_engine
       : 'openai'
-  const gpuDown = !local && view.stt_engine === 'whispercpp' && engineInUse === 'openai'
+  const gpuDown = !local && !device && view.stt_engine === 'whispercpp' && engineInUse === 'openai'
   /** The settings as cached when a change is sent, not as rendered: a save may have landed since. */
   const latest = (): Settings => {
     const cached = queryClient.getQueryData<View>(speechSettingsQuery.queryKey) ?? view
@@ -134,36 +136,38 @@ export function VoiceSettings() {
         )
       })}
 
-      <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">
-          {local ? 'Speech recognition (on this computer)' : 'Speech recognition'}
-        </h3>
-        {/* In local mode whisper.cpp is the only engine: there is nothing to choose. */}
-        {!local && (
-          <EngineChoice
-            engines={engines}
-            value={view.stt_engine}
+      {!device && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">
+            {local ? 'Speech recognition (on this computer)' : 'Speech recognition'}
+          </h3>
+          {/* In local mode whisper.cpp is the only engine: there is nothing to choose. */}
+          {!local && (
+            <EngineChoice
+              engines={engines}
+              value={view.stt_engine}
+              disabled={save.isPending}
+              onChange={(engine) => {
+                update({ stt_engine: engine })
+              }}
+            />
+          )}
+          <ModelList
+            label="Speech recognition model"
+            kind="recognition"
+            engine={view.stt_engine}
+            models={models}
+            manageable={
+              view.stt_engine === 'whispercpp'
+                ? (engines.find((state) => state.engine === 'whispercpp')?.manageable ?? false)
+                : catalogue.data.recognition_manageable
+            }
+            pending={view.pending}
             disabled={save.isPending}
-            onChange={(engine) => {
-              update({ stt_engine: engine })
-            }}
+            onUse={(model) => void chooseModel(model)}
           />
-        )}
-        <ModelList
-          label="Speech recognition model"
-          kind="recognition"
-          engine={view.stt_engine}
-          models={models}
-          manageable={
-            view.stt_engine === 'whispercpp'
-              ? (engines.find((state) => state.engine === 'whispercpp')?.manageable ?? false)
-              : catalogue.data.recognition_manageable
-          }
-          pending={view.pending}
-          disabled={save.isPending}
-          onUse={(model) => void chooseModel(model)}
-        />
-      </section>
+        </section>
+      )}
 
       <TurnLength
         maxTurnS={view.max_turn_s}
@@ -178,15 +182,17 @@ export function VoiceSettings() {
 
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">Tutor&apos;s voice</h3>
-        <ModelList
-          label="Voice model"
-          kind="voice"
-          models={models}
-          manageable={catalogue.data.voice_manageable}
-          pending={view.pending}
-          disabled={save.isPending}
-          onUse={(model) => void chooseModel(model)}
-        />
+        {!device && (
+          <ModelList
+            label="Voice model"
+            kind="voice"
+            models={models}
+            manageable={catalogue.data.voice_manageable}
+            pending={view.pending}
+            disabled={save.isPending}
+            onUse={(model) => void chooseModel(model)}
+          />
+        )}
         <VoicePicker
           model={view.tts_model}
           voices={voices.data}
