@@ -91,7 +91,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     python3 scripts/bundle_backend.py --notices-only --no-engines --target "$(cat /triple)" --dest /out
 
 # ---------------------------------------------------------------- runtime: the binary, its notices and the UI
-FROM debian:trixie-20261123-slim AS runtime
+FROM debian:trixie-20261218-slim AS runtime
 # tzdata: TZ names the learning folder's time zone. ca-certificates: the system bundle that TLS
 # trusts (SSL_CERT_FILE / SSL_CERT_DIR add a private CA).
 RUN apt-get update \
